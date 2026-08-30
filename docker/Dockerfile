@@ -8,7 +8,7 @@ FROM node:22-alpine AS admin-builder
 WORKDIR /build/admin
 
 COPY admin/package*.json ./
-RUN npm ci
+RUN npm install
 
 COPY admin/ ./
 RUN npm run build
@@ -22,7 +22,7 @@ WORKDIR /app
 
 # ---- API ----
 COPY vaivarrer-api/package*.json ./api/
-RUN cd api && npm ci --omit=dev
+RUN cd api && npm install --omit=dev
 
 COPY vaivarrer-api/ ./api/
 
