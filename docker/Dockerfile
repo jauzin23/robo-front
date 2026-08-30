@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # =============================================================
-# STAGE 1: Build Admin Next.js (standalone output)
+# STAGE 1: Build Admin Next.js
 # =============================================================
 FROM node:22-alpine AS admin-builder
 
@@ -23,13 +23,13 @@ WORKDIR /app
 # ---- API ----
 COPY vaivarrer-api/package*.json ./api/
 RUN cd api && npm install --omit=dev
-
 COPY vaivarrer-api/ ./api/
 
-# ---- Admin (standalone Next.js) ----
-COPY --from=admin-builder /build/admin/.next/standalone ./admin/
-COPY --from=admin-builder /build/admin/.next/static     ./admin/.next/static/
-COPY --from=admin-builder /build/admin/public           ./admin/public/
+# ---- Admin ----
+COPY admin/package*.json ./admin/
+RUN cd admin && npm install --omit=dev
+COPY --from=admin-builder /build/admin/.next ./admin/.next
+COPY --from=admin-builder /build/admin/public ./admin/public
 
 # ---- Entrypoint ----
 COPY docker/entrypoint.sh /entrypoint.sh

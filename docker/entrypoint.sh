@@ -10,7 +10,7 @@ API_PID=$!
 
 # Start Admin Next.js
 echo "[entrypoint] Starting Admin Panel on port 3002..."
-cd /app/admin && PORT=3002 HOSTNAME=0.0.0.0 node server.js &
+cd /app/admin && PORT=3002 HOSTNAME=0.0.0.0 npx next start -p 3002 &
 ADMIN_PID=$!
 
 echo "[entrypoint] Both services started. API PID=$API_PID, Admin PID=$ADMIN_PID"
