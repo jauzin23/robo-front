@@ -1,0 +1,83 @@
+import { Router } from "express";
+import { requireRole } from "../middleware/auth.js";
+
+function parseUuid(val, label = "id") {
+  if (typeof val !== "string" || !/^[0-9a-f-]{36}$/.test(val))
+    throw Object.assign(new Error(`${label} must be a valid UUID`), { status: 400 });
+  return val;
+}
+
+export function clienteSessoesRoutes({ db }) {
+  const router = Router();
+  router.use(requireRole("cliente"));
+
+  router.get("/", async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query?.limit ?? "50", 10) || 50, 1), 200);
+    const offset = Math.max(parseInt(req.query?.offset ?? "0", 10) || 0, 0);
+    const r = await db.query(
+      `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.janela_processo,
+              EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
+              CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado,
+              COUNT(*) OVER() as full_count
+       FROM sessoes s
+       WHERE s.id_utilizador = $3
+       ORDER BY s.inicio_em DESC
+       LIMIT $1 OFFSET $2`,
+      [limit, offset, req.auth.sub],
+    );
+    const total = r.rows.length > 0 ? parseInt(r.rows[0].full_count, 10) : 0;
+    return res.json({ rows: r.rows, total });
+  });
+
+  router.post("/iniciar", async (req, res) => {
+    const hwid = req.body?.hwid;
+    if (typeof hwid !== "string" || hwid.length < 1)
+      return res.status(400).json({ error: "hwid is required" });
+
+    const userId = req.auth.sub;
+    const janelaProcesso = req.body?.janela_processo || "Desconhecida";
+    const servidor = req.body?.servidor || "N/A";
+    
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
+        [userId],
+      );
+      const r = await client.query(
+        `INSERT INTO sessoes (id_utilizador, hwid, janela_processo, servidor) VALUES ($1, $2, $3, $4) RETURNING id, inicio_em`,
+        [userId, hwid, janelaProcesso, servidor],
+      );
+      await client.query("COMMIT");
+      return res.json(r.rows[0]);
+    } catch (e) {
+      await client.query("ROLLBACK");
+      console.error(e);
+      return res.status(500).json({ error: "internal_error" });
+    } finally {
+      client.release();
+    }
+  });
+
+  router.post("/terminar", async (req, res) => {
+    const sessionId = parseUuid(req.body?.sessionId, "sessionId");
+    const r = await db.query(
+      `UPDATE sessoes SET fim_em = now() WHERE id = $1 AND id_utilizador = $2 AND fim_em IS NULL RETURNING id`,
+      [sessionId, req.auth.sub],
+    );
+    if (r.rows.length === 0)
+      return res.status(404).json({ error: "sessao_nao_encontrada_ou_ja_terminada" });
+    return res.json({ success: true });
+  });
+
+  router.post("/fechar-aberta", async (req, res) => {
+    await db.query(
+      `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
+      [req.auth.sub],
+    );
+    return res.json({ success: true });
+  });
+
+  return router;
+}

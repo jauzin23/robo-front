@@ -1,0 +1,103 @@
+# OS / editor files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+.idea/
+.vscode/
+.vscode-test/
+*.swp
+*.swo
+*~
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Python virtual environments
+venv/
+env/
+.venv/
+ENV/
+.env/
+venv.*
+*.egg-info/
+dist-obf/
+
+# Frontend build output
+.next/
+frontend/.next/
+frontend/.turbo/
+frontend/out/
+frontend/dist/
+frontend/coverage/
+frontend/tsconfig.tsbuildinfo
+frontend/wailsjs/
+
+# Go / Wails build output
+/bin/
+/waivarrer-desktop
+build/bin/
+build/check-interception/
+build/**/*.exe
+build/**/*.dll
+build/**/*.so
+build/**/*.dylib
+build/**/*.test
+bundle/
+dist/
+*.test
+*.out
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pydantic_settings_check
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+python/build/
+python/dist/
+python/dist-obf/
+*.spec
+.python-version
+
+# Local generated files
+/check-interception.spec
+/check_interception.py
+
+# IDE & editor files
+.code-workspace
+.editorconfig
+.eslintcache
+.stylelintcache
+
+# OS generated files
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# Build artifacts
+*.o
+*.a
+*.so.* 
+*.dylib.tmp

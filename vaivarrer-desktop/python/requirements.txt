@@ -1,0 +1,12 @@
+# VaiVarrer Bot — Python dependencies
+# Pin exact versions for reproducible Nuitka builds
+
+ultralytics==8.3.98
+opencv-python==4.11.0.86
+mss==10.0.0
+keyboard==0.13.5
+pywin32==310
+interception-python==1.0.4
+cryptography==44.0.3
+torch==2.7.1
+numpy==2.1.0

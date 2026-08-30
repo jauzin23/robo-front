@@ -1,0 +1,64 @@
+# === PYTHON ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+venv/
+.venv/
+env/
+build/
+dist/
+dist-obf/
+*.spec
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# === NODE / JAVASCRIPT ===
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# === NEXT.JS ===
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+*.md5
+
+# === GO / WAILS ===
+build/bin/
+bundle/
+*.exe
+!vaivarrer-desktop/installer/interception/*.exe
+
+# === ENV / SECRETS ===
+.env
+.env.local
+.env.production
+.env*.local
+!.env.example
+
+# === EDITORS ===
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# === OS ===
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# === MODELOS AI (não commitar modelos .pt na raiz, só em TREINAR AI) ===
+vaivarrer-desktop/python/best.pt
+vaivarrer-desktop/python/yolov8n.pt
+
+# === DOCKER ===
+docker/data/
+
+# === LOGS ===
+*.log
+logs/

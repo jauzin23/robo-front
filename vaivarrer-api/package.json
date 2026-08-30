@@ -1,0 +1,28 @@
+{
+  "name": "@vaivarrer/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "build": "node -e \"console.log('No build step for JS backend')\"",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "discord.js": "^14.15.0",
+    "dotenv": "^16.6.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.16.3",
+    "pino": "^10.3.1",
+    "router": "^2.2.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.35.0",
+    "pino-pretty": "^13.1.3"
+  }
+}
