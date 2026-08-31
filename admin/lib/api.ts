@@ -1,17 +1,25 @@
 function getApiUrl(): string {
-  // 1. Se estiver a rodar no browser de produção
+  // 1. Se a variável de ambiente NEXT_PUBLIC_API_URL for fornecida no build/runtime
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
+  }
+
+  // 2. Resolução dinâmica em ambiente de produção no browser (Zero hardcoding):
+  //    Se a página estiver a ser acedida ex: "https://admin.exemplo.com",
+  //    assume que a API está em "https://vaivarrer.exemplo.com"
   if (typeof window !== "undefined") {
-    if (window.location.hostname.includes("jauzin23.com")) {
-      return "https://vaivarrer.jauzin23.com";
+    const { protocol, hostname } = window.location;
+    if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+      const parts = hostname.split(".");
+      if (parts.length >= 2) {
+        const baseDomain = parts.slice(-2).join(".");
+        return `${protocol}//vaivarrer.${baseDomain}`;
+      }
+      return `${protocol}//${hostname}:3001`;
     }
   }
 
-  // 2. Se houver variável de ambiente explicitamente definida
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL;
-  }
-
-  // 3. Fallback para dev local
+  // 3. Fallback de desenvolvimento local
   return "http://localhost:3001";
 }
 

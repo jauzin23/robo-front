@@ -7,7 +7,7 @@ FROM node:22-alpine AS admin-builder
 
 WORKDIR /build/admin
 
-ARG NEXT_PUBLIC_API_URL=https://vaivarrer.jauzin23.com
+ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 
 COPY admin/package*.json ./

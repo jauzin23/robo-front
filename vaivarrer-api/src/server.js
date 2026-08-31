@@ -14,6 +14,19 @@ import { adminRoutes } from "./routes/admin.js";
 import { publicRoutes } from "./routes/public.js";
 import { logger } from "./lib/logger.js";
 
+/**
+ * Converte padrões de origem configurados (ex: "https://*.exemplo.com", "http://localhost:*")
+ * em expressões regulares genéricas para validação de CORS.
+ */
+function createOriginMatcher(pattern) {
+  if (pattern === "*") return () => true;
+  const regexString = "^" + pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&") // escape regex special chars
+    .replace(/\*/g, ".*") + "$";         // convert wildcard * to .*
+  const regex = new RegExp(regexString, "i");
+  return (origin) => regex.test(origin);
+}
+
 export function buildServer() {
   const env    = getEnv();
   const db     = createPool(env.DATABASE_URL);
@@ -24,36 +37,35 @@ export function buildServer() {
     app.set("trust proxy", 1);
   }
 
-  // ── CORS ───────────────────────────────────────────────────────────────────
-  const allowedOrigins = (process.env.CORS_ORIGINS ?? "")
+  // ── CORS (configuração dinâmica via env) ──────────────────────────────────
+  const rawOrigins = (process.env.CORS_ORIGINS ?? "")
     .split(",")
     .map(o => o.trim())
     .filter(Boolean);
 
+  const matchers = rawOrigins.map(createOriginMatcher);
+
   app.use(
     cors({
       origin: (origin, cb) => {
-        // Permite requests sem origin (desktop apps, curl, Wails, server-side fetch)
+        // Permite requisições sem origin (apps desktop, curl, Wails, SSR fetch)
         if (!origin) return cb(null, true);
 
-        // Se allowedOrigins tiver '*', permite tudo
-        if (allowedOrigins.includes("*")) return cb(null, true);
+        // Em dev local, permite localhost/127.0.0.1 por conveniência
+        if (!isProd) {
+          try {
+            const hostname = new URL(origin).hostname;
+            if (hostname === "localhost" || hostname === "127.0.0.1") {
+              return cb(null, true);
+            }
+          } catch (_) {}
+        }
 
-        // Permite qualquer subdomínio de jauzin23.com ou localhost
-        try {
-          const host = new URL(origin).hostname;
-          if (
-            host === "jauzin23.com" ||
-            host.endsWith(".jauzin23.com") ||
-            host === "localhost" ||
-            host === "127.0.0.1"
-          ) {
-            return cb(null, true);
-          }
-        } catch (_) {}
+        // Verifica se a origem bate com alguma das regras configuradas em CORS_ORIGINS
+        const isAllowed = matchers.some(match => match(origin));
+        if (isAllowed) return cb(null, true);
 
-        if (allowedOrigins.includes(origin)) return cb(null, true);
-        return cb(new Error(`Origin não permitida: ${origin}`));
+        return cb(new Error(`Origin não permitida por CORS: ${origin}`));
       },
       credentials: true,
     })
@@ -84,8 +96,8 @@ export function buildServer() {
   // ── Global error handler ────────────────────────────────────────────────────
   app.use((err, _req, res, _next) => {
     logger.error({ err }, "Unhandled server error");
-    if (err.message?.startsWith("Origin não permitida")) {
-      return res.status(403).json({ error: "CORS: origem não permitida" });
+    if (err.message?.startsWith("Origin não permitida por CORS")) {
+      return res.status(403).json({ error: err.message });
     }
     return res.status(500).json({ error: "Erro interno do servidor" });
   });
