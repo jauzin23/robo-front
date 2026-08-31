@@ -24,7 +24,7 @@ export function buildServer() {
     app.set("trust proxy", 1);
   }
 
-  // ── CORS (allowlist via env) ────────────────────────────────────────────────
+  // ── CORS ───────────────────────────────────────────────────────────────────
   const allowedOrigins = (process.env.CORS_ORIGINS ?? "")
     .split(",")
     .map(o => o.trim())
@@ -33,8 +33,25 @@ export function buildServer() {
   app.use(
     cors({
       origin: (origin, cb) => {
-        // Permite requests sem origin (desktop apps, curl, Wails)
+        // Permite requests sem origin (desktop apps, curl, Wails, server-side fetch)
         if (!origin) return cb(null, true);
+
+        // Se allowedOrigins tiver '*', permite tudo
+        if (allowedOrigins.includes("*")) return cb(null, true);
+
+        // Permite qualquer subdomínio de jauzin23.com ou localhost
+        try {
+          const host = new URL(origin).hostname;
+          if (
+            host === "jauzin23.com" ||
+            host.endsWith(".jauzin23.com") ||
+            host === "localhost" ||
+            host === "127.0.0.1"
+          ) {
+            return cb(null, true);
+          }
+        } catch (_) {}
+
         if (allowedOrigins.includes(origin)) return cb(null, true);
         return cb(new Error(`Origin não permitida: ${origin}`));
       },
@@ -42,8 +59,7 @@ export function buildServer() {
     })
   );
 
-  app.use(helmet());
-  // Admin upload pode ser ficheiros grandes (.pt ~6MB)
+  app.use(helmet({ contentSecurityPolicy: false }));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.raw({ type: "application/octet-stream", limit: "500mb" }));
   app.use(cookieParser());
