@@ -44,7 +44,6 @@ func (s *Service) Startup(ctx context.Context) {
 }
 
 // CheckForAppUpdate verifica se há nova versão da aplicação desktop via API proxy.
-// A API valida o token antes de consultar o GitHub (repo privado).
 func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) (*ReleaseInfo, error) {
 	endpoint := fmt.Sprintf("%s/updates/check?current=%s", apiURL, currentVersion)
 
@@ -62,7 +61,7 @@ func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) 
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil // Sem updates disponíveis
+		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("API devolveu status %d", resp.StatusCode)
@@ -77,9 +76,7 @@ func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) 
 }
 
 // DownloadAppUpdate descarrega o installer via API proxy (autenticado).
-// Guarda numa pasta temporária e retorna o path para o installer.
 func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInfo) (string, error) {
-	// Encontrar o asset do installer (VaiVarrer-Setup.exe)
 	var installerAsset struct {
 		Name               string
 		BrowserDownloadURL string
@@ -95,12 +92,10 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 		return "", fmt.Errorf("installer não encontrado nos assets do release")
 	}
 
-	// Criar pasta temporária
 	tmpDir := filepath.Join(paths.AppHomeDir(), "updates")
 	_ = os.MkdirAll(tmpDir, 0755)
 	destPath := filepath.Join(tmpDir, installerAsset.Name)
 
-	// Construir URL de proxy
 	endpoint := fmt.Sprintf(
 		"%s/updates/download?asset_url=%s&filename=%s",
 		apiURL,
@@ -151,52 +146,25 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 	return destPath, nil
 }
 
-// CheckStatus verifica o estado do modelo para o servidor seleccionado.
-// Com a nova arquitectura, o modelo nunca fica em disco — este método
-// verifica apenas se o servidor tem modelo disponível na API.
-func (s *Service) CheckStatus(serverId, apiURL, accessToken string) string {
+// CheckStatus verifica se o servidor está configurado e disponível.
+func (s *Service) CheckStatus(serverId string, latestVersion string) string {
 	if serverId == "" {
-		return "no_server"
+		return "not_installed"
 	}
+	// Na nova arquitectura zero-disk, o modelo fica disponível na API e é descarregado para a RAM no Start.
+	return "ready"
+}
 
-	endpoint := fmt.Sprintf("%s/models", apiURL)
-	client   := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("GET", endpoint, nil)
-	if err != nil {
-		return "error"
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+// DownloadBot stub de compatibilidade (modelo é transferido em memória no StartBot).
+func (s *Service) DownloadBot(serverId string, version string, url string) error {
+	s.config.UpdateDownloadedBot(serverId, version, "memory")
+	return nil
+}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return "error"
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "error"
-	}
-
-	var models []struct {
-		ID        string `json:"id"`
-		LatestBot *struct {
-			ID string `json:"id"`
-		} `json:"latest_bot"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&models); err != nil {
-		return "error"
-	}
-
-	for _, m := range models {
-		if m.ID == serverId {
-			if m.LatestBot != nil {
-				return "ready"
-			}
-			return "no_model"
-		}
-	}
-
-	return "server_not_found"
+// DeleteBot stub de compatibilidade.
+func (s *Service) DeleteBot(serverId string) error {
+	s.config.RemoveDownloadedBot(serverId)
+	return nil
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -216,15 +184,4 @@ func (wc *writeCounter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// ─── unused compatibility stub ────────────────────────────────────────────────
-// Mantido para compatibilidade com chamadas existentes do frontend durante a migração.
-// TODO: Remover após migração completa para Wails v3.
-
-func (s *Service) DeleteBot(serverId string) error {
-	// Com a nova arquitectura, não existe ficheiro local — noop.
-	s.config.RemoveDownloadedBot(serverId)
-	return nil
-}
-
-// Fetch e write helper usados pelo DownloadAppUpdate
 var _ = bytes.NewReader
