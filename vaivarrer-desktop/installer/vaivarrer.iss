@@ -72,19 +72,28 @@ begin
   InterceptionInstalled := False;
 end;
 
+function IsInterceptionInstalled(): Boolean;
+var
+  KbdFilters: string;
+  MouFilters: string;
+begin
+  Result := False;
+  if RegQueryMultiStringValue(HKEY_LOCAL_MACHINE, 'System\CurrentControlSet\Control\Class\{4d36e96b-e325-11ce-bfc1-08002be10318}', 'UpperFilters', KbdFilters) and
+     RegQueryMultiStringValue(HKEY_LOCAL_MACHINE, 'System\CurrentControlSet\Control\Class\{4d36e96f-e325-11ce-bfc1-08002be10318}', 'UpperFilters', MouFilters) then
+  begin
+    if (Pos('keyboard', Lowercase(KbdFilters)) > 0) and (Pos('mouse', Lowercase(MouFilters)) > 0) then
+      Result := True;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    // Verificar se o Interception foi instalado (via reg key)
-    if RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\keyboard') then
-    begin
-      InterceptionInstalled := True;
-    end
-    else
-    begin
+    InterceptionInstalled := IsInterceptionInstalled();
+    // Se o driver acabou de ser instalado ou não estiver presente, sugerir reinício
+    if not InterceptionInstalled then
       RebootNeeded := True;
-    end;
   end;
 end;
 

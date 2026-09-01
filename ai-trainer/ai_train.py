@@ -11,24 +11,28 @@ if __name__ == "__main__":
     model.train(
         data=str(dataset),
         epochs=300,
-        patience=40,
+        patience=50,
         imgsz=640,
-        batch=32,
+        batch=32,          # 16GB VRAM acomoda batch 32-64 tranquilamente
         device=0,
-        workers=4,
-        # Augmentação explícita para GTA V (dia/noite, distância)
+        workers=8,         # Máximo throughput de CPU para alimentar a GPU
+        cache="ram",       # Cache do dataset inteiro em RAM para treino ultra-rápido
+        amp=True,          # Automatic Mixed Precision (FP16 na RTX 4060 Ti)
+        plots=True,
+        # Augmentação refinada para GTA V (iluminação, dia/noite, distâncias)
         hsv_h=0.015,
         hsv_s=0.7,
         hsv_v=0.4,
-        degrees=0.0,       # marcadores GTA não rodam
-        flipud=0.0,        # nunca invertidos verticalmente
-        fliplr=0.5,        # flip horizontal útil
-        scale=0.6,         # variação de escala (marcador perto/longe)
+        degrees=0.0,       # Marcadores no chão/parede mantêm orientação vertical
+        flipud=0.0,        # Não inverter verticalmente
+        fliplr=0.5,        # Flip horizontal para cobrir ambos os lados
+        scale=0.6,         # Variação de escala de distância (perto e longe)
         translate=0.1,
         mosaic=1.0,
         perspective=0.0005,
-        # Regularização & scheduler
+        # Regularização & Optimizer
+        optimizer="auto",
         weight_decay=0.0005,
-        warmup_epochs=3,
-        cos_lr=True,
+        warmup_epochs=5,
+        cos_lr=True,       # Cosine learning rate decay
     )

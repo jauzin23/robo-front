@@ -61,7 +61,8 @@ jobs:
           python -m nuitka `
             --standalone `
             --onefile `
-            --windows-console-mode=disable `
+            --enable-plugin=pyside6 `
+            --include-module=PySide6 `
             --include-module=cv2 `
             --include-module=ultralytics `
             --include-module=mss `
