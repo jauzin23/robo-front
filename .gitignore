@@ -52,9 +52,15 @@ bundle/
 Thumbs.db
 desktop.ini
 
-# === MODELOS AI (não commitar modelos .pt na raiz, só em TREINAR AI) ===
+# === AGENTS ===
+.agents/
+
+# === MODELOS AI (produção) ===
 vaivarrer-desktop/python/best.pt
 vaivarrer-desktop/python/yolov8n.pt
+
+# === AI TREINO — outputs temporários ===
+ai-trainer/runs/
 
 # === DOCKER ===
 docker/data/
@@ -62,3 +68,6 @@ docker/data/
 # === LOGS ===
 *.log
 logs/
+
+# === INSTALLER OUTPUT ===
+vaivarrer-desktop/installer/Output/
