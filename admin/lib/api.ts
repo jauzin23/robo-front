@@ -83,3 +83,91 @@ export async function apiPatch(path: string, body?: unknown) {
   }
   return res.json();
 }
+
+/**
+ * Converte URLs relativas (/uploads/logos/...) para URLs absolutas no host correto da API
+ */
+export function resolveImageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+    return url;
+  }
+  const baseUrl = getApiUrl();
+  const cleanPath = url.startsWith("/") ? url : `/${url}`;
+  return `${baseUrl}${cleanPath}`;
+}
+
+/**
+ * Upload de logótipo/imagem com conversão para Base64
+ */
+export async function uploadLogo(file: File): Promise<{ url: string; filename: string; size_bytes: number }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const base64Data = reader.result as string;
+        const res = await apiPost("/admin/upload/logo", {
+          data: base64Data,
+          filename: file.name,
+        });
+        resolve(res);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.onerror = () => reject(new Error("Erro ao ler ficheiro de imagem"));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Upload de modelo PyTorch (.pt) com progresso em tempo real
+ */
+export async function uploadModelWithProgress(
+  serverId: string,
+  version: string,
+  file: File,
+  onProgress?: (progress: number, loaded: number, total: number) => void
+): Promise<any> {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const buffer = await file.arrayBuffer();
+      const baseUrl = getApiUrl();
+      const url = `${baseUrl}/admin/servidores/${encodeURIComponent(serverId)}/modelos/upload?version=${encodeURIComponent(version.trim())}`;
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url, true);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+
+      if (xhr.upload && onProgress) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            const percent = Math.round((event.loaded / event.total) * 100);
+            onProgress(percent, event.loaded, event.total);
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            resolve(data);
+          } catch {
+            resolve({ ok: true });
+          }
+        } else {
+          reject(new Error(xhr.responseText || `Erro HTTP ${xhr.status} no upload do modelo`));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new Error("Falha na ligação de rede ao enviar modelo"));
+      };
+
+      xhr.send(buffer);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}

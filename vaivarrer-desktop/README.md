@@ -1,19 +1,24 @@
-# README
+# VaiVarrer Desktop
 
-## About
+Aplicação desktop do VaiVarrer construída com [Wails v2](https://wails.io/) (backend em Go) e [Next.js](https://nextjs.org/) (frontend em React/TypeScript).
 
-This is the official Wails Vanilla template.
+## Desenvolvimento (Live Dev)
 
-You can configure the project by editing `wails.json`. More information about the project settings can be found
-here: https://wails.io/docs/reference/project-config
+Para rodar em modo de desenvolvimento com live reload:
 
-## Live Development
+```powershell
+wails dev
+```
 
-To run in live development mode, run `wails dev` in the project directory. This will run a Vite development
-server that will provide very fast hot reload of your frontend changes. If you want to develop in a browser
-and have access to your Go methods, there is also a dev server that runs on http://localhost:34115. Connect
-to this in your browser, and you can call your Go code from devtools.
+- O frontend Next.js será iniciado automaticamente na porta `3005`.
+- A janela desktop do Wails será aberta com hot-reload ativo.
+- O servidor de depuração do Wails estará acessível em `http://localhost:34115`.
 
-## Building
+## Compilação (Build)
 
-To build a redistributable, production mode package, use `wails build`.
+Para gerar o executável final de produção:
+
+```powershell
+wails build
+```
+

@@ -1,4 +1,6 @@
 import express from "express";
+import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
@@ -71,10 +73,16 @@ export function buildServer() {
     })
   );
 
-  app.use(helmet({ contentSecurityPolicy: false }));
-  app.use(express.json({ limit: "1mb" }));
+  const UPLOADS_DIR = process.env.UPLOADS_DIR ?? (process.env.DATA_DIR ? join(process.env.DATA_DIR, "uploads") : join(process.cwd(), "uploads"));
+  try {
+    mkdirSync(join(UPLOADS_DIR, "logos"), { recursive: true });
+  } catch (_) {}
+
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: "cross-origin" } }));
+  app.use(express.json({ limit: "15mb" }));
   app.use(express.raw({ type: "application/octet-stream", limit: "500mb" }));
   app.use(cookieParser());
+  app.use("/uploads", express.static(UPLOADS_DIR));
 
   // ── Rate limiting ───────────────────────────────────────────────────────────
   const limiterAuth   = rateLimit({ windowMs: 60_000, limit: 15,  standardHeaders: "draft-8", legacyHeaders: false });

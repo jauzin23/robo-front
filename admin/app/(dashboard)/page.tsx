@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { apiGet } from "@/lib/api";
+import { apiGet, resolveImageUrl } from "@/lib/api";
 import { SectionCards, DashboardStats } from "@/components/section-cards";
 import { ChartAreaInteractive } from "@/components/chart-area-interactive";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter, CardAction } from "@/components/ui/card";
@@ -37,6 +37,7 @@ interface RecentSessao {
 interface ServidorSummary {
   id: string;
   name: string;
+  logo_url?: string | null;
   ativo: boolean;
   modelos: Array<{ id: string; version: string; is_latest: boolean }> | null;
 }
@@ -248,14 +249,28 @@ export default function DashboardPage() {
               ) : (
                 servidores.map((srv) => {
                   const latestModel = srv.modelos?.find((m) => m.is_latest) || srv.modelos?.[0];
+                  const resolvedLogo = resolveImageUrl(srv.logo_url);
                   return (
                     <div
                       key={srv.id}
                       className="flex items-center justify-between rounded-xl border bg-muted/20 p-3 text-xs"
                     >
                       <div className="flex items-center gap-2.5">
-                        <div className="flex size-7 items-center justify-center rounded-md bg-secondary font-mono font-bold text-foreground">
-                          {srv.name.slice(0, 2).toUpperCase()}
+                        <div className="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary border overflow-hidden">
+                          {resolvedLogo ? (
+                            <img
+                              src={resolvedLogo}
+                              alt={srv.name}
+                              className="size-full object-cover"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            <span className="font-mono font-bold text-[10px] text-foreground">
+                              {srv.name.slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
                         </div>
                         <div>
                           <div className="font-semibold text-foreground">{srv.name}</div>

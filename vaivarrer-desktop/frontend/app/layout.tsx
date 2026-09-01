@@ -18,7 +18,6 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "VaiVarrer",
   description: "Agente local de automação — captura, identifica e executa.",
-  generator: "v0.app",
 }
 
 export default function RootLayout({

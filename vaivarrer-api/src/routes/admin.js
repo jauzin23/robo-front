@@ -9,6 +9,7 @@ import { createWriteStream } from "node:fs";
 // TODO: Adicionar requireRole("admin") quando auth for implementada.
 
 const MODELS_DIR = process.env.MODELS_DIR ?? "/data/models";
+const UPLOADS_DIR = process.env.UPLOADS_DIR ?? (process.env.DATA_DIR ? join(process.env.DATA_DIR, "uploads") : join(process.cwd(), "uploads"));
 
 // ─── Encripta buffer com AES-256-GCM usando chave derivada da env ─────────────
 // Esta chave é a "chave mestra" que encripta os modelos em disco.
@@ -147,27 +148,129 @@ export function adminRoutes({ db }) {
     return res.json(r.rows);
   });
 
+  // POST /admin/upload/logo — Upload direto de imagem para logótipo do servidor
+  router.post("/upload/logo", async (req, res) => {
+    try {
+      const { data, filename } = req.body;
+      if (!data) return res.status(400).json({ error: "Campo 'data' (base64) é obrigatório" });
+
+      const logosDir = join(UPLOADS_DIR, "logos");
+      mkdirSync(logosDir, { recursive: true });
+
+      // Detectar base64 Data URL (ex: data:image/png;base64,...)
+      const match = data.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+      let buffer;
+      let ext = "png";
+
+      if (match) {
+        ext = match[1].toLowerCase();
+        if (ext === "jpeg") ext = "jpg";
+        if (ext === "svg+xml") ext = "svg";
+        buffer = Buffer.from(match[2], "base64");
+      } else {
+        buffer = Buffer.from(data, "base64");
+        if (filename && extname(filename)) {
+          ext = extname(filename).replace(".", "").toLowerCase();
+        }
+      }
+
+      if (buffer.length === 0) {
+        return res.status(400).json({ error: "Ficheiro de imagem vazio" });
+      }
+
+      if (buffer.length > 5 * 1024 * 1024) {
+        return res.status(400).json({ error: "A imagem não pode exceder 5MB" });
+      }
+
+      const safeFilename = `logo-${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
+      const filePath = join(logosDir, safeFilename);
+      writeFileSync(filePath, buffer);
+
+      const publicUrl = `/uploads/logos/${safeFilename}`;
+      return res.status(201).json({ url: publicUrl, filename: safeFilename, size_bytes: buffer.length });
+    } catch (err) {
+      console.error("Logo upload error:", err);
+      return res.status(500).json({ error: "Falha ao gravar ficheiro de logótipo" });
+    }
+  });
+
   // POST /admin/servidores — Criar servidor
   router.post("/servidores", async (req, res) => {
-    const { id, name, logo_url } = req.body;
+    const { id, name, logo_url, ativo = true } = req.body;
     if (!id || !name) return res.status(400).json({ error: "id e name são obrigatórios" });
 
     try {
       await db.query(
-        `INSERT INTO gta_servers (id, name, logo_url) VALUES ($1, $2, $3)`,
-        [id, name, logo_url ?? null]
+        `INSERT INTO gta_servers (id, name, logo_url, ativo) VALUES ($1, $2, $3, $4)`,
+        [id.toLowerCase().trim(), name.trim(), logo_url ?? null, Boolean(ativo)]
       );
-      return res.status(201).json({ id, name, logo_url });
+      return res.status(201).json({ id: id.toLowerCase().trim(), name: name.trim(), logo_url, ativo: Boolean(ativo) });
     } catch (err) {
       if (err.code === "23505") return res.status(409).json({ error: "Servidor já existe" });
       return res.status(500).json({ error: "Erro interno" });
     }
   });
 
-  // DELETE /admin/servidores/:id — Desativar servidor
+  // PATCH /admin/servidores/:id — Atualizar dados do servidor (nome, logo, estado)
+  router.patch("/servidores/:id", async (req, res) => {
+    const { id } = req.params;
+    const { name, logo_url, ativo } = req.body;
+
+    const updates = [];
+    const params = [id];
+
+    if (name !== undefined) {
+      params.push(name.trim());
+      updates.push(`name = $${params.length}`);
+    }
+    if (logo_url !== undefined) {
+      params.push(logo_url ? logo_url.trim() : null);
+      updates.push(`logo_url = $${params.length}`);
+    }
+    if (ativo !== undefined) {
+      params.push(Boolean(ativo));
+      updates.push(`ativo = $${params.length}`);
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: "Nenhum campo fornecido para atualização" });
+    }
+
+    try {
+      const r = await db.query(
+        `UPDATE gta_servers SET ${updates.join(", ")} WHERE id = $1 RETURNING id, name, logo_url, ativo`,
+        params
+      );
+      if (r.rowCount === 0) return res.status(404).json({ error: "Servidor não encontrado" });
+      return res.json(r.rows[0]);
+    } catch (err) {
+      console.error("Server patch error:", err);
+      return res.status(500).json({ error: "Erro interno ao atualizar servidor" });
+    }
+  });
+
+  // DELETE /admin/servidores/:id — Desativar ou eliminar permanentemente servidor
   router.delete("/servidores/:id", async (req, res) => {
-    await db.query(`UPDATE gta_servers SET ativo = FALSE WHERE id = $1`, [req.params.id]);
-    return res.json({ ok: true });
+    const { id } = req.params;
+    const { permanent } = req.query;
+
+    try {
+      if (permanent === "true") {
+        const bots = await db.query(`SELECT filename FROM server_bots WHERE server_id = $1`, [id]);
+        for (const b of bots.rows) {
+          try {
+            unlinkSync(join(MODELS_DIR, id, b.filename));
+          } catch (_) {}
+        }
+        await db.query(`DELETE FROM gta_servers WHERE id = $1`, [id]);
+        return res.json({ ok: true, permanent: true });
+      } else {
+        await db.query(`UPDATE gta_servers SET ativo = FALSE WHERE id = $1`, [id]);
+        return res.json({ ok: true, ativo: false });
+      }
+    } catch (err) {
+      return res.status(500).json({ error: "Erro ao remover servidor" });
+    }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
