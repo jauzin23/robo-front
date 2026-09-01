@@ -95,10 +95,11 @@ export function buildServer() {
 
   // ── Global error handler ────────────────────────────────────────────────────
   app.use((err, _req, res, _next) => {
-    logger.error({ err }, "Unhandled server error");
-    if (err.message?.startsWith("Origin não permitida por CORS")) {
+    if (err.message?.includes("Origin não permitida")) {
+      logger.warn({ err: err.message }, "CORS request rejected");
       return res.status(403).json({ error: err.message });
     }
+    logger.error({ err }, "Unhandled server error");
     return res.status(500).json({ error: "Erro interno do servidor" });
   });
 
