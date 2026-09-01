@@ -23,7 +23,6 @@ import { Separator } from "@/components/ui/separator";
 const NAV = [
   { href: "/", label: "Centro de Controlo" },
   { href: "/servers", label: "Servidores" },
-  { href: "/dependencies", label: "Dependências" },
   { href: "/guide", label: "Guia" },
 ];
 

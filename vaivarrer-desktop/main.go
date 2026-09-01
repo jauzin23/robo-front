@@ -11,21 +11,24 @@ import (
 //go:embed all:frontend/out
 var assets embed.FS
 
+// Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
+var Version = "v1.0.0"
+
 func main() {
 	// Create an instance of the app structure
-	app := NewApp()
+	app := NewApp(Version)
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:  "VaiVarrer",
-		Width:  1024,
-		Height: 768,
-		MinWidth: 800,
-		MinHeight: 600,
-		MaxWidth: 1200,
-		MaxHeight: 900,
+		Title:      "VaiVarrer",
+		Width:      1024,
+		Height:     768,
+		MinWidth:   800,
+		MinHeight:  600,
+		MaxWidth:   1200,
+		MaxHeight:  900,
 		Fullscreen: false,
-		Frameless: true,
+		Frameless:  true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

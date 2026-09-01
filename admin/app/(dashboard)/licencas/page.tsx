@@ -1,8 +1,57 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import * as React from "react";
 import { apiGet, apiPost, apiDelete, apiPatch } from "@/lib/api";
-import { KeyRound, Plus, RefreshCw, Trash2, Copy, Check } from "lucide-react";
+import {
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type ColumnFiltersState,
+  type SortingState,
+} from "@tanstack/react-table";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import {
+  KeyRoundIcon,
+  PlusIcon,
+  RotateCwIcon,
+  CopyIcon,
+  CheckIcon,
+  Trash2Icon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+  UserIcon,
+  LaptopIcon,
+  CalendarIcon,
+  SearchIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  SparklesIcon,
+  LockIcon,
+  UnlockIcon,
+} from "lucide-react";
+import { toast } from "sonner";
 
 interface Licenca {
   id: string;
@@ -15,291 +64,642 @@ interface Licenca {
 }
 
 export default function LicencasPage() {
-  const [licencas, setLicencas] = useState<Licenca[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [licencas, setLicencas] = React.useState<Licenca[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
 
-  // Form modal state
-  const [showModal, setShowModal] = useState(false);
-  const [nomeUtilizador, setNomeUtilizador] = useState("");
-  const [tipo, setTipo] = useState("vitalicio");
-  const [discordId, setDiscordId] = useState("");
-  const [creating, setCreating] = useState(false);
+  // Filter & Search states
+  const [globalFilter, setGlobalFilter] = React.useState("");
+  const [tipoFilter, setTipoFilter] = React.useState<string>("todos");
 
-  async function loadLicencas() {
+  // Create Modal
+  const [showCreateModal, setShowCreateModal] = React.useState(false);
+  const [nomeUtilizador, setNomeUtilizador] = React.useState("");
+  const [tipo, setTipo] = React.useState("vitalicio");
+  const [discordId, setDiscordId] = React.useState("");
+  const [creating, setCreating] = React.useState(false);
+
+  // Renew Modal
+  const [renewingId, setRenewingId] = React.useState<string | null>(null);
+  const [renewTipo, setRenewTipo] = React.useState("um_mes");
+  const [renewing, setRenewing] = React.useState(false);
+
+  // Revoke Modal
+  const [revokingId, setRevokingId] = React.useState<string | null>(null);
+  const [revoking, setRevoking] = React.useState(false);
+
+  // Reset HWID state
+  const [resettingId, setResettingId] = React.useState<string | null>(null);
+
+  const loadLicencas = React.useCallback(async (showToast = false) => {
     try {
       setLoading(true);
-      const res = await apiGet("/admin/licencas?limit=100");
+      const res = await apiGet("/admin/licencas?limit=200");
       setLicencas(res.rows || []);
-      setError("");
+      if (showToast) toast.success("Lista de licenças atualizada!");
     } catch (err: any) {
-      setError(err.message || "Falha ao carregar licenças");
+      toast.error(err.message || "Falha ao carregar licenças");
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadLicencas();
   }, []);
 
+  React.useEffect(() => {
+    loadLicencas();
+  }, [loadLicencas]);
+
+  // Create License
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!nomeUtilizador) return;
+    if (!nomeUtilizador.trim()) {
+      toast.error("O nome de utilizador é obrigatório");
+      return;
+    }
 
     try {
       setCreating(true);
-      await apiPost("/admin/licencas", {
-        nome_utilizador: nomeUtilizador,
+      const res = await apiPost("/admin/licencas", {
+        nome_utilizador: nomeUtilizador.trim(),
         tipo,
-        discord_id: discordId || undefined,
+        discord_id: discordId.trim() || undefined,
       });
-      setShowModal(false);
+
+      toast.success("Licença criada com sucesso!", {
+        description: `Chave: ${res.chave}`,
+      });
+
+      setShowCreateModal(false);
       setNomeUtilizador("");
       setDiscordId("");
       setTipo("vitalicio");
       loadLicencas();
     } catch (err: any) {
-      alert("Erro ao criar licença: " + err.message);
+      toast.error(err.message || "Erro ao criar licença");
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleRevocar(id: string) {
-    if (!confirm("Tem a certeza que deseja revogar esta licença?")) return;
+  // Renew License
+  async function handleRenewSubmit() {
+    if (!renewingId) return;
     try {
-      await apiDelete(`/admin/licencas/${id}`);
+      setRenewing(true);
+      await apiPatch(`/admin/licencas/${renewingId}/renovar`, { tipo: renewTipo });
+      toast.success("Licença renovada com sucesso!");
+      setRenewingId(null);
       loadLicencas();
     } catch (err: any) {
-      alert("Erro: " + err.message);
+      toast.error(err.message || "Erro ao renovar licença");
+    } finally {
+      setRenewing(false);
     }
   }
 
+  // Reset HWID
   async function handleResetHwid(id: string) {
     try {
+      setResettingId(id);
       await apiPatch(`/admin/licencas/${id}/reset-hwid`);
+      toast.success("HWID libertado com sucesso! O utilizador pode vincular um novo PC.");
       loadLicencas();
     } catch (err: any) {
-      alert("Erro: " + err.message);
+      toast.error(err.message || "Erro ao resetar HWID");
+    } finally {
+      setResettingId(null);
     }
   }
 
-  async function handleRenovar(id: string) {
+  // Revoke License
+  async function handleRevokeSubmit() {
+    if (!revokingId) return;
     try {
-      await apiPatch(`/admin/licencas/${id}/renovar`, { tipo: "um_mes" });
+      setRevoking(true);
+      await apiDelete(`/admin/licencas/${revokingId}`);
+      toast.success("Licença revogada com sucesso!");
+      setRevokingId(null);
       loadLicencas();
     } catch (err: any) {
-      alert("Erro: " + err.message);
+      toast.error(err.message || "Erro ao revogar licença");
+    } finally {
+      setRevoking(false);
     }
   }
 
-  function copyToClipboard(text: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(text);
-    setTimeout(() => setCopiedKey(null), 2000);
+  // Copy Key Helper
+  function copyToClipboard(chave: string) {
+    navigator.clipboard.writeText(chave);
+    setCopiedKey(chave);
+    toast.success("Chave de licença copiada para a área de transferência!");
+    setTimeout(() => setCopiedKey(null), 2500);
   }
+
+  // Filtered dataset
+  const filteredData = React.useMemo(() => {
+    return licencas.filter((item) => {
+      // Type filter
+      if (tipoFilter !== "todos" && item.chave_tipo !== tipoFilter) {
+        return false;
+      }
+      // Global search filter
+      if (!globalFilter) return true;
+      const q = globalFilter.toLowerCase();
+      return (
+        item.nome_utilizador?.toLowerCase().includes(q) ||
+        item.chave?.toLowerCase().includes(q) ||
+        item.id?.toLowerCase().includes(q) ||
+        (item.hwid && item.hwid.toLowerCase().includes(q))
+      );
+    });
+  }, [licencas, globalFilter, tipoFilter]);
+
+  // TanStack Table columns
+  const columns = React.useMemo<ColumnDef<Licenca>[]>(
+    () => [
+      {
+        accessorKey: "nome_utilizador",
+        header: "Utilizador / ID",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-3">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold text-xs">
+              {row.original.nome_utilizador.slice(0, 2).toUpperCase()}
+            </div>
+            <div>
+              <div className="font-semibold text-foreground text-sm">
+                {row.original.nome_utilizador}
+              </div>
+              <div className="text-[11px] text-muted-foreground font-mono">
+                {row.original.id}
+              </div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "chave",
+        header: "Chave de Acesso",
+        cell: ({ row }) => {
+          const key = row.original.chave;
+          const isCopied = copiedKey === key;
+          return (
+            <div className="flex items-center gap-2 font-mono text-xs">
+              <span className="rounded-md border bg-muted/40 px-2 py-1 text-foreground">
+                {key.slice(0, 10)}••••••••{key.slice(-4)}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onPress={() => copyToClipboard(key)}
+                className="text-muted-foreground hover:text-foreground rounded-md"
+                aria-label="Copiar Chave"
+              >
+                {isCopied ? (
+                  <CheckIcon className="size-3.5 text-emerald-500" />
+                ) : (
+                  <CopyIcon className="size-3.5" />
+                )}
+              </Button>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "hwid",
+        header: "Vínculo HWID",
+        cell: ({ row }) => {
+          const hwid = row.original.hwid;
+          const id = row.original.id;
+          const isResetting = resettingId === id;
+
+          return hwid ? (
+            <div className="flex items-center gap-2">
+              <Badge
+                variant="outline"
+                className="font-mono text-[11px] border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 gap-1"
+              >
+                <LockIcon className="size-2.5" />
+                {hwid.slice(0, 8)}...
+              </Badge>
+              <Button
+                variant="outline"
+                size="xs"
+                isDisabled={isResetting}
+                onPress={() => handleResetHwid(id)}
+                className="text-[10px] text-amber-600 hover:text-amber-700 border-amber-500/30 bg-amber-500/5 hover:bg-amber-500/10 dark:text-amber-400"
+              >
+                {isResetting ? "A libertar..." : "Reset"}
+              </Button>
+            </div>
+          ) : (
+            <Badge variant="outline" className="font-mono text-[11px] text-muted-foreground gap-1 border-dashed">
+              <UnlockIcon className="size-2.5" />
+              Livre para vincular
+            </Badge>
+          );
+        },
+      },
+      {
+        accessorKey: "chave_tipo",
+        header: "Plano / Tipo",
+        cell: ({ row }) => {
+          const tipo = row.original.chave_tipo;
+          if (tipo === "vitalicio") {
+            return (
+              <Badge
+                variant="outline"
+                className="gap-1 border-purple-500/30 text-purple-600 bg-purple-500/10 dark:text-purple-400 font-medium"
+              >
+                <SparklesIcon className="size-3" />
+                Vitalício
+              </Badge>
+            );
+          }
+          if (tipo === "um_mes") {
+            return (
+              <Badge
+                variant="outline"
+                className="gap-1 border-blue-500/30 text-blue-600 bg-blue-500/10 dark:text-blue-400 font-medium"
+              >
+                <CalendarIcon className="size-3" />
+                1 Mês
+              </Badge>
+            );
+          }
+          return (
+            <Badge variant="secondary" className="gap-1 font-medium">
+              1 Semana
+            </Badge>
+          );
+        },
+      },
+      {
+        accessorKey: "expira_em",
+        header: "Validade",
+        cell: ({ row }) => {
+          const exp = row.original.expira_em;
+          if (!exp) {
+            return <span className="font-mono text-xs text-muted-foreground">Sem Expiração</span>;
+          }
+          const expDate = new Date(exp);
+          const isExpired = expDate.getTime() < Date.now();
+
+          return (
+            <div className="flex flex-col text-xs font-mono">
+              <span className={isExpired ? "text-destructive font-semibold line-through" : "text-foreground"}>
+                {expDate.toLocaleDateString("pt-PT")}
+              </span>
+              {isExpired && (
+                <span className="text-[10px] text-destructive">Expirada</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: () => <div className="text-right">Ações</div>,
+        cell: ({ row }) => {
+          const lic = row.original;
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                variant="outline"
+                size="xs"
+                onPress={() => {
+                  setRenewingId(lic.id);
+                  setRenewTipo("um_mes");
+                }}
+                className="gap-1 text-xs"
+                title="Renovar Licença"
+              >
+                <RefreshCwIcon className="size-3 text-primary" />
+                Renovar
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onPress={() => setRevokingId(lic.id)}
+                className="text-muted-foreground hover:text-destructive rounded-md"
+                title="Revogar Licença"
+              >
+                <Trash2Icon className="size-3.5" />
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [copiedKey, resettingId]
+  );
+
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
+
+  const table = useReactTable({
+    data: filteredData,
+    columns,
+    state: { sorting, columnFilters },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
 
   return (
-    <div className="space-y-6 max-w-6xl">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col gap-6">
+      {/* Top Header & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">Gestão de Licenças</h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Crie, renove e gira chaves de acesso para os utilizadores.
+          <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            Gestão de Licenças
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Emita novas chaves criptográficas e controle os HWIDs associados.
           </p>
         </div>
 
-        <button
-          onClick={() => setShowModal(true)}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors shadow-lg shadow-emerald-500/10"
-        >
-          <Plus className="h-4 w-4" /> Nova Licença
-        </button>
-      </div>
-
-      {error && (
-        <div className="p-4 rounded-lg bg-red-950/50 border border-red-800/50 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
-
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-zinc-300">
-            <thead className="bg-zinc-900/80 text-xs font-mono uppercase text-zinc-400 border-b border-zinc-800">
-              <tr>
-                <th className="px-6 py-3.5">Utilizador / ID</th>
-                <th className="px-6 py-3.5">Chave</th>
-                <th className="px-6 py-3.5">HWID</th>
-                <th className="px-6 py-3.5">Tipo</th>
-                <th className="px-6 py-3.5">Validade</th>
-                <th className="px-6 py-3.5 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/60">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-zinc-500">
-                    A carregar licenças...
-                  </td>
-                </tr>
-              ) : licencas.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-zinc-500">
-                    Nenhuma licença encontrada.
-                  </td>
-                </tr>
-              ) : (
-                licencas.map((item) => (
-                  <tr key={item.id} className="hover:bg-zinc-800/30 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="font-semibold text-zinc-100">{item.nome_utilizador}</div>
-                      <div className="text-xs font-mono text-zinc-500">{item.id}</div>
-                    </td>
-                    <td className="px-6 py-4 font-mono text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="bg-zinc-950 px-2 py-1 rounded border border-zinc-800 text-emerald-400">
-                          {item.chave.slice(0, 12)}...
-                        </span>
-                        <button
-                          onClick={() => copyToClipboard(item.chave)}
-                          className="text-zinc-500 hover:text-zinc-300 transition-colors"
-                          title="Copiar Chave"
-                        >
-                          {copiedKey === item.chave ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 font-mono text-xs">
-                      {item.hwid ? (
-                        <div className="flex items-center gap-2">
-                          <span className="text-zinc-400">{item.hwid.slice(0, 10)}...</span>
-                          <button
-                            onClick={() => handleResetHwid(item.id)}
-                            className="text-xs text-amber-500 hover:underline"
-                            title="Reset HWID"
-                          >
-                            Reset
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-zinc-600 italic">Livre</span>
-                      )}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-xs font-mono font-medium ${
-                          item.chave_tipo === "vitalicio"
-                            ? "bg-purple-950/60 text-purple-400 border border-purple-800/40"
-                            : "bg-blue-950/60 text-blue-400 border border-blue-800/40"
-                        }`}
-                      >
-                        {item.chave_tipo}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-xs font-mono text-zinc-400">
-                      {item.expira_em
-                        ? new Date(item.expira_em).toLocaleDateString("pt-PT")
-                        : "Vitalício"}
-                    </td>
-                    <td className="px-6 py-4 text-right space-x-2">
-                      <button
-                        onClick={() => handleRenovar(item.id)}
-                        className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-emerald-400 transition-colors"
-                        title="Renovar 1 Mês"
-                      >
-                        <RefreshCw className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleRevocar(item.id)}
-                        className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-red-400 transition-colors"
-                        title="Revogar Licença"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => loadLicencas(true)}
+            className="gap-1.5 text-xs"
+          >
+            <RotateCwIcon className="size-3.5" />
+            Atualizar
+          </Button>
+          <Button
+            size="sm"
+            onPress={() => setShowCreateModal(true)}
+            className="gap-1.5 text-xs font-semibold shadow-xs"
+          >
+            <PlusIcon className="size-4" />
+            Nova Licença
+          </Button>
         </div>
       </div>
 
-      {/* Modal Criar Licença */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h2 className="text-lg font-bold text-zinc-100">Criar Nova Licença</h2>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">
-                  Nome do Utilizador *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={nomeUtilizador}
-                  onChange={(e) => setNomeUtilizador(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500"
-                  placeholder="ex: João Silva"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">
-                  Tipo de Licença
-                </label>
-                <select
-                  value={tipo}
-                  onChange={(e) => setTipo(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="vitalicio">Vitalício</option>
-                  <option value="um_mes">1 Mês</option>
-                  <option value="uma_semana">1 Semana</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">
-                  Discord ID (Opcional)
-                </label>
-                <input
-                  type="text"
-                  value={discordId}
-                  onChange={(e) => setDiscordId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500 font-mono text-xs"
-                  placeholder="ex: 1234567890"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-sm text-zinc-300 transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors"
-                >
-                  {creating ? "A criar..." : "Criar Licença"}
-                </button>
-              </div>
-            </form>
+      {/* Filter and Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-1 items-center gap-3 min-w-[240px] max-w-md">
+          <div className="relative w-full">
+            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Pesquisar por utilizador, chave ou ID..."
+              value={globalFilter}
+              onChange={(e) => setGlobalFilter(e.target.value)}
+              className="pl-9 text-xs"
+            />
           </div>
         </div>
-      )}
+
+        {/* Plan Filter Badges */}
+        <div className="flex items-center gap-1.5">
+          {["todos", "vitalicio", "um_mes", "uma_semana"].map((t) => (
+            <button
+              key={t}
+              onClick={() => setTipoFilter(t)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                tipoFilter === t
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              {t === "todos"
+                ? "Todos"
+                : t === "vitalicio"
+                ? "Vitalício"
+                : t === "um_mes"
+                ? "1 Mês"
+                : "1 Semana"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* TanStack Table Card */}
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs backdrop-blur-xs">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => (
+                  <TableHead key={header.id}>
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {loading && filteredData.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                  A carregar licenças...
+                </TableCell>
+              </TableRow>
+            ) : table.getRowModel().rows?.length ? (
+              table.getRowModel().rows.map((row) => (
+                <TableRow key={row.id}>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                  Nenhuma licença encontrada com os filtros selecionados.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Pagination Footer */}
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div>
+          Total de <strong>{filteredData.length}</strong> licença(s) registada(s).
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onPress={() => table.previousPage()}
+            isDisabled={!table.getCanPreviousPage()}
+          >
+            <ChevronLeftIcon className="size-4" />
+          </Button>
+          <span className="font-mono text-xs">
+            Página {table.getState().pagination.pageIndex + 1} de{" "}
+            {Math.max(1, table.getPageCount())}
+          </span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onPress={() => table.nextPage()}
+            isDisabled={!table.getCanNextPage()}
+          >
+            <ChevronRightIcon className="size-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Modal: Criar Nova Licença */}
+      <Dialog isOpen={showCreateModal} onOpenChange={setShowCreateModal}>
+        <DialogHeader>
+          <DialogTitle>Criar Nova Licença</DialogTitle>
+          <DialogDescription>
+            Gere uma chave criptográfica segura para um utilizador aceder ao bot VaiVarrer.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Nome do Utilizador <span className="text-destructive">*</span>
+            </label>
+            <Input
+              required
+              placeholder="ex: Carlos Silva"
+              value={nomeUtilizador}
+              onChange={(e) => setNomeUtilizador(e.target.value)}
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Plano de Acesso
+            </label>
+            <select
+              value={tipo}
+              onChange={(e) => setTipo(e.target.value)}
+              className="w-full rounded-2xl border bg-input/50 px-3 py-2 text-xs text-foreground outline-none focus:border-ring focus:ring-3 focus:ring-ring/30"
+            >
+              <option value="vitalicio">Vitalício (Sem Expiração)</option>
+              <option value="um_mes">1 Mês (30 Dias)</option>
+              <option value="uma_semana">1 Semana (7 Dias)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Discord ID (Opcional)
+            </label>
+            <Input
+              placeholder="ex: 382910293847582910"
+              value={discordId}
+              onChange={(e) => setDiscordId(e.target.value)}
+              className="font-mono text-xs"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Se fornecido, permite vincular ao bot de Discord.
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setShowCreateModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={creating || !nomeUtilizador.trim()}
+              className="font-semibold"
+            >
+              {creating ? "A gerar chave..." : "Criar Licença"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      {/* Modal: Renovar Licença */}
+      <Dialog isOpen={!!renewingId} onOpenChange={(open) => !open && setRenewingId(null)}>
+        <DialogHeader>
+          <DialogTitle>Renovar Licença</DialogTitle>
+          <DialogDescription>
+            Selecione o novo período de validade para esta chave de acesso.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">Período de Renovação</label>
+            <select
+              value={renewTipo}
+              onChange={(e) => setRenewTipo(e.target.value)}
+              className="w-full rounded-2xl border bg-input/50 px-3 py-2 text-xs text-foreground outline-none focus:border-ring focus:ring-3 focus:ring-ring/30"
+            >
+              <option value="um_mes">+ 1 Mês (30 Dias)</option>
+              <option value="uma_semana">+ 1 Semana (7 Dias)</option>
+              <option value="vitalicio">Converter para Vitalício</option>
+            </select>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={() => setRenewingId(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              isDisabled={renewing}
+              onPress={handleRenewSubmit}
+              className="font-semibold"
+            >
+              {renewing ? "A renovar..." : "Confirmar Renovação"}
+            </Button>
+          </DialogFooter>
+        </div>
+      </Dialog>
+
+      {/* Modal: Confirmar Revogação */}
+      <Dialog isOpen={!!revokingId} onOpenChange={(open) => !open && setRevokingId(null)}>
+        <DialogHeader>
+          <DialogTitle className="text-destructive flex items-center gap-2">
+            <ShieldAlertIcon className="size-5" />
+            Revogar Licença
+          </DialogTitle>
+          <DialogDescription>
+            Tem a certeza que deseja revogar esta licença? O utilizador perderá o acesso imediato ao bot e o HWID será desvinculado.
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setRevokingId(null)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={revoking}
+            onPress={handleRevokeSubmit}
+            className="font-semibold"
+          >
+            {revoking ? "A revogar..." : "Sim, Revogar Agora"}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }

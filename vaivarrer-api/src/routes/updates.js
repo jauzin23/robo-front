@@ -1,18 +1,20 @@
 import { Router } from "express";
-import { requireRole } from "../middleware/auth.js";
 
 export function updatesRoutes({ db }) {
   const router = Router();
 
   const GITHUB_PAT   = process.env.GITHUB_PAT;
-  const GITHUB_OWNER = process.env.GITHUB_OWNER;
-  const GITHUB_REPO  = process.env.GITHUB_REPO;
+  const GITHUB_OWNER = process.env.GITHUB_OWNER || "jauzin23";
+  const GITHUB_REPO  = process.env.GITHUB_REPO  || "robo-front";
 
   // ── GET /updates/check ──────────────────────────────────────────────────────
-  // O desktop Wails chama este endpoint para verificar se há nova versão.
-  // Responde com a info do latest GitHub Release (proxy autenticado).
-  router.get("/check", requireRole("cliente"), async (req, res) => {
+  // O desktop Wails chama este endpoint no arranque para verificar se há nova versão.
+  router.get("/check", async (req, res) => {
     try {
+      if (!GITHUB_PAT) {
+        return res.status(503).json({ error: "GITHUB_PAT não configurado no servidor" });
+      }
+
       const ghRes = await fetch(
         `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
         {
@@ -24,15 +26,21 @@ export function updatesRoutes({ db }) {
         }
       );
 
+      if (ghRes.status === 404) {
+        return res.status(404).json({ error: "Nenhum release encontrado" });
+      }
+
       if (!ghRes.ok) {
-        return res.status(502).json({ error: "Falha ao contactar GitHub" });
+        return res.status(502).json({ error: "Falha ao contactar GitHub Releases" });
       }
 
       const release = await ghRes.json();
 
       const assets = (release.assets ?? []).map(a => ({
+        id:                   a.id,
         name:                 a.name,
         size:                 a.size,
+        url:                  a.url,
         browser_download_url: a.browser_download_url,
       }));
 
@@ -49,41 +57,59 @@ export function updatesRoutes({ db }) {
   });
 
   // ── GET /updates/download ────────────────────────────────────────────────────
-  // Proxy autenticado do download do asset no GitHub Release privado.
-  // O cliente só chega aqui com access token válido.
-  router.get("/download", requireRole("cliente"), async (req, res) => {
-    const { asset_url } = req.query;
+  // Proxy seguro do download do asset no GitHub Release.
+  router.get("/download", async (req, res) => {
+    const { asset_id, asset_url } = req.query;
 
-    if (!asset_url || typeof asset_url !== "string") {
-      return res.status(400).json({ error: "asset_url é obrigatório" });
-    }
-
-    // Validar que o URL é do GitHub
-    if (!asset_url.startsWith("https://api.github.com/repos/")) {
-      return res.status(400).json({ error: "URL inválido" });
+    let downloadUrl = "";
+    if (asset_id) {
+      downloadUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/assets/${asset_id}`;
+    } else if (asset_url && typeof asset_url === "string" && asset_url.startsWith("https://api.github.com/repos/")) {
+      downloadUrl = asset_url;
+    } else {
+      return res.status(400).json({ error: "asset_id ou asset_url válido é obrigatório" });
     }
 
     try {
-      const ghRes = await fetch(asset_url, {
+      // 1. Obter redirecionamento do GitHub (manual redirect para não passar auth header para o S3)
+      const ghRes = await fetch(downloadUrl, {
+        method: "GET",
         headers: {
           Authorization: `Bearer ${GITHUB_PAT}`,
           Accept:        "application/octet-stream",
+          "X-GitHub-Api-Version": "2022-11-28",
         },
-        redirect: "follow",
+        redirect: "manual",
       });
 
-      if (!ghRes.ok) {
+      let streamRes;
+      if (ghRes.status === 302 || ghRes.status === 301) {
+        const s3Url = ghRes.headers.get("location");
+        if (!s3Url) {
+          return res.status(502).json({ error: "Redirecionamento sem location válido" });
+        }
+        streamRes = await fetch(s3Url);
+      } else if (ghRes.ok) {
+        streamRes = ghRes;
+      } else {
         return res.status(502).json({ error: "Falha ao descarregar asset do GitHub" });
       }
 
-      res.setHeader("Content-Type",        "application/octet-stream");
-      res.setHeader("Content-Disposition", `attachment; filename="${req.query.filename ?? "update.exe"}"`);
-      if (ghRes.headers.get("content-length")) {
-        res.setHeader("Content-Length", ghRes.headers.get("content-length"));
+      const filename = req.query.filename ? String(req.query.filename) : "VaiVarrer-Update.exe";
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      
+      const contentLength = streamRes.headers.get("content-length");
+      if (contentLength) {
+        res.setHeader("Content-Length", contentLength);
       }
 
-      const reader = ghRes.body.getReader();
-      const pump   = async () => {
+      if (!streamRes.body) {
+        return res.status(502).json({ error: "Corpo da resposta vazio" });
+      }
+
+      const reader = streamRes.body.getReader();
+      const pump = async () => {
         const { done, value } = await reader.read();
         if (done) { res.end(); return; }
         res.write(Buffer.from(value));

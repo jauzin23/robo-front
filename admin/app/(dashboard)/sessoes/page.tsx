@@ -1,43 +1,82 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import * as React from "react";
 import { apiGet } from "@/lib/api";
-import { Activity, Clock, ShieldCheck } from "lucide-react";
+import {
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type ColumnFiltersState,
+  type SortingState,
+} from "@tanstack/react-table";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  ActivityIcon,
+  RotateCwIcon,
+  ClockIcon,
+  SearchIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ServerIcon,
+  LaptopIcon,
+  RadioIcon,
+  CheckCircle2Icon,
+} from "lucide-react";
+import { toast } from "sonner";
 
 interface Sessao {
   id: string;
   nome_utilizador: string;
   utilizador_id: string;
   servidor: string;
+  janela_processo?: string;
   hwid: string;
   inicio_em: string;
+  fim_em?: string | null;
   duracao_segundos: number;
-  estado: string;
+  estado: "ativa" | "concluida";
 }
 
 export default function SessoesPage() {
-  const [sessoes, setSessoes] = useState<Sessao[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [ativasOnly, setAtivasOnly] = useState(false);
-  const [error, setError] = useState("");
+  const [sessoes, setSessoes] = React.useState<Sessao[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [ativasOnly, setAtivasOnly] = React.useState(false);
+  const [globalFilter, setGlobalFilter] = React.useState("");
 
-  async function loadSessoes() {
-    try {
-      setLoading(true);
-      const url = `/admin/sessoes?limit=100${ativasOnly ? "&ativas_only=true" : ""}`;
-      const res = await apiGet(url);
-      setSessoes(res.rows || []);
-      setError("");
-    } catch (err: any) {
-      setError(err.message || "Falha ao carregar sessões");
-    } finally {
-      setLoading(false);
-    }
-  }
+  const loadSessoes = React.useCallback(
+    async (showToast = false) => {
+      try {
+        setLoading(true);
+        const url = `/admin/sessoes?limit=200${ativasOnly ? "&ativas_only=true" : ""}`;
+        const res = await apiGet(url);
+        setSessoes(res.rows || []);
+        if (showToast) toast.success("Sessões atualizadas com sucesso!");
+      } catch (err: any) {
+        toast.error(err.message || "Falha ao carregar sessões");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [ativasOnly]
+  );
 
-  useEffect(() => {
+  React.useEffect(() => {
     loadSessoes();
-  }, [ativasOnly]);
+  }, [loadSessoes]);
 
   function formatDuracao(segundos: number) {
     const mins = Math.floor(segundos / 60);
@@ -46,91 +85,279 @@ export default function SessoesPage() {
     return `${mins}m ${segundos % 60}s`;
   }
 
+  // Filtered dataset
+  const filteredData = React.useMemo(() => {
+    if (!globalFilter) return sessoes;
+    const q = globalFilter.toLowerCase();
+    return sessoes.filter(
+      (s) =>
+        s.nome_utilizador?.toLowerCase().includes(q) ||
+        s.servidor?.toLowerCase().includes(q) ||
+        s.hwid?.toLowerCase().includes(q) ||
+        s.id?.toLowerCase().includes(q) ||
+        (s.janela_processo && s.janela_processo.toLowerCase().includes(q))
+    );
+  }, [sessoes, globalFilter]);
+
+  // TanStack Table columns
+  const columns = React.useMemo<ColumnDef<Sessao>[]>(
+    () => [
+      {
+        accessorKey: "nome_utilizador",
+        header: "Utilizador",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-3">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold text-xs">
+              {row.original.nome_utilizador.slice(0, 2).toUpperCase()}
+            </div>
+            <div>
+              <div className="font-semibold text-foreground text-sm">
+                {row.original.nome_utilizador}
+              </div>
+              <div className="text-[11px] text-muted-foreground font-mono">
+                {row.original.utilizador_id}
+              </div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "servidor",
+        header: "Servidor GTA",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-1.5 font-mono text-xs">
+            <ServerIcon className="size-3.5 text-muted-foreground" />
+            <span className="font-medium text-foreground">
+              {row.original.servidor || "Padrão"}
+            </span>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "inicio_em",
+        header: "Início",
+        cell: ({ row }) => {
+          const date = new Date(row.original.inicio_em);
+          return (
+            <div className="flex flex-col font-mono text-xs text-muted-foreground">
+              <span className="text-foreground">
+                {date.toLocaleDateString("pt-PT")}
+              </span>
+              <span className="text-[10px]">
+                {date.toLocaleTimeString("pt-PT")}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "duracao_segundos",
+        header: "Duração",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-1.5 font-mono text-xs text-foreground">
+            <ClockIcon className="size-3.5 text-muted-foreground" />
+            <span>{formatDuracao(row.original.duracao_segundos)}</span>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "hwid",
+        header: "HWID & Janela",
+        cell: ({ row }) => (
+          <div className="flex flex-col font-mono text-xs">
+            <span className="text-foreground">
+              {row.original.hwid ? `${row.original.hwid.slice(0, 10)}...` : "N/A"}
+            </span>
+            {row.original.janela_processo && (
+              <span className="text-[10px] text-muted-foreground truncate max-w-[140px]">
+                {row.original.janela_processo}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "estado",
+        header: "Estado",
+        cell: ({ row }) => {
+          const isAtiva = row.original.estado === "ativa";
+          return isAtiva ? (
+            <Badge
+              variant="outline"
+              className="gap-1.5 border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
+            >
+              <span className="relative flex size-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
+              </span>
+              Em Execução
+            </Badge>
+          ) : (
+            <Badge variant="secondary" className="gap-1 text-muted-foreground">
+              <CheckCircle2Icon className="size-3 text-muted-foreground" />
+              Concluída
+            </Badge>
+          );
+        },
+      },
+    ],
+    []
+  );
+
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
+
+  const table = useReactTable({
+    data: filteredData,
+    columns,
+    state: { sorting, columnFilters },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
-    <div className="space-y-6 max-w-6xl">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col gap-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">Histórico de Sessões</h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Monitorize a utilização em tempo real e sessões anteriores.
+          <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            Sessões e Execuções
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Acompanhe em tempo real os clientes ativos e o histórico de execuções.
           </p>
         </div>
 
-        <label className="flex items-center gap-2 cursor-pointer text-sm text-zinc-300 select-none">
-          <input
-            type="checkbox"
-            checked={ativasOnly}
-            onChange={(e) => setAtivasOnly(e.target.checked)}
-            className="rounded border-zinc-800 bg-zinc-900 text-emerald-500 focus:ring-emerald-500"
-          />
-          Mostrar apenas ativas
-        </label>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => loadSessoes(true)}
+            className="gap-1.5 text-xs"
+          >
+            <RotateCwIcon className="size-3.5" />
+            Atualizar
+          </Button>
+        </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-950/50 border border-red-800/50 text-red-300 text-sm">
-          {error}
+      {/* Filter and Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-1 items-center gap-3 min-w-[240px] max-w-md">
+          <div className="relative w-full">
+            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Pesquisar por utilizador, servidor ou HWID..."
+              value={globalFilter}
+              onChange={(e) => setGlobalFilter(e.target.value)}
+              className="pl-9 text-xs"
+            />
+          </div>
         </div>
-      )}
 
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-zinc-300">
-            <thead className="bg-zinc-900/80 text-xs font-mono uppercase text-zinc-400 border-b border-zinc-800">
-              <tr>
-                <th className="px-6 py-3.5">Utilizador</th>
-                <th className="px-6 py-3.5">Servidor</th>
-                <th className="px-6 py-3.5">Início</th>
-                <th className="px-6 py-3.5">Duração</th>
-                <th className="px-6 py-3.5">Estado</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/60">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-zinc-500">
-                    A carregar sessões...
-                  </td>
-                </tr>
-              ) : sessoes.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-zinc-500">
-                    Nenhuma sessão registada.
-                  </td>
-                </tr>
-              ) : (
-                sessoes.map((s) => (
-                  <tr key={s.id} className="hover:bg-zinc-800/30 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="font-semibold text-zinc-100">{s.nome_utilizador}</div>
-                      <div className="text-xs font-mono text-zinc-500">{s.utilizador_id}</div>
-                    </td>
-                    <td className="px-6 py-4 font-mono text-xs text-zinc-300">
-                      {s.servidor || "Desconhecido"}
-                    </td>
-                    <td className="px-6 py-4 text-xs font-mono text-zinc-400">
-                      {new Date(s.inicio_em).toLocaleString("pt-PT")}
-                    </td>
-                    <td className="px-6 py-4 text-xs font-mono text-zinc-300">
-                      {formatDuracao(s.duracao_segundos)}
-                    </td>
-                    <td className="px-6 py-4">
-                      {s.estado === "ativa" ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/60 text-emerald-400 border border-emerald-800/50">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                          Em execução
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-zinc-800/60 text-zinc-400 border border-zinc-700/50">
-                          Terminada
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        {/* Filter Toggle */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setAtivasOnly(false)}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+              !ativasOnly
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            Todas as Sessões
+          </button>
+          <button
+            onClick={() => setAtivasOnly(true)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+              ativasOnly
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            <span className="relative flex size-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
+            </span>
+            Apenas Ativas
+          </button>
+        </div>
+      </div>
+
+      {/* TanStack Table Card */}
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs backdrop-blur-xs">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => (
+                  <TableHead key={header.id}>
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {loading && filteredData.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                  A carregar sessões...
+                </TableCell>
+              </TableRow>
+            ) : table.getRowModel().rows?.length ? (
+              table.getRowModel().rows.map((row) => (
+                <TableRow key={row.id}>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                  Nenhuma sessão registada com os filtros selecionados.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Pagination Footer */}
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div>
+          Total de <strong>{filteredData.length}</strong> sessão(ões) registada(s).
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onPress={() => table.previousPage()}
+            isDisabled={!table.getCanPreviousPage()}
+          >
+            <ChevronLeftIcon className="size-4" />
+          </Button>
+          <span className="font-mono text-xs">
+            Página {table.getState().pagination.pageIndex + 1} de{" "}
+            {Math.max(1, table.getPageCount())}
+          </span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onPress={() => table.nextPage()}
+            isDisabled={!table.getCanNextPage()}
+          >
+            <ChevronRightIcon className="size-4" />
+          </Button>
         </div>
       </div>
     </div>

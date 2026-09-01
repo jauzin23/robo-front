@@ -22,7 +22,7 @@ type App struct {
 	Updater *updater.Service
 }
 
-func NewApp() *App {
+func NewApp(version string) *App {
 	cfg := config.New()
 	return &App{
 		App:     backendApp.New(),
@@ -30,7 +30,7 @@ func NewApp() *App {
 		Bot:     bot.New(cfg),
 		Auth:    auth.New(),
 		Config:  cfg,
-		Updater: updater.New(cfg),
+		Updater: updater.New(cfg, version),
 	}
 }
 

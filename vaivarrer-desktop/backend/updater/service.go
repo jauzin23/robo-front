@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"vaivarrer-desktop/backend/config"
@@ -17,42 +20,68 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// ReleaseAsset representa um ficheiro associado a uma release do GitHub
+type ReleaseAsset struct {
+	ID                 int64  `json:"id"`
+	Name               string `json:"name"`
+	Size               int64  `json:"size"`
+	URL                string `json:"url"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
+
 // ReleaseInfo informação sobre a versão mais recente
 type ReleaseInfo struct {
-	Version   string `json:"version"`
-	Name      string `json:"name"`
-	Body      string `json:"body"`
-	Published string `json:"published"`
-	Assets    []struct {
-		Name               string `json:"name"`
-		Size               int    `json:"size"`
-		BrowserDownloadURL string `json:"browser_download_url"`
-	} `json:"assets"`
+	Version   string         `json:"version"`
+	Name      string         `json:"name"`
+	Body      string         `json:"body"`
+	Published string         `json:"published"`
+	Assets    []ReleaseAsset `json:"assets"`
 }
 
 type Service struct {
-	ctx    context.Context
-	config *config.Service
+	ctx     context.Context
+	config  *config.Service
+	version string
 }
 
-func New(cfg *config.Service) *Service {
-	return &Service{config: cfg}
+func New(cfg *config.Service, version string) *Service {
+	if version == "" {
+		version = "v1.0.0"
+	}
+	return &Service{
+		config:  cfg,
+		version: version,
+	}
 }
 
 func (s *Service) Startup(ctx context.Context) {
 	s.ctx = ctx
 }
 
+// GetAppVersion devolve a versão atual compilada da aplicação desktop.
+func (s *Service) GetAppVersion() string {
+	if s.version == "" {
+		return "v1.0.0"
+	}
+	return s.version
+}
+
 // CheckForAppUpdate verifica se há nova versão da aplicação desktop via API proxy.
 func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) (*ReleaseInfo, error) {
-	endpoint := fmt.Sprintf("%s/updates/check?current=%s", apiURL, currentVersion)
+	if currentVersion == "" {
+		currentVersion = s.GetAppVersion()
+	}
+
+	endpoint := fmt.Sprintf("%s/updates/check?current=%s", strings.TrimRight(apiURL, "/"), currentVersion)
 
 	client := &http.Client{Timeout: 15 * time.Second}
 	req, err := http.NewRequest("GET", endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	if accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -75,40 +104,52 @@ func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) 
 	return &info, nil
 }
 
-// DownloadAppUpdate descarrega o installer via API proxy (autenticado).
+// DownloadAppUpdate descarrega o installer via API proxy com emissão de progresso em tempo real.
 func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInfo) (string, error) {
-	var installerAsset struct {
-		Name               string
-		BrowserDownloadURL string
+	if info == nil {
+		return "", fmt.Errorf("informação de release vazia")
 	}
-	for _, a := range info.Assets {
-		if filepath.Ext(a.Name) == ".exe" {
-			installerAsset.Name = a.Name
-			installerAsset.BrowserDownloadURL = a.BrowserDownloadURL
+
+	var targetAsset *ReleaseAsset
+	for i := range info.Assets {
+		if strings.HasSuffix(strings.ToLower(info.Assets[i].Name), ".exe") {
+			targetAsset = &info.Assets[i]
 			break
 		}
 	}
-	if installerAsset.Name == "" {
-		return "", fmt.Errorf("installer não encontrado nos assets do release")
+	if targetAsset == nil {
+		return "", fmt.Errorf("instalador .exe não encontrado nos assets da versão %s", info.Version)
 	}
 
 	tmpDir := filepath.Join(paths.AppHomeDir(), "updates")
 	_ = os.MkdirAll(tmpDir, 0755)
-	destPath := filepath.Join(tmpDir, installerAsset.Name)
+	destPath := filepath.Join(tmpDir, targetAsset.Name)
 
-	endpoint := fmt.Sprintf(
-		"%s/updates/download?asset_url=%s&filename=%s",
-		apiURL,
-		installerAsset.BrowserDownloadURL,
-		installerAsset.Name,
-	)
+	var endpoint string
+	if targetAsset.ID > 0 {
+		endpoint = fmt.Sprintf(
+			"%s/updates/download?asset_id=%d&filename=%s",
+			strings.TrimRight(apiURL, "/"),
+			targetAsset.ID,
+			targetAsset.Name,
+		)
+	} else {
+		endpoint = fmt.Sprintf(
+			"%s/updates/download?asset_url=%s&filename=%s",
+			strings.TrimRight(apiURL, "/"),
+			targetAsset.URL,
+			targetAsset.Name,
+		)
+	}
 
 	client := &http.Client{Timeout: 10 * time.Minute}
 	req, err := http.NewRequest("GET", endpoint, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	if accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -122,7 +163,7 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 
 	f, err := os.Create(destPath)
 	if err != nil {
-		return "", fmt.Errorf("falha ao criar ficheiro: %v", err)
+		return "", fmt.Errorf("falha ao criar ficheiro temporário: %v", err)
 	}
 	defer f.Close()
 
@@ -146,12 +187,44 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 	return destPath, nil
 }
 
+// InstallAppUpdate executa o instalador em segundo plano e encerra o Wails de forma limpa.
+func (s *Service) InstallAppUpdate(installerPath string) error {
+	if _, err := os.Stat(installerPath); err != nil {
+		return fmt.Errorf("instalador não encontrado em: %s", installerPath)
+	}
+
+	// Lançar Inno Setup em processo independente
+	cmd := exec.Command(installerPath, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
+	}
+
+	if err := cmd.Start(); err != nil {
+		// Fallback de execução padrão
+		cmdFallback := exec.Command(installerPath)
+		if errFb := cmdFallback.Start(); errFb != nil {
+			return fmt.Errorf("falha ao executar instalador: %v", errFb)
+		}
+	}
+
+	// Encerrar a aplicação após curto delay para libertar os ficheiros
+	go func() {
+		time.Sleep(600 * time.Millisecond)
+		if s.ctx != nil {
+			runtime.Quit(s.ctx)
+		} else {
+			os.Exit(0)
+		}
+	}()
+
+	return nil
+}
+
 // CheckStatus verifica se o servidor está configurado e disponível.
 func (s *Service) CheckStatus(serverId string, latestVersion string) string {
 	if serverId == "" {
 		return "not_installed"
 	}
-	// Na nova arquitectura zero-disk, o modelo fica disponível na API e é descarregado para a RAM no Start.
 	return "ready"
 }
 

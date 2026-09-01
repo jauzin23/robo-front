@@ -1,13 +1,18 @@
 name: Build Desktop App
 
-# Dispara em tags v* (ex: v1.0.0, v2.1.3)
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão da Release (ex: v1.0.0)"
+        required: false
+        default: "v1.0.0"
 
 permissions:
-  contents: write   # Necessário para criar GitHub Releases
+  contents: write
 
 jobs:
   build:
@@ -26,7 +31,7 @@ jobs:
           go-version: "1.23"
           cache-dependency-path: vaivarrer-desktop/go.sum
 
-      # ─── 3. Setup Node.js (para o frontend Next.js do desktop) ─────────────
+      # ─── 3. Setup Node.js ──────────────────────────────────────────────────
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -42,31 +47,43 @@ jobs:
           cache: "pip"
           cache-dependency-path: vaivarrer-desktop/python/requirements.txt
 
-      # ─── 5. Install frontend deps ───────────────────────────────────────────
+      # ─── 5. Obter / Normalizar Versão ──────────────────────────────────────
+      - name: Resolve Release Version
+        id: get_version
+        run: |
+          $ver = "${{ github.event.inputs.version }}"
+          if (-not $ver) {
+            $ver = "${{ github.ref_name }}"
+          }
+          if (-not $ver -or $ver -eq "main") {
+            $ver = "v1.0.0"
+          }
+          Write-Host "Resolved version: $ver"
+          "version=$ver" >> $env:GITHUB_OUTPUT
+        shell: pwsh
+
+      # ─── 6. Install frontend deps ───────────────────────────────────────────
       - name: Install frontend dependencies
         working-directory: vaivarrer-desktop/frontend
         run: npm ci
 
-      # ─── 6. Install Python deps + Nuitka ───────────────────────────────────
+      # ─── 7. Install Python deps + Nuitka ───────────────────────────────────
       - name: Install Python dependencies
         working-directory: vaivarrer-desktop/python
         run: |
           pip install -r requirements.txt
           pip install nuitka==2.7.8 ordered-set
 
-      # ─── 7. Build Python bot with Nuitka (compila para C nativo) ──────────
+      # ─── 8. Build Python bot with Nuitka (100% nativo SendInput) ──────────
       - name: Build Python bot (Nuitka)
         working-directory: vaivarrer-desktop/python
         run: |
           python -m nuitka `
             --standalone `
             --onefile `
-            --enable-plugin=pyside6 `
-            --include-module=PySide6 `
             --include-module=cv2 `
             --include-module=ultralytics `
             --include-module=mss `
-            --include-module=interception `
             --include-module=keyboard `
             --include-module=win32gui `
             --include-module=win32api `
@@ -80,54 +97,38 @@ jobs:
             main.py
         shell: pwsh
 
-      # ─── 8. Install Wails CLI v2 ────────────────────────────────────────────
+      # ─── 9. Install Wails CLI v2 ────────────────────────────────────────────
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
 
-      # ─── 9. Build Wails app ─────────────────────────────────────────────────
+      # ─── 10. Build Wails app ────────────────────────────────────────────────
       - name: Build Wails desktop app
         working-directory: vaivarrer-desktop
-        run: wails build -platform windows/amd64 -ldflags "-X main.Version=${{ github.ref_name }}"
-
-      # ─── 10. Copiar bot para pasta do installer ─────────────────────────────
-      - name: Copy bot to installer directory
         run: |
-          Copy-Item "vaivarrer-desktop\python\vaivarrer-bot.exe" `
-                    "vaivarrer-desktop\installer\"
-        shell: pwsh
+          wails build -platform windows/amd64 -ldflags "-X main.Version=${{ steps.get_version.outputs.version }}"
 
-      # ─── 11. Verificar se existe install-interception.exe ──────────────────
-      - name: Check Interception driver exists
-        run: |
-          if (-not (Test-Path "vaivarrer-desktop\installer\interception\install-interception.exe")) {
-            Write-Warning "AVISO: install-interception.exe não encontrado. O installer não incluirá o driver."
-            Write-Warning "Coloca o ficheiro em vaivarrer-desktop/installer/interception/"
-          } else {
-            Write-Host "Driver Interception encontrado."
-          }
-        shell: pwsh
-
-      # ─── 12. Install Inno Setup ─────────────────────────────────────────────
+      # ─── 11. Install Inno Setup ────────────────────────────────────────────
       - name: Install Inno Setup
         run: |
           choco install innosetup --no-progress -y
         shell: pwsh
 
-      # ─── 13. Build installer ───────────────────────────────────────────────
+      # ─── 12. Build installer ───────────────────────────────────────────────
       - name: Build Inno Setup installer
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          & $iscc /DAppVersion="${{ github.ref_name }}" `
+          & $iscc /DAppVersion="${{ steps.get_version.outputs.version }}" `
                   "vaivarrer-desktop\installer\vaivarrer.iss"
         shell: pwsh
 
-      # ─── 14. Create GitHub Release (privado) ────────────────────────────────
+      # ─── 13. Create GitHub Release ─────────────────────────────────────────
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.get_version.outputs.version }}
+          name: "VaiVarrer ${{ steps.get_version.outputs.version }}"
           files: |
             vaivarrer-desktop/installer/Output/VaiVarrer-Setup-*.exe
-          name: "VaiVarrer ${{ github.ref_name }}"
           draft: false
           prerelease: false
           generate_release_notes: true

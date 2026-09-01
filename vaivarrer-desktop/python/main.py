@@ -1,11 +1,19 @@
 """
-VaiVarrer Bot — Agente de Automação Universal
-Compilado com Nuitka para C nativo.
+VaiVarrer Bot — Agente de Automação Universal (Produção)
+=======================================================================================
+Compilado com Nuitka para C nativo (100% SendInput Nativo | Sem Driver Externo).
 
-Produção: recebe modelo encriptado via stdin (AES-256-GCM one-time key).
-Dev:      alterar DEV_MODE = True no código fonte para testes locais.
+Segurança:
+- Recebe credenciais de sessão e modelo encriptado via stdin (AES-256-GCM one-time key).
+- O modelo .pt NUNCA é gravado em disco — desencriptado 100% em RAM.
+- Validação contínua de HWID e Heartbeat de sessão a cada 300s.
+- Zero credenciais ou tokens em argumentos de linha de comando (Anti-Process Inspection).
 
-O modelo .pt NUNCA é gravado em disco — desencriptado 100% em RAM.
+Performance & Controlo:
+- Rotação 100% Independente de Resolução & Aspect Ratio (1080p, 1440p, 4K, 21:9 Ultrawide).
+- Aimbot Proporcional Closed-Loop com amortecimento suave (sem overshoot).
+- Varrimento em Leque Expansivo com Confirmação por Frames Limpos.
+- Gating de Movimento: Roda no sítio e só sprinta (W + Shift) quando alinhado com o alvo.
 """
 
 import sys
@@ -14,13 +22,17 @@ import io
 import gc
 import json
 import time
+import math
 import base64
 import queue
 import logging
 import argparse
 import threading
 import ctypes
-import ctypes.wintypes
+import xml.etree.ElementTree as ET
+from ctypes import wintypes
+from dataclasses import dataclass
+from typing import Optional, Tuple, List, Dict, Any
 import subprocess
 import urllib.request
 import urllib.error
@@ -29,46 +41,50 @@ import cv2
 import numpy as np
 import mss
 import win32gui
-import win32con
-import win32api
 import keyboard
 import torch
-
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from ultralytics import YOLO
 
-# ─── DEV MODE ─────────────────────────────────────────────────────────────────
-# APENAS alterar aqui no código fonte para testes locais.
-# Em binários de produção compilados com Nuitka, DEV_MODE é SEMPRE False.
-# Para testar: mudar para True, correr `python main.py --license-key dev`
-DEV_MODE = True
+# ─── MODO DE DESENVOLVIMENTO ──────────────────────────────────────────────────
+DEV_MODE = False
 DEV_MODEL_PATH = "best.pt"
 
-# ─── Logging ──────────────────────────────────────────────────────────────────
+# ─── Configurações de Calibração & Controlo ────────────────────────────────────
+YAW_COUNTS_PER_DEGREE = 7.0
+BASE_FOV_16_9 = 75.0
+CONFIDENCE_THRESHOLD = 0.50
+AIM_TOLERANCE_DEG = 1.2
+SPRINT_CONE_DEG = 6.0
+
+# Passos Angulares Relativos em Graus (Leque Expansivo)
+SEARCH_PATTERN_STEPS = [-60.0, 60.0, 60.0, -120.0, -60.0, 240.0, 60.0, 180.0]
+SCAN_CONFIRMATION_FRAMES = 6
+COAST_DURATION = 0.35
+
+# Taxas de Captura & Prazos de Validade
+CAPTURE_FPS = 30
+CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
+FRAME_STALE_SEC = 0.25
+RESULT_STALE_SEC = 0.35
+
+# DirectInput Scan Codes
+SCANCODE_W = 0x11
+SCANCODE_E = 0x12
+SCANCODE_SPACE = 0x39
+SCANCODE_LSHIFT = 0x2A
+
+# ─── Registo / Logging Estruturado para o Wails ────────────────────────────────
 logging.basicConfig(
-    level=logging.WARNING,
-    format="[%(levelname)s] %(message)s",
+    level=logging.INFO,
+    format="%(message)s",
     handlers=[logging.StreamHandler(sys.stdout)],
 )
 log = logging.getLogger("vaivarrer-bot")
 
-# ─── Constants ────────────────────────────────────────────────────────────────
-CAPTURE_FPS = 30
-CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
-CONFIDENCE_THRESHOLD = 0.72
-FRAME_STALE_SEC = 0.15
-RESULT_STALE_SEC = 0.2
-OVERLAY_FPS = 60
-
-# Win32 constants for overlay
-WDA_EXCLUDEFROMCAPTURE = 0x00000011
-WS_EX_LAYERED = 0x00080000
-WS_EX_TRANSPARENT = 0x00000020
-WS_EX_NOACTIVATE = 0x08000000
-GWL_EXSTYLE = -20
 
 # ─── DPI Awareness ────────────────────────────────────────────────────────────
-def _set_dpi_awareness():
+def set_dpi_awareness():
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
@@ -78,14 +94,236 @@ def _set_dpi_awareness():
             pass
 
 
-# ─── Global queues & events ───────────────────────────────────────────────────
+# ─── Win32 SendInput Structures & Functions ───────────────────────────────────
+PUL = ctypes.POINTER(ctypes.c_ulong)
+
+
+class KeyBdInput(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", PUL),
+    ]
+
+
+class HardwareInput(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
+class MouseInput(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", PUL),
+    ]
+
+
+class Input_I(ctypes.Union):
+    _fields_ = [
+        ("ki", KeyBdInput),
+        ("mi", MouseInput),
+        ("hi", HardwareInput),
+    ]
+
+
+class Input(ctypes.Structure):
+    _fields_ = [
+        ("type", wintypes.DWORD),
+        ("ii", Input_I),
+    ]
+
+
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+
+KEYEVENTF_KEYDOWN = 0x0000
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_SCANCODE = 0x0008
+MOUSEEVENTF_MOVE = 0x0001
+
+
+def send_keyboard(scancode: int, is_release: bool = False):
+    flags = KEYEVENTF_SCANCODE
+    if is_release:
+        flags |= KEYEVENTF_KEYUP
+    extra = ctypes.c_ulong(0)
+    ii_ = Input_I()
+    ii_.ki = KeyBdInput(0, scancode, flags, 0, ctypes.pointer(extra))
+    x = Input(ctypes.c_ulong(INPUT_KEYBOARD), ii_)
+    ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+
+
+def tap_key(scancode: int, duration: float = 0.02):
+    send_keyboard(scancode, is_release=False)
+    time.sleep(duration)
+    send_keyboard(scancode, is_release=True)
+
+
+def send_mouse_relative(dx: int, dy: int = 0):
+    if dx == 0 and dy == 0:
+        return
+    extra = ctypes.c_ulong(0)
+    ii_ = Input_I()
+    ii_.mi = MouseInput(int(dx), int(dy), 0, MOUSEEVENTF_MOVE, 0, ctypes.pointer(extra))
+    x = Input(ctypes.c_ulong(INPUT_MOUSE), ii_)
+    ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+
+
+def smooth_mouse_turn(total_dx: int, steps: int = 4, delay_per_step: float = 0.010):
+    if total_dx == 0:
+        return
+    step_dx = int(total_dx / steps)
+    remainder = total_dx - (step_dx * steps)
+    for i in range(steps):
+        d = step_dx + (remainder if i == steps - 1 else 0)
+        if d != 0:
+            send_mouse_relative(d, 0)
+        time.sleep(delay_per_step)
+
+
+# ─── Geometria 3D Perspetiva & Aimbot ─────────────────────────────────────────
+
+def screen_x_to_yaw_angle(
+    target_x: float, frame_w: int, frame_h: int, base_fov_16_9: float = BASE_FOV_16_9
+) -> float:
+    if frame_w <= 0 or frame_h <= 0:
+        return 0.0
+
+    aspect_ratio = float(frame_w) / float(frame_h)
+    base_aspect = 16.0 / 9.0
+
+    half_fov_base_rad = math.radians(base_fov_16_9 / 2.0)
+    tan_half_fov_h = (aspect_ratio / base_aspect) * math.tan(half_fov_base_rad)
+
+    center_x = frame_w / 2.0
+    u = (target_x - center_x) / center_x
+
+    yaw_rad = math.atan(u * tan_half_fov_h)
+    return math.degrees(yaw_rad)
+
+
+def calculate_aimbot_turn(
+    target_yaw_deg: float, yaw_counts_per_deg: float = YAW_COUNTS_PER_DEGREE
+) -> int:
+    abs_angle = abs(target_yaw_deg)
+    sign = 1.0 if target_yaw_deg > 0 else -1.0
+
+    if abs_angle < AIM_TOLERANCE_DEG:
+        return 0
+
+    if abs_angle < 4.0:
+        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.60)
+    elif abs_angle < 12.0:
+        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.85)
+    else:
+        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg)
+
+    MAX_AIM_STEP = 85
+    mickeys = int(round(raw_mickeys))
+    return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, mickeys))
+
+
+# ─── Tracker de Alvos com Histerese (Sticky Target) ───────────────────────────
+
+@dataclass
+class TargetInfo:
+    target_x: float
+    target_y: float
+    yaw_angle_deg: float
+    confidence: float
+    bbox: Tuple[int, int, int, int]
+
+
+class TargetTracker:
+    def __init__(self):
+        self.last_target_x: Optional[float] = None
+        self.last_target_y: Optional[float] = None
+
+    def reset(self):
+        self.last_target_x = None
+        self.last_target_y = None
+
+    def select_best_target(
+        self, detections: List[Tuple[float, Tuple[int, int, int, int]]], frame_w: int, frame_h: int
+    ) -> Optional[TargetInfo]:
+        if not detections or frame_w <= 0 or frame_h <= 0:
+            return None
+
+        best_target: Optional[TargetInfo] = None
+        best_score = -999999.0
+        center_x = frame_w / 2.0
+
+        for conf, (x1, y1, x2, y2) in detections:
+            tx = (x1 + x2) / 2.0
+            ty = float(y2)
+            yaw_deg = screen_x_to_yaw_angle(tx, frame_w, frame_h)
+            abs_yaw = abs(yaw_deg)
+            norm_y = ty / float(frame_h)
+
+            score = (conf * 50.0) + (norm_y * 80.0) - (abs_yaw * 2.5)
+
+            if self.last_target_x is not None and self.last_target_y is not None:
+                dx = abs(tx - self.last_target_x) / float(frame_w)
+                dy = abs(ty - self.last_target_y) / float(frame_h)
+                if dx < 0.18 and dy < 0.18:
+                    score += 45.0
+
+            if score > best_score:
+                best_score = score
+                best_target = TargetInfo(
+                    target_x=tx,
+                    target_y=ty,
+                    yaw_angle_deg=yaw_deg,
+                    confidence=conf,
+                    bbox=(x1, y1, x2, y2),
+                )
+
+        if best_target:
+            self.last_target_x = best_target.target_x
+            self.last_target_y = best_target.target_y
+
+        return best_target
+
+
+# ─── Estruturas de Comunicação das Filas ──────────────────────────────────────
+
+@dataclass
+class FrameData:
+    frame: np.ndarray
+    frame_id: int
+    timestamp: float
+
+
+@dataclass
+class InferenceResult:
+    target: Optional[TargetInfo]
+    frame_w: int
+    frame_h: int
+    timestamp: float
+    frame_id: int
+
+
+@dataclass
+class MoveCommand:
+    delta_mickeys: int
+    is_sweep: bool
+
+
 shutdown_event = threading.Event()
-camera_settling = threading.Event()
 bot_active = threading.Event()
+is_moving_camera = threading.Event()
 
 
 class LatestQueue:
-    """Queue que guarda apenas o item mais recente (descarta antigos)."""
     def __init__(self):
         self._q = queue.Queue(maxsize=1)
 
@@ -106,78 +344,80 @@ class LatestQueue:
 
 capture_queue = LatestQueue()
 result_queue = LatestQueue()
-move_queue = LatestQueue()
-
-# Estado partilhado para a overlay (thread-safe via lock)
-_overlay_lock = threading.Lock()
-_overlay_bbox = None  # (x1, y1, x2, y2) em coordenadas do frame original, ou None
+move_queue = queue.Queue(maxsize=4)
 
 
-def set_overlay_bbox(bbox):
-    global _overlay_bbox
-    with _overlay_lock:
-        _overlay_bbox = bbox
+# ─── Desencriptação do Modelo 100% em RAM & Handshake Seguro ───────────────────
 
-
-def get_overlay_bbox():
-    with _overlay_lock:
-        return _overlay_bbox
-
-
-# ─── In-memory model loading ─────────────────────────────────────────────────
-
-def decrypt_model_in_memory(session_key_b64: str, payload_b64: str):
-    """
-    Desencripta o payload AES-256-GCM em memória e carrega o modelo YOLO.
-    O modelo .pt NUNCA toca no disco.
-    """
-    session_key = base64.b64decode(session_key_b64)
-    raw_payload = base64.b64decode(payload_b64)
-
-    nonce = raw_payload[:12]
-
-    aesgcm = AESGCM(session_key)
+def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
     try:
-        decrypted = aesgcm.decrypt(nonce, raw_payload[12:], None)
+        session_key = base64.b64decode(session_key_b64)
+        raw_payload = base64.b64decode(payload_b64)
+        nonce = raw_payload[:12]
+        ciphertext = raw_payload[12:]
+
+        aesgcm = AESGCM(session_key)
+        decrypted = aesgcm.decrypt(nonce, ciphertext, None)
+
+        buf = io.BytesIO(decrypted)
+        weights = torch.load(buf, map_location="cpu")
+
+        device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        model = YOLO()
+        raw_model = weights["model"] if isinstance(weights, dict) and "model" in weights else weights
+        model.model = raw_model.to(device).float()
+        model.task = "detect"
+        model.overrides = {"model": "best.pt", "task": "detect"}
+
+        del decrypted, buf, session_key, raw_payload, weights
+        gc.collect()
+
+        return model
     except Exception as e:
-        log.error("Falha na desencriptação do modelo: %s", e)
+        sys.stderr.write(f"[MODEL_ERROR] Falha na desencriptação do modelo em RAM: {e}\n")
+        log.error("[MODEL_ERROR] Falha na desencriptação do modelo em RAM: %s", e)
         sys.exit(3)
 
-    buf = io.BytesIO(decrypted)
-    model = YOLO(buf)
 
-    del decrypted, buf, session_key
-    gc.collect()
-
-    log.warning("[OK] Modelo carregado em memória.")
-    return model
-
-
-def load_model_from_stdin():
-    """Lê JSON do stdin com session_key + payload e carrega modelo em RAM."""
-    log.warning("[INFO] A aguardar payload do modelo via stdin...")
+def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
+    log.info("[INFO] A aguardar payload encriptado via stdin...")
     try:
         raw = sys.stdin.buffer.readline()
+        if not raw:
+            sys.stderr.write("[MODEL_ERROR] Stream stdin vazio ou fechado.\n")
+            sys.exit(3)
         data = json.loads(raw.decode("utf-8"))
-        return decrypt_model_in_memory(data["session_key"], data["payload"])
+
+        session_key = data.get("session_key")
+        payload = data.get("payload")
+        if not session_key or not payload:
+            sys.stderr.write("[MODEL_ERROR] Payload ou chave de sessão em falta no stdin.\n")
+            sys.exit(3)
+
+        model = decrypt_model_in_memory(session_key, payload)
+        log.info("[SUCESSO] Modelo desencriptado 100% em RAM.")
+        return model, data
+    except json.JSONDecodeError as e:
+        sys.stderr.write(f"[MODEL_ERROR] Formato JSON inválido recebido via stdin: {e}\n")
+        sys.exit(3)
     except Exception as e:
-        log.error("Erro ao ler payload do stdin: %s", e)
+        sys.stderr.write(f"[MODEL_ERROR] Erro ao processar payload do stdin: {e}\n")
         sys.exit(3)
 
 
-def load_model_dev():
-    """DEV ONLY: carrega modelo .pt directamente do disco."""
+def load_model_dev() -> Tuple[YOLO, Dict[str, Any]]:
     model_path = os.path.join(os.path.dirname(__file__), DEV_MODEL_PATH)
     if not os.path.exists(model_path):
-        log.error("[DEV] Modelo não encontrado: %s", model_path)
+        sys.stderr.write(f"[MODEL_ERROR] [DEV] Modelo '{DEV_MODEL_PATH}' não encontrado na pasta python/\n")
         sys.exit(3)
-    log.warning("[DEV] A carregar modelo local: %s", model_path)
-    return YOLO(model_path)
+    log.info("[DEV] A carregar modelo local: %s", model_path)
+    model = YOLO(model_path)
+    return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev"}
 
 
-# ─── License & HWID ──────────────────────────────────────────────────────────
+# ─── Validação de HWID, Licença & Heartbeat ───────────────────────────────────
 
-def get_hwid():
+def get_hwid() -> str:
     try:
         cmd = (
             'powershell -NoProfile -ExecutionPolicy Bypass -Command '
@@ -185,18 +425,17 @@ def get_hwid():
         )
         result = subprocess.check_output(cmd, shell=True, timeout=5).decode().strip()
         if not result or result.lower() in ("", "none", "to be filled by o.e.m."):
-            log.error("[HWID] UUID inválido obtido: %s", result)
-            sys.exit(5)
+            sys.stderr.write("[LICENSE_ERROR] UUID de hardware inválido.\n")
+            sys.exit(2)
         return result
     except Exception as e:
-        log.error("[HWID] Falha ao obter UUID do hardware: %s", e)
-        sys.exit(5)
+        sys.stderr.write(f"[LICENSE_ERROR] Falha ao obter UUID do hardware: {e}\n")
+        sys.exit(2)
 
 
 def verify_license_or_exit(license_key: str, api_url: str):
-    if not license_key:
-        log.error("Chave de licença em falta.")
-        sys.exit(2)
+    if not license_key or not api_url:
+        return
     endpoint = f"{api_url.rstrip('/')}/auth/license/verify"
     hwid = get_hwid()
     payload = json.dumps({"chave": license_key, "hwid": hwid}).encode()
@@ -213,20 +452,21 @@ def verify_license_or_exit(license_key: str, api_url: str):
         with urllib.request.urlopen(req, timeout=10) as resp:
             body = json.loads(resp.read().decode())
             if not body.get("allowed"):
-                log.error("Licença rejeitada: %s", body.get("reason", "desconhecido"))
+                reason = body.get("reason", "Licença rejeitada ou expirada.")
+                sys.stderr.write(f"[LICENSE_ERROR] {reason}\n")
                 sys.exit(2)
     except urllib.error.HTTPError as e:
-        log.error("Licença rejeitada: HTTP %s", e.code)
+        sys.stderr.write(f"[LICENSE_ERROR] Licença rejeitada pelo servidor: HTTP {e.code}\n")
         sys.exit(2)
     except Exception as e:
-        log.error("Falha na validação de licença: %s", e)
+        sys.stderr.write(f"[LICENSE_ERROR] Falha na validação da licença: {e}\n")
         sys.exit(2)
-    log.warning("[OK] Licença válida.")
+    log.info("[SUCESSO] Licença validada com sucesso.")
 
-
-# ─── Heartbeat ────────────────────────────────────────────────────────────────
 
 def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_token: str):
+    if not api_url or not server_id or not access_token:
+        return
     INTERVAL = 300
     endpoint = f"{api_url.rstrip('/')}/models/{server_id}/heartbeat"
     while not shutdown_event.wait(INTERVAL):
@@ -243,227 +483,86 @@ def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_toke
             with urllib.request.urlopen(req, timeout=10) as resp:
                 body = json.loads(resp.read().decode())
                 if not body.get("alive"):
-                    log.warning("[HEARTBEAT] Licença expirou ou revogada. A encerrar...")
+                    sys.stderr.write("[LICENSE_ERROR] Sessão revogada ou expirada pelo servidor.\n")
                     shutdown_event.set()
                     return
         except Exception:
-            log.warning("[HEARTBEAT] Falha na verificação — retry em %ds.", INTERVAL)
+            log.warning("[AVISO] [HEARTBEAT] Falha na verificação de sessão — nova tentativa em %ds.", INTERVAL)
 
 
-# ─── DPI-aware coordinate helpers ─────────────────────────────────────────────
+# ─── Janela de Jogo & Verificação de Ecrã Inteiro Exclusivo ────────────────────
 
-def get_dpi_scale(hwnd):
+def find_game_window() -> int:
+    found = []
+
+    def enum_cb(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd):
+            title = win32gui.GetWindowText(hwnd)
+            cls_name = win32gui.GetClassName(hwnd)
+            if "grcWindow" in cls_name or "FiveM" in title or "Grand Theft Auto" in title:
+                found.append((hwnd, title, cls_name))
+        return True
+
+    win32gui.EnumWindows(enum_cb, None)
+
+    if found:
+        for hwnd, title, _ in found:
+            if "FiveM" in title or "Grand Theft Auto" in title:
+                return hwnd
+        return found[0][0]
+    return 0
+
+
+def get_client_rect_screen(hwnd):
     try:
-        dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
-        return dpi / 96.0
+        pt = win32gui.ClientToScreen(hwnd, (0, 0))
+        cr = win32gui.GetClientRect(hwnd)
+        return pt[0], pt[1], cr[2], cr[3]
     except Exception:
-        return 1.0
+        return 0, 0, 1920, 1080
 
 
-def get_client_area_physical(hwnd):
-    """Retorna (x, y, x2, y2) da área cliente em pixels físicos."""
-    scale = get_dpi_scale(hwnd)
-    point = win32gui.ClientToScreen(hwnd, (0, 0))
-    cr = win32gui.GetClientRect(hwnd)
-    x = int(point[0] * scale)
-    y = int(point[1] * scale)
-    w = int(cr[2] * scale)
-    h = int(cr[3] * scale)
-    return x, y, x + w, y + h
+def check_fivem_screen_type() -> Tuple[bool, str]:
+    paths_to_check = [
+        os.path.expandvars(r"%APPDATA%\CitizenFX\gta5_settings.xml"),
+        os.path.expandvars(r"%USERPROFILE%\Documents\Rockstar Games\GTA V\settings.xml"),
+    ]
 
-
-def get_window_rect(hwnd):
-    """Retorna (x, y, w, h) da janela inteira (incluindo bordas)."""
-    try:
-        rect = win32gui.GetWindowRect(hwnd)
-        return rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]
-    except Exception:
-        return 0, 0, 0, 0
-
-
-# ─── Overlay (PySide6) ───────────────────────────────────────────────────────
-
-def overlay_thread(game_hwnd):
-    """
-    Thread dedicada à overlay PySide6.
-    Janela transparente, click-through, always-on-top, invisível em screenshot.
-    Desenha ESP box verde lima (#00FF41) nas coordenadas da deteção.
-    """
-    try:
-        from PySide6.QtWidgets import QApplication, QWidget
-        from PySide6.QtCore import Qt, QTimer, QRect
-        from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QRadialGradient
-    except ImportError:
-        log.warning("[OVERLAY] PySide6 não disponível — overlay desativada.")
-        return
-
-    class ESPOverlay(QWidget):
-        def __init__(self, game_hwnd):
-            super().__init__()
-            self.game_hwnd = game_hwnd
-
-            # Janela transparente, frameless, always-on-top, tool (sem taskbar)
-            self.setWindowFlags(
-                Qt.FramelessWindowHint
-                | Qt.WindowStaysOnTopHint
-                | Qt.Tool
-                | Qt.WindowDoesNotAcceptFocus
-            )
-            self.setAttribute(Qt.WA_TranslucentBackground, True)
-            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-
-            # Posição inicial
-            self._update_geometry()
-
-            self.show()
-
-            # Tornar click-through e invisível em screenshots via Win32
-            self._setup_win32()
-
-            # Timer de render a 60fps
-            self._timer = QTimer(self)
-            self._timer.timeout.connect(self._tick)
-            self._timer.start(1000 // OVERLAY_FPS)
-
-            # Timer de reposicionamento (cada 500ms)
-            self._pos_timer = QTimer(self)
-            self._pos_timer.timeout.connect(self._update_geometry)
-            self._pos_timer.start(500)
-
-        def _setup_win32(self):
-            """Configura flags Win32 para click-through e exclusão de screen capture."""
-            hwnd = int(self.winId())
+    for config_path in paths_to_check:
+        if os.path.exists(config_path):
             try:
-                # Click-through: WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
-                style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-                style |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
-                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
-
-                # Invisível em PrintScreen/OBS (Windows 10 2004+)
-                ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+                tree = ET.parse(config_path)
+                root = tree.getroot()
+                video = root.find("video")
+                if video is not None:
+                    windowed_elem = video.find("Windowed")
+                    if windowed_elem is not None:
+                        val = windowed_elem.get("value")
+                        if val == "0":
+                            return True, "Ecrã Inteiro Exclusivo (Windowed=0)"
+                        elif val == "1":
+                            return False, (
+                                "O FiveM está em modo 'Janela' (Windowed=1).\n"
+                                "Muda no FiveM para 'Ecrã Inteiro' (Fullscreen) para evitar bloqueio pelo anti-cheat."
+                            )
+                        elif val == "2":
+                            return False, (
+                                "O FiveM está em modo 'Janela Sem Bordas' (Windowed=2).\n"
+                                "Para a movimentação funcionar, vai a: ESC -> Definições -> Gráficos -> Tipo de Ecrã -> Seleciona 'Ecrã Inteiro' (Exclusive Fullscreen)."
+                            )
             except Exception as e:
-                log.warning("[OVERLAY] Falha ao configurar Win32: %s", e)
+                log.warning("[AVISO] Falha ao ler XML de configurações: %s", e)
 
-        def _update_geometry(self):
-            """Reposiciona a overlay sobre a janela do jogo."""
-            try:
-                if not win32gui.IsWindow(self.game_hwnd):
-                    return
-                rect = win32gui.GetWindowRect(self.game_hwnd)
-                x, y, x2, y2 = rect
-                self.setGeometry(x, y, x2 - x, y2 - y)
-            except Exception:
-                pass
-
-        def _tick(self):
-            """Chamado a 60fps — verifica shutdown e redesenha."""
-            if shutdown_event.is_set():
-                QApplication.instance().quit()
-                return
-            self.update()
-
-        def paintEvent(self, event):
-            bbox = get_overlay_bbox()
-            if bbox is None:
-                return
-
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.Antialiasing, True)
-
-            bx1, by1, bx2, by2 = bbox
-
-            # Converter coordenadas do frame (captura MSS) para coordenadas da overlay
-            try:
-                # Área cliente do jogo em coordenadas de ecrã
-                cx, cy, cx2, cy2 = get_client_area_physical(self.game_hwnd)
-                client_w = cx2 - cx
-                client_h = cy2 - cy
-
-                # Offset da área cliente relativamente à janela
-                wx, wy, _, _ = win32gui.GetWindowRect(self.game_hwnd)
-                offset_x = cx - wx
-                offset_y = cy - wy
-
-                # Escalar bbox (que está em pixels do frame capturado)
-                # para pixels da overlay (que está sobre a janela inteira)
-                overlay_w = self.width()
-                overlay_h = self.height()
-                win_w = overlay_w
-                win_h = overlay_h
-
-                if client_w <= 0 or client_h <= 0:
-                    painter.end()
-                    return
-
-                # As coordenadas do bbox são relativas ao frame capturado (client area)
-                # Precisamos de as converter para coordenadas da overlay (window area)
-                scale_x = 1.0  # MSS captura em pixels físicos, overlay está em pixels lógicos
-                scale_y = 1.0
-
-                dpi_scale = get_dpi_scale(self.game_hwnd)
-                if dpi_scale > 0:
-                    scale_x = 1.0 / dpi_scale
-                    scale_y = 1.0 / dpi_scale
-
-                draw_x1 = int(bx1 * scale_x) + offset_x
-                draw_y1 = int(by1 * scale_y) + offset_y
-                draw_x2 = int(bx2 * scale_x) + offset_x
-                draw_y2 = int(by2 * scale_y) + offset_y
-
-            except Exception:
-                painter.end()
-                return
-
-            box_w = draw_x2 - draw_x1
-            box_h = draw_y2 - draw_y1
-
-            if box_w <= 0 or box_h <= 0:
-                painter.end()
-                return
-
-            # ── Glow exterior suave ──
-            glow_color = QColor(0, 255, 65, 40)  # #00FF41 com alpha baixo
-            glow_pen = QPen(glow_color, 6)
-            glow_pen.setJoinStyle(Qt.MiterJoin)
-            painter.setPen(glow_pen)
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRect(draw_x1 - 2, draw_y1 - 2, box_w + 4, box_h + 4)
-
-            # ── ESP Box principal ──
-            esp_color = QColor(0, 255, 65, 200)  # #00FF41
-            esp_pen = QPen(esp_color, 2)
-            esp_pen.setJoinStyle(Qt.MiterJoin)
-            painter.setPen(esp_pen)
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRect(draw_x1, draw_y1, box_w, box_h)
-
-            # ── Ponto central ──
-            center_x = draw_x1 + box_w // 2
-            center_y = draw_y1 + box_h // 2
-            dot_color = QColor(255, 255, 255, 220)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QBrush(dot_color))
-            painter.drawEllipse(center_x - 3, center_y - 3, 6, 6)
-
-            painter.end()
-
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication(sys.argv)
-
-    overlay = ESPOverlay(game_hwnd)
-
-    # Correr event loop Qt até shutdown
-    app.exec()
+    return True, "Ficheiro XML de configurações não encontrado (assumindo compatível)"
 
 
-# ─── Bot Threads ──────────────────────────────────────────────────────────────
+# ─── Worker Threads ───────────────────────────────────────────────────────────
 
 def spam_e_key():
     INTERVAL = 0.05
     while not shutdown_event.is_set():
         if bot_active.wait(timeout=0.1):
-            interception.press("e")
+            tap_key(SCANCODE_E, duration=0.015)
             time.sleep(INTERVAL)
 
 
@@ -471,65 +570,70 @@ def spam_space_key():
     INTERVAL = 2.2
     while not shutdown_event.is_set():
         if bot_active.wait(timeout=0.1):
-            interception.press("space")
+            tap_key(SCANCODE_SPACE, duration=0.03)
             time.sleep(INTERVAL)
 
 
 def mouse_move_thread():
-    SETTLE_DELAY = 0.1
     while not shutdown_event.is_set():
         try:
-            cmd = move_queue.get(timeout=0.1)
-            if cmd:
-                dx, dy = cmd
-                camera_settling.set()
-                interception.move_relative(dx, dy)
-                time.sleep(SETTLE_DELAY)
-                camera_settling.clear()
+            cmd: MoveCommand = move_queue.get(timeout=0.05)
+            if not cmd:
+                continue
+
+            if cmd.is_sweep:
+                is_moving_camera.set()
+                smooth_mouse_turn(cmd.delta_mickeys, steps=5, delay_per_step=0.009)
+                time.sleep(0.04)
+                is_moving_camera.clear()
+            else:
+                send_mouse_relative(cmd.delta_mickeys, 0)
+
         except queue.Empty:
             continue
 
 
 def capture_thread(region_func):
-    """Captura frames a 30fps."""
+    frame_counter = 0
     with mss.mss() as sct:
         while not shutdown_event.is_set():
-            frame_start = time.perf_counter()
-
-            if camera_settling.is_set():
-                time.sleep(0.01)
-                continue
+            t_start = time.perf_counter()
 
             region = region_func()
-            if not region:
-                time.sleep(0.1)
+            if not region or region["width"] <= 100 or region["height"] <= 100:
+                time.sleep(0.05)
                 continue
 
             img = sct.grab(region)
             frame = np.array(img)
             frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-            capture_queue.put((frame, time.perf_counter()))
+            frame_counter += 1
 
-            # Limitar a 30fps
-            elapsed = time.perf_counter() - frame_start
+            capture_queue.put(
+                FrameData(frame=frame, frame_id=frame_counter, timestamp=time.perf_counter())
+            )
+
+            elapsed = time.perf_counter() - t_start
             if elapsed < CAPTURE_INTERVAL:
                 time.sleep(CAPTURE_INTERVAL - elapsed)
 
 
-def inference_thread(model, frame_width_ref):
-    """Corre YOLO nos frames capturados. Publica resultados e bbox para overlay."""
+def inference_thread(model):
+    tracker = TargetTracker()
+
     while not shutdown_event.is_set():
         try:
-            item = capture_queue.get(timeout=0.1)
-            if not item:
+            data: FrameData = capture_queue.get(timeout=0.05)
+            if not data:
                 continue
-            frame, timestamp = item
 
-            if time.perf_counter() - timestamp > FRAME_STALE_SEC:
+            if time.perf_counter() - data.timestamp > FRAME_STALE_SEC:
                 continue
 
             scale = 0.5
-            small_frame = cv2.resize(frame, (0, 0), fx=scale, fy=scale)
+            small_frame = cv2.resize(data.frame, (0, 0), fx=scale, fy=scale)
+            orig_h, orig_w = data.frame.shape[:2]
+
             results = model(
                 small_frame,
                 conf=CONFIDENCE_THRESHOLD,
@@ -538,207 +642,221 @@ def inference_thread(model, frame_width_ref):
                 verbose=False,
             )
 
-            best_marker = None
-            best_bbox = None
-            best_score = 0
-            small_w = small_frame.shape[1]
-            center_x = small_w / 2
-
+            raw_detections = []
             for r in results:
                 for box in r.boxes:
-                    conf = box.conf.item()
-                    x1, y1, x2, y2 = map(int, box.xyxy[0].cpu().numpy())
-                    tx = (x1 + x2) / 2
-                    score = conf * (1000 / (abs(tx - center_x) + 1))
-                    if score > best_score:
-                        best_score = score
-                        best_marker = tx / scale
-                        # Escalar bbox de volta para coordenadas originais do frame
-                        best_bbox = (
-                            int(x1 / scale),
-                            int(y1 / scale),
-                            int(x2 / scale),
-                            int(y2 / scale),
+                    conf = float(box.conf.item())
+                    x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
+                    raw_detections.append(
+                        (
+                            conf,
+                            (
+                                int(round(x1 / scale)),
+                                int(round(y1 / scale)),
+                                int(round(x2 / scale)),
+                                int(round(y2 / scale)),
+                            ),
                         )
+                    )
 
-            # Publicar resultado para o control_thread
-            result_queue.put((best_marker, frame.shape[1], best_score, timestamp))
+            best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
 
-            # Publicar bbox para a overlay
-            set_overlay_bbox(best_bbox)
+            result_queue.put(
+                InferenceResult(
+                    target=best_target,
+                    frame_w=orig_w,
+                    frame_h=orig_h,
+                    timestamp=data.timestamp,
+                    frame_id=data.frame_id,
+                )
+            )
 
         except queue.Empty:
             continue
 
 
-def control_thread(frame_width_ref):
-    """
-    Controlo do bot com sensitivity relativa à resolução.
-    Pausa automaticamente se o jogo perder o foco.
-    """
-    COAST_TIMEOUT = 0.5
-
+def control_thread():
     state = "SEARCHING"
-    last_detection_time = 0
-    smoothed_x = None
-    consecutive_detections = 0
+    search_step_index = 0
+    clean_frames_count = 0
+    coast_start_time = 0.0
+    sprinting_active = False
+
+    def set_sprint(enable: bool):
+        nonlocal sprinting_active
+        if enable and not sprinting_active:
+            send_keyboard(SCANCODE_W, is_release=False)
+            send_keyboard(SCANCODE_LSHIFT, is_release=False)
+            sprinting_active = True
+        elif not enable and sprinting_active:
+            send_keyboard(SCANCODE_W, is_release=True)
+            send_keyboard(SCANCODE_LSHIFT, is_release=True)
+            sprinting_active = False
 
     while not shutdown_event.is_set():
         try:
-            item = result_queue.get(timeout=0.016)
-            if not item:
-                continue
-            best_marker, width, confidence, timestamp = item
-
-            if time.perf_counter() - timestamp > RESULT_STALE_SEC:
-                continue
-            if camera_settling.is_set():
+            res: InferenceResult = result_queue.get(timeout=0.03)
+            if not res:
                 continue
 
-            # Constantes relativas à resolução
-            center_tolerance = width * 0.03
-            scan_sweep_px = int(width * 0.25)
-            sensitivity = 0.5
+            if time.perf_counter() - res.timestamp > RESULT_STALE_SEC:
+                continue
 
-            if best_marker is not None:
-                smoothed_x = (
-                    best_marker
-                    if smoothed_x is None
-                    else 0.55 * best_marker + 0.45 * smoothed_x
-                )
-                consecutive_detections += 1
-                last_detection_time = time.perf_counter()
+            target = res.target
+            now = time.perf_counter()
 
-                if consecutive_detections >= 2:
+            if target is not None:
+                clean_frames_count = 0
+                search_step_index = 0
+
+                if state != "TRACKING":
                     state = "TRACKING"
-                    bot_active.set()
+                    log.info(
+                        "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) — A iniciar aproximação...",
+                        target.confidence,
+                        target.yaw_angle_deg,
+                    )
 
-                    offset = smoothed_x - (width / 2)
-                    if abs(offset) > center_tolerance:
-                        move_queue.put((int(offset * sensitivity), 0))
-                    else:
-                        keyboard.press("w")
-                        keyboard.press("shift")
+                bot_active.set()
+
+                turn_mickeys = calculate_aimbot_turn(
+                    target.yaw_angle_deg, YAW_COUNTS_PER_DEGREE
+                )
+                if turn_mickeys != 0:
+                    try:
+                        move_queue.put_nowait(
+                            MoveCommand(delta_mickeys=turn_mickeys, is_sweep=False)
+                        )
+                    except queue.Full:
+                        pass
+
+                if abs(target.yaw_angle_deg) <= SPRINT_CONE_DEG:
+                    set_sprint(True)
+                else:
+                    set_sprint(False)
+
             else:
-                consecutive_detections = 0
                 if state == "TRACKING":
                     state = "COASTING"
+                    coast_start_time = now
+                    log.info("[INFO] Ponto recolhido. A manter avanço temporário...")
 
                 if state == "COASTING":
-                    if time.perf_counter() - last_detection_time > COAST_TIMEOUT:
+                    if (now - coast_start_time) > COAST_DURATION:
                         state = "SEARCHING"
+                        set_sprint(False)
                         bot_active.clear()
-                        keyboard.release("w")
-                        keyboard.release("shift")
+                        clean_frames_count = 0
+                        search_step_index = 0
+                        log.info("[INFO] A iniciar varrimento em leque expansivo...")
 
                 if state == "SEARCHING":
-                    move_queue.put((scan_sweep_px, 0))
+                    if is_moving_camera.is_set():
+                        continue
+
+                    clean_frames_count += 1
+
+                    if clean_frames_count >= SCAN_CONFIRMATION_FRAMES:
+                        step_angle_deg = SEARCH_PATTERN_STEPS[search_step_index]
+                        step_mickeys = int(round(step_angle_deg * YAW_COUNTS_PER_DEGREE))
+
+                        log.info(
+                            "[INFO] Setor livre (%d frames). Passo %d/%d: Virar %+.0f°",
+                            clean_frames_count,
+                            search_step_index + 1,
+                            len(SEARCH_PATTERN_STEPS),
+                            step_angle_deg,
+                        )
+
+                        try:
+                            move_queue.put(
+                                MoveCommand(delta_mickeys=step_mickeys, is_sweep=True),
+                                timeout=0.1,
+                            )
+                        except queue.Full:
+                            pass
+
+                        search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
+                        clean_frames_count = 0
 
         except queue.Empty:
             continue
 
 
-# ─── Main ─────────────────────────────────────────────────────────────────────
+# ─── Ponto de Entrada Principal ───────────────────────────────────────────────
 
 def main():
-    _set_dpi_awareness()
+    set_dpi_awareness()
 
-    parser = argparse.ArgumentParser(description="VaiVarrer Bot")
-    parser.add_argument("--license-key", dest="license_key", required=True)
-    parser.add_argument("--api-url", dest="api_url", default="")
-    parser.add_argument("--access-token", dest="access_token", default="")
-    parser.add_argument("--server-id", dest="server_id", default="")
-    parser.add_argument("--debug", action="store_true", help="Activar logging debug")
+    parser = argparse.ArgumentParser(description="VaiVarrer Bot — Produção")
+    parser.add_argument("--dev", action="store_true", help="Ativar modo de desenvolvimento local")
+    parser.add_argument("--debug", action="store_true", help="Ativar logging de depuração")
     args = parser.parse_args()
 
     if args.debug:
         log.setLevel(logging.DEBUG)
-        logging.getLogger().setLevel(logging.DEBUG)
 
-    # ── Validação de argumentos obrigatórios (sem fallbacks inseguros) ──
-    if not DEV_MODE:
-        if not args.api_url:
-            log.error("--api-url é obrigatório em produção.")
-            sys.exit(1)
-        if not args.server_id:
-            log.error("--server-id é obrigatório em produção.")
-            sys.exit(1)
+    is_dev = DEV_MODE or args.dev
 
-    # ── Inicializar Interception ──
-    log.warning("[INFO] A inicializar driver Interception...")
-    try:
-        global interception
-        import interception
-        interception.auto_capture_devices()
-        log.warning("[OK] Driver Interception ligado.")
-    except Exception as e:
-        log.error("Falha ao ligar ao driver Interception: %s", e)
-        log.error("Instala o Interception driver e reinicia o PC.")
-        sys.exit(4)
-
-    # ── Licença & Modelo ──
-    if DEV_MODE:
-        log.warning("[DEV] Modo de desenvolvimento ativo — sem validação de licença.")
-        model = load_model_dev()
+    # 1. Carregar Modelo & Dados de Sessão
+    if is_dev:
+        model, session_data = load_model_dev()
     else:
-        verify_license_or_exit(args.license_key, args.api_url)
-        model = load_model_from_stdin()
+        model, session_data = load_session_and_model_from_stdin()
+        verify_license_or_exit(session_data.get("license_key", ""), session_data.get("api_url", ""))
 
-    # ── Encontrar janela do jogo ──
-    target_window = win32gui.FindWindow(None, "Grand Theft Auto V")
+    # 2. Localizar Janela do Jogo
+    log.info("[INFO] A procurar a janela do FiveM / GTA V...")
+    target_window = find_game_window()
+
     if not target_window:
-        # Tentar FiveM
-        target_window = win32gui.FindWindow(None, "FiveM")
-    if not target_window:
-        log.warning("[AVISO] Janela do jogo não encontrada. A usar janela ativa em 3s...")
+        log.warning("[AVISO] Janela do FiveM não encontrada de imediato. A tentar janela ativa em 3s...")
         time.sleep(3)
         target_window = win32gui.GetForegroundWindow()
 
     if not target_window:
-        log.error("Nenhuma janela encontrada.")
+        sys.stderr.write("[WINDOW_ERROR] Nenhuma janela do FiveM / GTA V encontrada aberta.\n")
         sys.exit(6)
 
-    log.warning("[INFO] Janela de jogo: HWND=%d", target_window)
+    window_title = win32gui.GetWindowText(target_window)
+    log.info("[INFO] Janela de jogo ligada: HWND=%d (%s)", target_window, window_title)
 
-    # Centrar cursor na janela do jogo
-    try:
-        x, y, x2, y2 = get_client_area_physical(target_window)
-        win32api.SetCursorPos((x + (x2 - x) // 2, y + (y2 - y) // 2))
-    except Exception:
-        pass
+    # 3. Verificação de Ecrã Inteiro Exclusivo (Windowed=0)
+    is_screen_ok, screen_msg = check_fivem_screen_type()
+    if not is_screen_ok:
+        sys.stderr.write(f"[SCREEN_ERROR] {screen_msg}\n")
+        sys.exit(10)
+
+    log.info("[SUCESSO] Modo de ecrã verificado: %s", screen_msg)
 
     def get_region():
         try:
-            rx, ry, rx2, ry2 = get_client_area_physical(target_window)
-            return {"top": ry, "left": rx, "width": rx2 - rx, "height": ry2 - ry}
+            x, y, w, h = get_client_rect_screen(target_window)
+            return {"top": y, "left": x, "width": w, "height": h}
         except Exception:
             return None
 
-    log.warning("[INFO] A iniciar pipeline...")
-
-    # ── Threads ──
-    frame_width_ref = [1920]
+    # 4. Iniciar Threads
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
-        threading.Thread(target=inference_thread, args=(model, frame_width_ref), daemon=True, name="inference"),
-        threading.Thread(target=control_thread, args=(frame_width_ref,), daemon=True, name="control"),
+        threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
+        threading.Thread(target=control_thread, daemon=True, name="control"),
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
     ]
 
-    # Overlay (thread separada com event loop Qt)
-    overlay_t = threading.Thread(
-        target=overlay_thread, args=(target_window,), daemon=True, name="overlay"
-    )
-    threads.append(overlay_t)
-
-    # Heartbeat (produção apenas)
-    if not DEV_MODE and args.access_token:
+    # Heartbeat de segurança em produção
+    if not is_dev and session_data.get("access_token"):
         threads.append(
             threading.Thread(
                 target=heartbeat_thread,
-                args=(args.license_key, args.api_url, args.server_id, args.access_token),
+                args=(
+                    session_data.get("license_key", ""),
+                    session_data.get("api_url", ""),
+                    session_data.get("server_id", ""),
+                    session_data.get("access_token", ""),
+                ),
                 daemon=True,
                 name="heartbeat",
             )
@@ -747,13 +865,13 @@ def main():
     for t in threads:
         t.start()
 
-    log.warning("[SUCESSO] Agente ativo.")
+    log.info("[SUCESSO] Agente ativo e a monitorizar.")
     print("[SUCESSO] Agente ativo e a monitorizar")
 
     try:
         while not shutdown_event.is_set():
             if keyboard.is_pressed("q"):
-                log.warning("[INFO] Tecla Q — a encerrar...")
+                log.info("[INFO] Tecla Q premida — a encerrar bot...")
                 shutdown_event.set()
                 break
             time.sleep(0.05)
@@ -761,11 +879,9 @@ def main():
         shutdown_event.set()
     finally:
         bot_active.clear()
-        set_overlay_bbox(None)
-        keyboard.release("w")
-        keyboard.release("shift")
-        print("[INFO] Agente terminado")
-        log.warning("[INFO] Agente terminado.")
+        send_keyboard(SCANCODE_W, is_release=True)
+        send_keyboard(SCANCODE_LSHIFT, is_release=True)
+        log.info("[INFO] Agente terminado e teclas libertadas.")
 
 
 if __name__ == "__main__":

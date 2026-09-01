@@ -1,14 +1,48 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { apiGet, apiPost, apiDelete } from "@/lib/api";
-import { Server, Plus, Upload, Trash2, Cpu, CheckCircle } from "lucide-react";
+import * as React from "react";
+import { apiGet, apiPost, apiDelete, getApiUrl } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+  CardAction,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  ServerIcon,
+  PlusIcon,
+  UploadIcon,
+  Trash2Icon,
+  CpuIcon,
+  RotateCwIcon,
+  ShieldCheckIcon,
+  FileCodeIcon,
+  CheckCircle2Icon,
+  CalendarIcon,
+  HardDriveIcon,
+  AlertTriangleIcon,
+} from "lucide-react";
+import { toast } from "sonner";
 
 interface Modelo {
   id: string;
   version: string;
   filename: string;
   size_bytes: number;
+  sha256?: string;
   is_latest: boolean;
   criado_em: string;
 }
@@ -22,70 +56,93 @@ interface Servidor {
 }
 
 export default function ServidoresPage() {
-  const [servidores, setServidores] = useState<Servidor[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [servidores, setServidores] = React.useState<Servidor[]>([]);
+  const [loading, setLoading] = React.useState(true);
 
   // Modal Novo Servidor
-  const [showServerModal, setShowServerModal] = useState(false);
-  const [serverId, setServerId] = useState("");
-  const [serverName, setServerName] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
+  const [showServerModal, setShowServerModal] = React.useState(false);
+  const [serverId, setServerId] = React.useState("");
+  const [serverName, setServerName] = React.useState("");
+  const [logoUrl, setLogoUrl] = React.useState("");
+  const [creatingServer, setCreatingServer] = React.useState(false);
 
   // Modal Upload Modelo
-  const [uploadServerId, setUploadServerId] = useState<string | null>(null);
-  const [modelVersion, setModelVersion] = useState("1.0.0");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploadServerId, setUploadServerId] = React.useState<string | null>(null);
+  const [modelVersion, setModelVersion] = React.useState("1.0.0");
+  const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
+  const [uploading, setUploading] = React.useState(false);
 
-  async function loadServidores() {
+  // Modal Delete Model
+  const [deletingModel, setDeletingModel] = React.useState<{
+    serverId: string;
+    modelId: string;
+    version: string;
+  } | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+
+  const loadServidores = React.useCallback(async (showToast = false) => {
     try {
       setLoading(true);
       const res = await apiGet("/admin/servidores");
       setServidores(res || []);
-      setError("");
+      if (showToast) toast.success("Lista de servidores atualizada!");
     } catch (err: any) {
-      setError(err.message || "Falha ao carregar servidores");
+      toast.error(err.message || "Falha ao carregar servidores");
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadServidores();
   }, []);
 
+  React.useEffect(() => {
+    loadServidores();
+  }, [loadServidores]);
+
+  // Handle Create Server
   async function handleCreateServer(e: React.FormEvent) {
     e.preventDefault();
-    if (!serverId || !serverName) return;
+    if (!serverId.trim() || !serverName.trim()) {
+      toast.error("Preencha o ID e o Nome do Servidor");
+      return;
+    }
 
     try {
+      setCreatingServer(true);
       await apiPost("/admin/servidores", {
         id: serverId.toLowerCase().trim(),
-        name: serverName,
-        logo_url: logoUrl || null,
+        name: serverName.trim(),
+        logo_url: logoUrl.trim() || null,
       });
+
+      toast.success("Servidor registado com sucesso!");
       setShowServerModal(false);
       setServerId("");
       setServerName("");
       setLogoUrl("");
       loadServidores();
     } catch (err: any) {
-      alert("Erro ao criar servidor: " + err.message);
+      toast.error(err.message || "Erro ao criar servidor");
+    } finally {
+      setCreatingServer(false);
     }
   }
 
+  // Handle Upload Model
   async function handleUploadModel(e: React.FormEvent) {
     e.preventDefault();
-    if (!uploadServerId || !selectedFile || !modelVersion) return;
+    if (!uploadServerId || !selectedFile || !modelVersion.trim()) {
+      toast.error("Selecione o ficheiro .pt e defina a versão");
+      return;
+    }
 
     try {
       setUploading(true);
-      const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+      const API_URL = getApiUrl();
       const buffer = await selectedFile.arrayBuffer();
 
       const res = await fetch(
-        `${API_URL}/admin/servidores/${uploadServerId}/modelos/upload?version=${modelVersion}`,
+        `${API_URL}/admin/servidores/${uploadServerId}/modelos/upload?version=${encodeURIComponent(
+          modelVersion.trim()
+        )}`,
         {
           method: "POST",
           headers: {
@@ -99,234 +156,408 @@ export default function ServidoresPage() {
         throw new Error(await res.text());
       }
 
+      toast.success("Modelo PyTorch encriptado e carregado com sucesso!");
       setUploadServerId(null);
       setSelectedFile(null);
       setModelVersion("1.0.0");
       loadServidores();
     } catch (err: any) {
-      alert("Erro no upload do modelo: " + err.message);
+      toast.error("Erro no upload do modelo: " + err.message);
     } finally {
       setUploading(false);
     }
   }
 
-  async function handleDeleteModel(serverId: string, modelId: string) {
-    if (!confirm("Tem a certeza que quer apagar este modelo?")) return;
+  // Handle Delete Model
+  async function handleDeleteModelSubmit() {
+    if (!deletingModel) return;
     try {
-      await apiDelete(`/admin/servidores/${serverId}/modelos/${modelId}`);
+      setDeleting(true);
+      await apiDelete(
+        `/admin/servidores/${deletingModel.serverId}/modelos/${deletingModel.modelId}`
+      );
+      toast.success(`Modelo v${deletingModel.version} eliminado com sucesso!`);
+      setDeletingModel(null);
       loadServidores();
     } catch (err: any) {
-      alert("Erro: " + err.message);
+      toast.error(err.message || "Erro ao apagar modelo");
+    } finally {
+      setDeleting(false);
     }
   }
 
   return (
-    <div className="space-y-6 max-w-6xl">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col gap-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-100">Servidores GTA & Modelos AI</h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Gira os servidores suportados e faça upload dos modelos encriptados (.pt).
+          <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            Servidores GTA & Modelos AI
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Configure servidores suportados e faça a gestão dos modelos encriptados (.pt).
           </p>
         </div>
 
-        <button
-          onClick={() => setShowServerModal(true)}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition-colors shadow-lg shadow-emerald-500/10"
-        >
-          <Plus className="h-4 w-4" /> Novo Servidor
-        </button>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => loadServidores(true)}
+            className="gap-1.5 text-xs"
+          >
+            <RotateCwIcon className="size-3.5" />
+            Atualizar
+          </Button>
+          <Button
+            size="sm"
+            onPress={() => setShowServerModal(true)}
+            className="gap-1.5 text-xs font-semibold shadow-xs"
+          >
+            <PlusIcon className="size-4" />
+            Novo Servidor
+          </Button>
+        </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-950/50 border border-red-800/50 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="text-center py-12 text-zinc-500">A carregar servidores...</div>
-      ) : servidores.length === 0 ? (
-        <div className="text-center py-12 text-zinc-500">Nenhum servidor registado.</div>
-      ) : (
-        <div className="grid grid-cols-1 gap-6">
-          {servidores.map((srv) => (
-            <div
-              key={srv.id}
-              className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-lg bg-zinc-800 flex items-center justify-center text-zinc-300 font-bold font-mono">
-                    {srv.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-                      {srv.name}
-                      <span className="text-xs font-mono text-zinc-500 font-normal">({srv.id})</span>
-                    </h2>
-                    <span className="text-xs text-emerald-400 flex items-center gap-1">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Ativo
-                    </span>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => setUploadServerId(srv.id)}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 transition-colors border border-zinc-700/50"
-                >
-                  <Upload className="h-3.5 w-3.5" /> Upload Modelo (.pt)
-                </button>
-              </div>
-
-              {/* Lista de Modelos */}
-              <div className="space-y-2 pt-2">
-                <h3 className="text-xs font-mono text-zinc-400 uppercase tracking-wider">
-                  Modelos Treinados (.pt)
-                </h3>
-                {!srv.modelos || srv.modelos.length === 0 ? (
-                  <p className="text-xs text-zinc-600 italic">Nenhum modelo associado.</p>
-                ) : (
-                  <div className="divide-y divide-zinc-800/40 border border-zinc-800/60 rounded-lg bg-zinc-950/40">
-                    {srv.modelos.map((mod) => (
-                      <div
-                        key={mod.id}
-                        className="flex items-center justify-between p-3 text-xs font-mono"
-                      >
-                        <div className="flex items-center gap-3">
-                          <Cpu className="h-4 w-4 text-emerald-400" />
-                          <div>
-                            <span className="text-zinc-200 font-bold">v{mod.version}</span>
-                            {mod.is_latest && (
-                              <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/50 text-[10px]">
-                                LATEST
-                              </span>
-                            )}
-                            <div className="text-[10px] text-zinc-500 mt-0.5">
-                              {(mod.size_bytes / (1024 * 1024)).toFixed(2)} MB •{" "}
-                              {new Date(mod.criado_em).toLocaleDateString("pt-PT")}
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => handleDeleteModel(srv.id, mod.id)}
-                          className="p-1 text-zinc-500 hover:text-red-400 transition-colors"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+      {/* Grid of Servers */}
+      {loading && servidores.length === 0 ? (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          {[1, 2].map((i) => (
+            <Card key={i} className="animate-pulse">
+              <CardHeader className="h-24 bg-muted/40" />
+              <CardContent className="h-32 bg-muted/20" />
+            </Card>
           ))}
         </div>
-      )}
-
-      {/* Modal Criar Servidor */}
-      {showServerModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-lg font-bold text-zinc-100">Adicionar Novo Servidor</h2>
-            <form onSubmit={handleCreateServer} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">ID (slug)</label>
-                <input
-                  type="text"
-                  required
-                  value={serverId}
-                  onChange={(e) => setServerId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100 font-mono"
-                  placeholder="ex: fearless"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Nome Exibido</label>
-                <input
-                  type="text"
-                  required
-                  value={serverName}
-                  onChange={(e) => setServerName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-100"
-                  placeholder="ex: Fearless Roleplay"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowServerModal(false)}
-                  className="px-4 py-2 rounded-lg bg-zinc-800 text-sm text-zinc-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-emerald-500 text-zinc-950 font-semibold text-sm"
-                >
-                  Criar Servidor
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Upload Modelo */}
-      {uploadServerId && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-lg font-bold text-zinc-100">Upload de Modelo (.pt)</h2>
-            <p className="text-xs text-zinc-400">
-              O ficheiro será encriptado com AES-256 no servidor e carregado em memória no bot do cliente.
+      ) : servidores.length === 0 ? (
+        <Card className="p-12 text-center">
+          <div className="flex flex-col items-center gap-3">
+            <div className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+              <ServerIcon className="size-6" />
+            </div>
+            <h3 className="text-base font-semibold text-foreground">
+              Nenhum servidor registado
+            </h3>
+            <p className="text-xs text-muted-foreground max-w-sm">
+              Crie o primeiro servidor para associar modelos neurais treinados (.pt).
             </p>
-            <form onSubmit={handleUploadModel} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Versão (semver)</label>
-                <input
-                  type="text"
-                  required
-                  value={modelVersion}
-                  onChange={(e) => setModelVersion(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-sm font-mono text-zinc-100"
-                  placeholder="1.0.0"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Ficheiro PyTorch (.pt)</label>
-                <input
-                  type="file"
-                  accept=".pt"
-                  required
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                  className="w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-800 file:text-emerald-400 hover:file:bg-zinc-700"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setUploadServerId(null)}
-                  className="px-4 py-2 rounded-lg bg-zinc-800 text-sm text-zinc-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={uploading || !selectedFile}
-                  className="px-4 py-2 rounded-lg bg-emerald-500 text-zinc-950 font-semibold text-sm"
-                >
-                  {uploading ? "A encriptar e enviar..." : "Upload"}
-                </button>
-              </div>
-            </form>
+            <Button
+              size="sm"
+              onPress={() => setShowServerModal(true)}
+              className="gap-1.5 mt-2"
+            >
+              <PlusIcon className="size-4" /> Criar Servidor
+            </Button>
           </div>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {servidores.map((srv) => {
+            const modelos = srv.modelos || [];
+            const latestModel = modelos.find((m) => m.is_latest) || modelos[0];
+
+            return (
+              <Card key={srv.id} className="group hover:border-primary/40 transition-colors flex flex-col justify-between">
+                <div>
+                  <CardHeader>
+                    <div className="flex items-center gap-3.5">
+                      <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-secondary border text-foreground font-mono font-bold text-base shadow-xs">
+                        {srv.logo_url ? (
+                          <img
+                            src={srv.logo_url}
+                            alt={srv.name}
+                            className="size-full rounded-2xl object-cover"
+                          />
+                        ) : (
+                          srv.name.slice(0, 2).toUpperCase()
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <CardTitle className="text-base font-semibold truncate flex items-center gap-2">
+                          {srv.name}
+                        </CardTitle>
+                        <CardDescription className="font-mono text-xs text-muted-foreground">
+                          ID: {srv.id}
+                        </CardDescription>
+                      </div>
+                    </div>
+
+                    <CardAction>
+                      <Badge
+                        variant="outline"
+                        className="gap-1 text-xs border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
+                      >
+                        <span className="relative flex size-1.5">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                          <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
+                        </span>
+                        Ativo
+                      </Badge>
+                    </CardAction>
+                  </CardHeader>
+
+                  <CardContent className="space-y-4 pt-2">
+                    {/* Models header */}
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider font-mono">
+                        Modelos Treinados ({modelos.length})
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onPress={() => {
+                          setUploadServerId(srv.id);
+                          setModelVersion("1.0.0");
+                          setSelectedFile(null);
+                        }}
+                        className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/5"
+                      >
+                        <UploadIcon className="size-3" /> Upload .pt
+                      </Button>
+                    </div>
+
+                    {/* Models list */}
+                    {modelos.length === 0 ? (
+                      <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
+                        Nenhum modelo associado a este servidor.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-border/60 rounded-xl border bg-muted/20 overflow-hidden">
+                        {modelos.map((mod) => (
+                          <div
+                            key={mod.id}
+                            className="flex items-center justify-between p-3 text-xs transition-colors hover:bg-muted/40"
+                          >
+                            <div className="flex items-center gap-3">
+                              <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                <CpuIcon className="size-3.5" />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2 font-mono">
+                                  <span className="font-bold text-foreground">
+                                    v{mod.version}
+                                  </span>
+                                  {mod.is_latest && (
+                                    <Badge
+                                      variant="outline"
+                                      className="font-mono text-[9px] px-1.5 py-0 border-emerald-500/40 text-emerald-500 bg-emerald-500/10"
+                                    >
+                                      LATEST
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                                  {(mod.size_bytes / (1024 * 1024)).toFixed(2)} MB •{" "}
+                                  {new Date(mod.criado_em).toLocaleDateString("pt-PT")}
+                                </div>
+                              </div>
+                            </div>
+
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onPress={() =>
+                                setDeletingModel({
+                                  serverId: srv.id,
+                                  modelId: mod.id,
+                                  version: mod.version,
+                                })
+                              }
+                              className="text-muted-foreground hover:text-destructive rounded-md"
+                              title="Apagar Modelo"
+                            >
+                              <Trash2Icon className="size-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </div>
+
+                <CardFooter className="border-t py-3 text-xs text-muted-foreground justify-between">
+                  <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                    <ShieldCheckIcon className="size-3.5 text-emerald-500" />
+                    <span>AES-256 Storage Encriptado</span>
+                  </div>
+                  {latestModel && (
+                    <span className="font-mono text-[11px] text-foreground font-medium">
+                      Ativo: v{latestModel.version}
+                    </span>
+                  )}
+                </CardFooter>
+              </Card>
+            );
+          })}
         </div>
       )}
+
+      {/* Modal: Novo Servidor */}
+      <Dialog isOpen={showServerModal} onOpenChange={setShowServerModal}>
+        <DialogHeader>
+          <DialogTitle>Adicionar Novo Servidor GTA</DialogTitle>
+          <DialogDescription>
+            Registe um novo perfil de servidor para associar modelos neurais específicos.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleCreateServer} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Slug ID <span className="text-destructive">*</span>
+            </label>
+            <Input
+              required
+              placeholder="ex: fearless"
+              value={serverId}
+              onChange={(e) => setServerId(e.target.value)}
+              className="font-mono text-xs"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Identificador único sem espaços (ex: fearless, bahamas, space).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Nome Exibido <span className="text-destructive">*</span>
+            </label>
+            <Input
+              required
+              placeholder="ex: Fearless Roleplay"
+              value={serverName}
+              onChange={(e) => setServerName(e.target.value)}
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              URL do Logótipo (Opcional)
+            </label>
+            <Input
+              placeholder="https://exemplo.com/logo.png"
+              value={logoUrl}
+              onChange={(e) => setLogoUrl(e.target.value)}
+              className="text-xs"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setShowServerModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={creatingServer || !serverId.trim() || !serverName.trim()}
+              className="font-semibold"
+            >
+              {creatingServer ? "A criar..." : "Criar Servidor"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      {/* Modal: Upload de Modelo .pt */}
+      <Dialog isOpen={!!uploadServerId} onOpenChange={(open) => !open && setUploadServerId(null)}>
+        <DialogHeader>
+          <DialogTitle>Upload de Modelo PyTorch (.pt)</DialogTitle>
+          <DialogDescription>
+            O ficheiro .pt será encriptado com AES-256 no backend e distribuído em RAM para os clientes.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleUploadModel} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Versão (SemVer) <span className="text-destructive">*</span>
+            </label>
+            <Input
+              required
+              placeholder="1.0.0"
+              value={modelVersion}
+              onChange={(e) => setModelVersion(e.target.value)}
+              className="font-mono text-xs"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">
+              Ficheiro de Pesos (.pt) <span className="text-destructive">*</span>
+            </label>
+            <input
+              type="file"
+              accept=".pt"
+              required
+              onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+              className="w-full text-xs text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-secondary file:text-foreground hover:file:bg-muted cursor-pointer"
+            />
+            {selectedFile && (
+              <p className="text-[11px] text-muted-foreground font-mono">
+                Tamanho: {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setUploadServerId(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={uploading || !selectedFile || !modelVersion.trim()}
+              className="font-semibold"
+            >
+              {uploading ? "A encriptar e enviar..." : "Iniciar Upload"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      {/* Modal: Confirmar Eliminação de Modelo */}
+      <Dialog isOpen={!!deletingModel} onOpenChange={(open) => !open && setDeletingModel(null)}>
+        <DialogHeader>
+          <DialogTitle className="text-destructive flex items-center gap-2">
+            <Trash2Icon className="size-5" />
+            Apagar Modelo v{deletingModel?.version}
+          </DialogTitle>
+          <DialogDescription>
+            Tem a certeza que deseja eliminar permanentemente esta versão do modelo? O ficheiro encriptado em disco será removido.
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setDeletingModel(null)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={deleting}
+            onPress={handleDeleteModelSubmit}
+            className="font-semibold"
+          >
+            {deleting ? "A apagar..." : "Sim, Apagar Modelo"}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }
