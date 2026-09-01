@@ -5,7 +5,15 @@ import Link from "next/link";
 import { apiGet, resolveImageUrl } from "@/lib/api";
 import { SectionCards, DashboardStats } from "@/components/section-cards";
 import { ChartAreaInteractive } from "@/components/chart-area-interactive";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter, CardAction } from "@/components/ui/card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+  CardAction,
+} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -182,7 +190,10 @@ export default function DashboardPage() {
                     </div>
 
                     <div className="flex items-center gap-4 font-mono">
-                      <Badge variant="outline" className="text-[11px] font-sans">
+                      <Badge
+                        variant="outline"
+                        className="text-[11px] font-sans"
+                      >
                         {s.servidor || "Servidor Padrão"}
                       </Badge>
 
@@ -202,7 +213,10 @@ export default function DashboardPage() {
                           Ativa
                         </Badge>
                       ) : (
-                        <Badge variant="secondary" className="text-muted-foreground">
+                        <Badge
+                          variant="secondary"
+                          className="text-muted-foreground"
+                        >
                           Concluída
                         </Badge>
                       )}
@@ -248,7 +262,8 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 servidores.map((srv) => {
-                  const latestModel = srv.modelos?.find((m) => m.is_latest) || srv.modelos?.[0];
+                  const latestModel =
+                    srv.modelos?.find((m) => m.is_latest) || srv.modelos?.[0];
                   const resolvedLogo = resolveImageUrl(srv.logo_url);
                   return (
                     <div
@@ -263,7 +278,8 @@ export default function DashboardPage() {
                               alt={srv.name}
                               className="size-full object-cover"
                               onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = "none";
+                                (e.target as HTMLImageElement).style.display =
+                                  "none";
                               }}
                             />
                           ) : (
@@ -273,7 +289,9 @@ export default function DashboardPage() {
                           )}
                         </div>
                         <div>
-                          <div className="font-semibold text-foreground">{srv.name}</div>
+                          <div className="font-semibold text-foreground">
+                            {srv.name}
+                          </div>
                           <div className="text-[10px] text-muted-foreground font-mono">
                             ID: {srv.id}
                           </div>
@@ -282,48 +300,23 @@ export default function DashboardPage() {
 
                       <div className="flex items-center gap-2">
                         {latestModel ? (
-                          <Badge variant="outline" className="font-mono text-[10px] gap-1 border-primary/30 text-primary">
-                            <CpuIcon className="size-2.5" /> v{latestModel.version}
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-[10px] gap-1 border-primary/30 text-primary"
+                          >
+                            <CpuIcon className="size-2.5" /> v
+                            {latestModel.version}
                           </Badge>
                         ) : (
-                          <span className="text-[10px] text-muted-foreground italic">Sem modelo</span>
+                          <span className="text-[10px] text-muted-foreground italic">
+                            Sem modelo
+                          </span>
                         )}
                       </div>
                     </div>
                   );
                 })
               )}
-            </CardContent>
-          </Card>
-
-          {/* Security Architecture Highlights */}
-          <Card className="bg-linear-to-b from-card to-muted/20">
-            <CardHeader>
-              <CardDescription>Blindagem de Código</CardDescription>
-              <CardTitle className="flex items-center gap-2 text-base font-semibold">
-                <ShieldCheckIcon className="size-4.5 text-emerald-500" />
-                Proteção Anti-Reverse
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2.5 text-xs text-muted-foreground">
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="size-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-foreground">AES-256 no Disco:</strong> Pesos dos bots guardados encriptados com a chave mestra do servidor.
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="size-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-foreground">Injeção em RAM:</strong> Desencriptação one-time transmitida em stream de memória para o cliente Wails/Go.
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="size-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-foreground">HWID Lock:</strong> Bloqueio automático de partilha de chaves entre máquinas distintas.
-                </span>
-              </div>
             </CardContent>
           </Card>
         </div>

@@ -794,7 +794,7 @@ export default function ServidoresPage() {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider font-mono">
                         <CpuIcon className="size-3.5 text-primary" />
-                        <span>Modelos PyTorch ({modelos.length})</span>
+                        <span>Modelos ({modelos.length})</span>
                       </div>
                       <Button
                         variant="outline"
@@ -911,10 +911,6 @@ export default function ServidoresPage() {
                   </CardContent>
                 </div>
                 <CardFooter className="border-t py-3 text-xs text-muted-foreground justify-between">
-                  <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                    <ShieldCheckIcon className="size-3.5 text-emerald-500" />
-                    <span>AES-256 Encrypted</span>
-                  </div>
                   <div className="flex items-center gap-2">
                     {latestModel && (
                       <span className="font-mono text-[11px] text-foreground font-medium">
