@@ -5,8 +5,7 @@
 #define AppName "VaiVarrer"
 #define AppVersion "1.0.0"
 #define AppPublisher "jauzin23"
-#define AppURL "https://vaivarrer.jauzin23.com"
-#define AppExeName "vaivarrer-desktop.exe"
+#define AppExeName "vaivarrer.exe"
 #define BotExeName "vaivarrer-bot.exe"
 
 [Setup]

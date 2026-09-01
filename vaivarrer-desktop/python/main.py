@@ -41,7 +41,7 @@ from ultralytics import YOLO
 # APENAS alterar aqui no código fonte para testes locais.
 # Em binários de produção compilados com Nuitka, DEV_MODE é SEMPRE False.
 # Para testar: mudar para True, correr `python main.py --license-key dev`
-DEV_MODE = False
+DEV_MODE = True
 DEV_MODEL_PATH = "best.pt"
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
