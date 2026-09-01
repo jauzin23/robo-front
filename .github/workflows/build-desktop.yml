@@ -72,7 +72,7 @@ jobs:
         working-directory: vaivarrer-desktop/python
         run: |
           pip install -r requirements.txt
-          pip install nuitka==2.7.8 ordered-set
+          pip install nuitka ordered-set
 
       # ─── 8. Build Python bot with Nuitka (100% nativo SendInput) ──────────
       - name: Build Python bot (Nuitka)
@@ -81,6 +81,7 @@ jobs:
           python -m nuitka `
             --standalone `
             --onefile `
+            --assume-yes-for-downloads `
             --include-module=cv2 `
             --include-module=ultralytics `
             --include-module=mss `
