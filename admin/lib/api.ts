@@ -157,7 +157,14 @@ export async function uploadModelWithProgress(
             resolve({ ok: true });
           }
         } else {
-          reject(new Error(xhr.responseText || `Erro HTTP ${xhr.status} no upload do modelo`));
+          let errorMsg = `Erro HTTP ${xhr.status}`;
+          try {
+            const parsed = JSON.parse(xhr.responseText);
+            if (parsed.error) errorMsg = parsed.error;
+          } catch {
+            if (xhr.responseText) errorMsg = xhr.responseText;
+          }
+          reject(new Error(errorMsg));
         }
       };
 

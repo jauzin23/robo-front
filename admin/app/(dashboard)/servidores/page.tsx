@@ -90,7 +90,10 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function bumpSemver(version: string, type: "patch" | "minor" | "major"): string {
+function bumpSemver(
+  version: string,
+  type: "patch" | "minor" | "major",
+): string {
   const match = version.match(/^v?(\d+)\.(\d+)\.(\d+)/);
   if (!match) return "1.0.0";
   let [, majorStr, minorStr, patchStr] = match;
@@ -126,12 +129,16 @@ export default function ServidoresPage() {
   const [createSlug, setCreateSlug] = React.useState("");
   const [createSlugTouched, setCreateSlugTouched] = React.useState(false);
   const [createLogoFile, setCreateLogoFile] = React.useState<File | null>(null);
-  const [createLogoPreview, setCreateLogoPreview] = React.useState<string | null>(null);
+  const [createLogoPreview, setCreateLogoPreview] = React.useState<
+    string | null
+  >(null);
   const [createUseUrl, setCreateUseUrl] = React.useState(false);
   const [createLogoUrl, setCreateLogoUrl] = React.useState("");
   const [createIsActive, setCreateIsActive] = React.useState(true);
   const [createAttachModel, setCreateAttachModel] = React.useState(false);
-  const [createModelFile, setCreateModelFile] = React.useState<File | null>(null);
+  const [createModelFile, setCreateModelFile] = React.useState<File | null>(
+    null,
+  );
   const [createModelVersion, setCreateModelVersion] = React.useState("1.0.0");
   const [createLoading, setCreateLoading] = React.useState(false);
   const [createProgress, setCreateProgress] = React.useState(0);
@@ -139,10 +146,15 @@ export default function ServidoresPage() {
 
   const [uploadServer, setUploadServer] = React.useState<Servidor | null>(null);
   const [uploadModelVersion, setUploadModelVersion] = React.useState("1.0.0");
-  const [uploadModelFile, setUploadModelFile] = React.useState<File | null>(null);
+  const [uploadModelFile, setUploadModelFile] = React.useState<File | null>(
+    null,
+  );
   const [uploading, setUploading] = React.useState(false);
   const [uploadProgress, setUploadProgress] = React.useState(0);
-  const [uploadBytes, setUploadBytes] = React.useState<{ loaded: number; total: number }>({
+  const [uploadBytes, setUploadBytes] = React.useState<{
+    loaded: number;
+    total: number;
+  }>({
     loaded: 0,
     total: 0,
   });
@@ -150,7 +162,9 @@ export default function ServidoresPage() {
   const [editServer, setEditServer] = React.useState<Servidor | null>(null);
   const [editName, setEditName] = React.useState("");
   const [editLogoFile, setEditLogoFile] = React.useState<File | null>(null);
-  const [editLogoPreview, setEditLogoPreview] = React.useState<string | null>(null);
+  const [editLogoPreview, setEditLogoPreview] = React.useState<string | null>(
+    null,
+  );
   const [editLogoUrl, setEditLogoUrl] = React.useState("");
   const [editUseUrl, setEditUseUrl] = React.useState(false);
   const [editIsActive, setEditIsActive] = React.useState(true);
@@ -163,9 +177,12 @@ export default function ServidoresPage() {
   } | null>(null);
   const [deletingModelLoading, setDeletingModelLoading] = React.useState(false);
 
-  const [deletingServer, setDeletingServer] = React.useState<Servidor | null>(null);
+  const [deletingServer, setDeletingServer] = React.useState<Servidor | null>(
+    null,
+  );
   const [deletingPermanent, setDeletingPermanent] = React.useState(false);
-  const [deletingServerLoading, setDeletingServerLoading] = React.useState(false);
+  const [deletingServerLoading, setDeletingServerLoading] =
+    React.useState(false);
 
   const loadServidores = React.useCallback(async (showToast = false) => {
     try {
@@ -197,7 +214,9 @@ export default function ServidoresPage() {
       return;
     }
     if (!file.type.startsWith("image/")) {
-      toast.error("Por favor, selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP)");
+      toast.error(
+        "Por favor, selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP)",
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -216,7 +235,9 @@ export default function ServidoresPage() {
       return;
     }
     if (!file.type.startsWith("image/")) {
-      toast.error("Por favor, selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP)");
+      toast.error(
+        "Por favor, selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP)",
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -234,8 +255,12 @@ export default function ServidoresPage() {
       return;
     }
     const name = file.name.toLowerCase();
-    if (!name.endsWith(".pt") && !name.endsWith(".pth") && !name.endsWith(".onnx")) {
-      toast.error("Ficheiro inválido. Selecione um ficheiro de pesos .pt, .pth ou .onnx");
+    if (
+      !name.endsWith(".pt") &&
+      !name.endsWith(".pth") &&
+      !name.endsWith(".onnx")
+    ) {
+      toast.error("Ficheiro inválido. Selecione um ficheiro .pt");
       return;
     }
     setCreateModelFile(file);
@@ -247,8 +272,12 @@ export default function ServidoresPage() {
       return;
     }
     const name = file.name.toLowerCase();
-    if (!name.endsWith(".pt") && !name.endsWith(".pth") && !name.endsWith(".onnx")) {
-      toast.error("Ficheiro inválido. Selecione um ficheiro de pesos .pt, .pth ou .onnx");
+    if (
+      !name.endsWith(".pt") &&
+      !name.endsWith(".pth") &&
+      !name.endsWith(".onnx")
+    ) {
+      toast.error("Ficheiro inválido. Selecione um ficheiro .pt");
       return;
     }
     setUploadModelFile(file);
@@ -276,7 +305,9 @@ export default function ServidoresPage() {
     setEditLogoFile(null);
     setEditLogoPreview(null);
     setEditLogoUrl(srv.logo_url || "");
-    setEditUseUrl(Boolean(srv.logo_url && !srv.logo_url.startsWith("/uploads/")));
+    setEditUseUrl(
+      Boolean(srv.logo_url && !srv.logo_url.startsWith("/uploads/")),
+    );
   };
 
   async function handleCreateServerSubmit(e: React.FormEvent) {
@@ -313,14 +344,16 @@ export default function ServidoresPage() {
       setCreateProgress(60);
 
       if (createAttachModel && createModelFile && createModelVersion.trim()) {
-        setCreateStepMessage(`A encriptar e enviar modelo neural v${createModelVersion.trim()}...`);
+        setCreateStepMessage(
+          `A encriptar e enviar modelo neural v${createModelVersion.trim()}...`,
+        );
         await uploadModelWithProgress(
           cleanId,
           createModelVersion.trim(),
           createModelFile,
           (pct) => {
             setCreateProgress(60 + Math.round(pct * 0.4));
-          }
+          },
         );
       }
 
@@ -384,7 +417,7 @@ export default function ServidoresPage() {
     const newState = !srv.ativo;
     try {
       setServidores((prev) =>
-        prev.map((s) => (s.id === srv.id ? { ...s, ativo: newState } : s))
+        prev.map((s) => (s.id === srv.id ? { ...s, ativo: newState } : s)),
       );
 
       await apiPatch(`/admin/servidores/${srv.id}`, {
@@ -394,7 +427,7 @@ export default function ServidoresPage() {
       toast.success(
         newState
           ? `Servidor "${srv.name}" ativado com sucesso!`
-          : `Servidor "${srv.name}" desativado.`
+          : `Servidor "${srv.name}" desativado.`,
       );
     } catch (err: any) {
       toast.error(err.message || "Erro ao alterar estado do servidor");
@@ -420,11 +453,11 @@ export default function ServidoresPage() {
         (progress, loaded, total) => {
           setUploadProgress(progress);
           setUploadBytes({ loaded, total });
-        }
+        },
       );
 
       toast.success(
-        `Modelo v${uploadModelVersion.trim()} carregado e encriptado com sucesso!`
+        `Modelo v${uploadModelVersion.trim()} carregado e encriptado com sucesso!`,
       );
       setUploadServer(null);
       setUploadModelFile(null);
@@ -442,7 +475,7 @@ export default function ServidoresPage() {
     try {
       setDeletingModelLoading(true);
       await apiDelete(
-        `/admin/servidores/${deletingModel.serverId}/modelos/${deletingModel.modelId}`
+        `/admin/servidores/${deletingModel.serverId}/modelos/${deletingModel.modelId}`,
       );
       toast.success(`Modelo v${deletingModel.version} eliminado com sucesso!`);
       setDeletingModel(null);
@@ -459,12 +492,12 @@ export default function ServidoresPage() {
     try {
       setDeletingServerLoading(true);
       await apiDelete(
-        `/admin/servidores/${deletingServer.id}?permanent=${deletingPermanent}`
+        `/admin/servidores/${deletingServer.id}?permanent=${deletingPermanent}`,
       );
       toast.success(
         deletingPermanent
           ? `Servidor "${deletingServer.name}" e os seus ficheiros foram removidos permanentemente.`
-          : `Servidor "${deletingServer.name}" desativado.`
+          : `Servidor "${deletingServer.name}" desativado.`,
       );
       setDeletingServer(null);
       setDeletingPermanent(false);
@@ -515,7 +548,8 @@ export default function ServidoresPage() {
                 Servidores GTA & Modelos AI
               </h2>
               <p className="text-xs text-muted-foreground sm:text-sm">
-                Configuração de servidores, upload de ícones e pesos neurais encriptados (.pt).
+                Configuração de servidores, upload de ícones e pesos neurais
+                encriptados (.pt).
               </p>
             </div>
           </div>
@@ -528,7 +562,9 @@ export default function ServidoresPage() {
             onPress={() => loadServidores(true)}
             className="gap-1.5 text-xs font-medium"
           >
-            <RotateCwIcon className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RotateCwIcon
+              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Atualizar
           </Button>
 
@@ -675,7 +711,9 @@ export default function ServidoresPage() {
               <Card
                 key={srv.id}
                 className={`group flex flex-col justify-between transition-all duration-200 hover:shadow-md ${
-                  srv.ativo ? "hover:border-primary/50" : "opacity-85 border-muted/80"
+                  srv.ativo
+                    ? "hover:border-primary/50"
+                    : "opacity-85 border-muted/80"
                 }`}
               >
                 <div>
@@ -688,7 +726,8 @@ export default function ServidoresPage() {
                             alt={srv.name}
                             className="size-full object-cover"
                             onError={(e) => {
-                              (e.target as HTMLImageElement).style.display = "none";
+                              (e.target as HTMLImageElement).style.display =
+                                "none";
                             }}
                           />
                         ) : (
@@ -714,7 +753,11 @@ export default function ServidoresPage() {
                     <CardAction className="flex items-center gap-2">
                       <button
                         onClick={() => handleToggleActive(srv)}
-                        title={srv.ativo ? "Clique para desativar" : "Clique para ativar"}
+                        title={
+                          srv.ativo
+                            ? "Clique para desativar"
+                            : "Clique para ativar"
+                        }
                         className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
                           srv.ativo
                             ? "border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 hover:bg-emerald-500/20"
@@ -727,7 +770,9 @@ export default function ServidoresPage() {
                           )}
                           <span
                             className={`relative inline-flex size-1.5 rounded-full ${
-                              srv.ativo ? "bg-emerald-500" : "bg-muted-foreground"
+                              srv.ativo
+                                ? "bg-emerald-500"
+                                : "bg-muted-foreground"
                             }`}
                           ></span>
                         </span>
@@ -771,7 +816,8 @@ export default function ServidoresPage() {
                           Nenhum modelo associado
                         </span>
                         <span className="text-[11px] text-muted-foreground mt-0.5">
-                          Clique ou arraste o ficheiro .pt para carregar a versão inicial.
+                          Clique ou arraste o ficheiro .pt para carregar a
+                          versão inicial.
                         </span>
                       </div>
                     ) : (
@@ -800,13 +846,25 @@ export default function ServidoresPage() {
                                   )}
                                 </div>
                                 <div className="text-[10px] text-muted-foreground font-mono mt-0.5 flex items-center gap-2 truncate">
-                                  <span>{(mod.size_bytes / (1024 * 1024)).toFixed(2)} MB</span>
+                                  <span>
+                                    {(mod.size_bytes / (1024 * 1024)).toFixed(
+                                      2,
+                                    )}{" "}
+                                    MB
+                                  </span>
                                   <span>•</span>
-                                  <span>{new Date(mod.criado_em).toLocaleDateString("pt-PT")}</span>
+                                  <span>
+                                    {new Date(mod.criado_em).toLocaleDateString(
+                                      "pt-PT",
+                                    )}
+                                  </span>
                                   {mod.sha256 && (
                                     <>
                                       <span>•</span>
-                                      <span className="truncate max-w-[80px]" title={mod.sha256}>
+                                      <span
+                                        className="truncate max-w-[80px]"
+                                        title={mod.sha256}
+                                      >
                                         {mod.sha256.slice(0, 8)}...
                                       </span>
                                     </>
@@ -907,18 +965,25 @@ export default function ServidoresPage() {
                               alt={srv.name}
                               className="size-full object-cover"
                               onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = "none";
+                                (e.target as HTMLImageElement).style.display =
+                                  "none";
                               }}
                             />
                           ) : (
-                            <span className="font-mono font-bold text-xs">{srv.name.slice(0, 2).toUpperCase()}</span>
+                            <span className="font-mono font-bold text-xs">
+                              {srv.name.slice(0, 2).toUpperCase()}
+                            </span>
                           )}
                         </div>
-                        <span className="font-semibold text-foreground text-sm">{srv.name}</span>
+                        <span className="font-semibold text-foreground text-sm">
+                          {srv.name}
+                        </span>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <span className="font-mono text-xs text-muted-foreground">{srv.id}</span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {srv.id}
+                      </span>
                     </TableCell>
                     <TableCell>
                       <button
@@ -929,31 +994,57 @@ export default function ServidoresPage() {
                             : "border-muted text-muted-foreground bg-muted/40"
                         }`}
                       >
-                        <span className={`size-1.5 rounded-full ${srv.ativo ? "bg-emerald-500" : "bg-muted-foreground"}`} />
+                        <span
+                          className={`size-1.5 rounded-full ${srv.ativo ? "bg-emerald-500" : "bg-muted-foreground"}`}
+                        />
                         {srv.ativo ? "Ativo" : "Inativo"}
                       </button>
                     </TableCell>
                     <TableCell>
                       {latest ? (
-                        <Badge variant="outline" className="font-mono text-xs border-primary/30 text-primary font-bold">
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-xs border-primary/30 text-primary font-bold"
+                        >
                           v{latest.version}
                         </Badge>
                       ) : (
-                        <span className="text-xs text-muted-foreground italic">Sem modelo</span>
+                        <span className="text-xs text-muted-foreground italic">
+                          Sem modelo
+                        </span>
                       )}
                     </TableCell>
                     <TableCell>
-                      <span className="font-mono text-xs text-foreground">{modelos.length}</span>
+                      <span className="font-mono text-xs text-foreground">
+                        {modelos.length}
+                      </span>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        <Button variant="outline" size="xs" onPress={() => openUploadModalForServer(srv)} className="gap-1 text-xs text-primary">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onPress={() => openUploadModalForServer(srv)}
+                          className="gap-1 text-xs text-primary"
+                        >
                           <UploadIcon className="size-3" /> .pt
                         </Button>
-                        <Button variant="ghost" size="icon-xs" onPress={() => openEditModalForServer(srv)} className="text-muted-foreground hover:text-foreground" title="Editar">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onPress={() => openEditModalForServer(srv)}
+                          className="text-muted-foreground hover:text-foreground"
+                          title="Editar"
+                        >
                           <PencilIcon className="size-3.5" />
                         </Button>
-                        <Button variant="ghost" size="icon-xs" onPress={() => setDeletingServer(srv)} className="text-muted-foreground hover:text-destructive" title="Eliminar">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onPress={() => setDeletingServer(srv)}
+                          className="text-muted-foreground hover:text-destructive"
+                          title="Eliminar"
+                        >
                           <Trash2Icon className="size-3.5" />
                         </Button>
                       </div>
@@ -973,7 +1064,8 @@ export default function ServidoresPage() {
             Adicionar Novo Servidor GTA
           </DialogTitle>
           <DialogDescription>
-            Configure a identidade visual do servidor e anexe opcionalmente o modelo neural (.pt) correspondente.
+            Configure a identidade visual do servidor e anexe opcionalmente o
+            modelo neural (.pt) correspondente.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleCreateServerSubmit} className="space-y-4 pt-1">
@@ -981,19 +1073,43 @@ export default function ServidoresPage() {
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground flex items-center justify-between">
                 <span>Foto / Logótipo do Servidor</span>
-                <button type="button" onClick={() => { setCreateUseUrl(!createUseUrl); setCreateLogoFile(null); setCreateLogoPreview(null); }} className="text-[11px] text-primary hover:underline font-normal">
-                  {createUseUrl ? "Enviar ficheiro de imagem" : "Inserir URL externa"}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateUseUrl(!createUseUrl);
+                    setCreateLogoFile(null);
+                    setCreateLogoPreview(null);
+                  }}
+                  className="text-[11px] text-primary hover:underline font-normal"
+                >
+                  {createUseUrl
+                    ? "Enviar ficheiro de imagem"
+                    : "Inserir URL externa"}
                 </button>
               </label>
               {createUseUrl ? (
-                <Input placeholder="https://exemplo.com/logo.png" value={createLogoUrl} onChange={(e) => setCreateLogoUrl(e.target.value)} className="text-xs" />
+                <Input
+                  placeholder="https://exemplo.com/logo.png"
+                  value={createLogoUrl}
+                  onChange={(e) => setCreateLogoUrl(e.target.value)}
+                  className="text-xs"
+                />
               ) : (
                 <div className="flex items-center gap-3.5">
                   <div className="relative flex size-16 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed bg-muted/30 overflow-hidden group">
                     {createLogoPreview ? (
                       <>
-                        <img src={createLogoPreview} alt="Pré-visualização" className="size-full object-cover" />
-                        <button type="button" onClick={() => handleLogoFileChange(null)} className="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity text-white" title="Remover foto">
+                        <img
+                          src={createLogoPreview}
+                          alt="Pré-visualização"
+                          className="size-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleLogoFileChange(null)}
+                          className="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity text-white"
+                          title="Remover foto"
+                        >
                           <XIcon className="size-4" />
                         </button>
                       </>
@@ -1004,33 +1120,83 @@ export default function ServidoresPage() {
                   <div className="flex-1 space-y-1">
                     <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-xl border bg-secondary/80 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors">
                       <UploadIcon className="size-3.5 text-primary" />
-                      <span>{createLogoFile ? "Trocar Imagem" : "Escolher Foto / Ícone"}</span>
-                      <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => handleLogoFileChange(e.target.files?.[0] || null)} className="sr-only" />
+                      <span>
+                        {createLogoFile
+                          ? "Trocar Imagem"
+                          : "Escolher Foto / Ícone"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        onChange={(e) =>
+                          handleLogoFileChange(e.target.files?.[0] || null)
+                        }
+                        className="sr-only"
+                      />
                     </label>
-                    <p className="text-[11px] text-muted-foreground">PNG, JPG, WebP ou SVG (máx. 5MB).</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      PNG, JPG, WebP ou SVG (máx. 5MB).
+                    </p>
                   </div>
                 </div>
               )}
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Nome do Servidor <span className="text-destructive">*</span></label>
-              <Input required placeholder="ex: Fearless Roleplay" value={createName} onChange={(e) => setCreateName(e.target.value)} className="text-xs" />
+              <label className="text-xs font-medium text-foreground">
+                Nome do Servidor <span className="text-destructive">*</span>
+              </label>
+              <Input
+                required
+                placeholder="ex: Fearless Roleplay"
+                value={createName}
+                onChange={(e) => setCreateName(e.target.value)}
+                className="text-xs"
+              />
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-foreground">Slug ID do Servidor <span className="text-destructive">*</span></label>
-                <span className="text-[10px] text-muted-foreground font-mono">Identificador único</span>
+                <label className="text-xs font-medium text-foreground">
+                  Slug ID do Servidor{" "}
+                  <span className="text-destructive">*</span>
+                </label>
+                <span className="text-[10px] text-muted-foreground font-mono">
+                  Identificador único
+                </span>
               </div>
-              <Input required placeholder="ex: fearless" value={createSlug} onChange={(e) => { setCreateSlugTouched(true); setCreateSlug(e.target.value.toLowerCase()); }} className="font-mono text-xs" />
-              <p className="text-[11px] text-muted-foreground">Usado pelo bot e pela API: <code className="font-mono">/models/{createSlug || "slug"}</code></p>
+              <Input
+                required
+                placeholder="ex: fearless"
+                value={createSlug}
+                onChange={(e) => {
+                  setCreateSlugTouched(true);
+                  setCreateSlug(e.target.value.toLowerCase());
+                }}
+                className="font-mono text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Usado pelo bot e pela API:{" "}
+                <code className="font-mono">
+                  /models/{createSlug || "slug"}
+                </code>
+              </p>
             </div>
             <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
               <div>
-                <span className="text-xs font-semibold text-foreground">Estado do Servidor</span>
-                <p className="text-[11px] text-muted-foreground">Servidores ativos ficam visíveis para os clientes no menu.</p>
+                <span className="text-xs font-semibold text-foreground">
+                  Estado do Servidor
+                </span>
+                <p className="text-[11px] text-muted-foreground">
+                  Servidores ativos ficam visíveis para os clientes no menu.
+                </p>
               </div>
-              <button type="button" onClick={() => setCreateIsActive(!createIsActive)} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${createIsActive ? "border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400" : "border-muted text-muted-foreground bg-muted/40"}`}>
-                <span className={`size-1.5 rounded-full ${createIsActive ? "bg-emerald-500" : "bg-muted-foreground"}`} />
+              <button
+                type="button"
+                onClick={() => setCreateIsActive(!createIsActive)}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${createIsActive ? "border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400" : "border-muted text-muted-foreground bg-muted/40"}`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${createIsActive ? "bg-emerald-500" : "bg-muted-foreground"}`}
+                />
                 {createIsActive ? "Ativo" : "Inativo"}
               </button>
             </div>
@@ -1039,28 +1205,66 @@ export default function ServidoresPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <CpuIcon className="size-4 text-primary" />
-                <span className="text-xs font-semibold text-foreground">Anexar Modelo Neural (.pt) Imediatamente</span>
+                <span className="text-xs font-semibold text-foreground">
+                  Anexar Modelo Neural (.pt) Imediatamente
+                </span>
               </div>
-              <button type="button" onClick={() => setCreateAttachModel(!createAttachModel)} className={`text-xs font-medium px-2.5 py-0.5 rounded-md border transition-colors ${createAttachModel ? "bg-primary text-primary-foreground border-primary" : "bg-muted/40 text-muted-foreground border-border hover:text-foreground"}`}>
+              <button
+                type="button"
+                onClick={() => setCreateAttachModel(!createAttachModel)}
+                className={`text-xs font-medium px-2.5 py-0.5 rounded-md border transition-colors ${createAttachModel ? "bg-primary text-primary-foreground border-primary" : "bg-muted/40 text-muted-foreground border-border hover:text-foreground"}`}
+              >
                 {createAttachModel ? "Anexado" : "Opcional"}
               </button>
             </div>
             {createAttachModel && (
               <div className="space-y-3 pt-1 border-t border-border/60">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-foreground">Versão do Modelo (SemVer)</label>
-                  <Input required={createAttachModel} placeholder="1.0.0" value={createModelVersion} onChange={(e) => setCreateModelVersion(e.target.value)} className="font-mono text-xs" />
+                  <label className="text-xs font-medium text-foreground">
+                    Versão do Modelo (SemVer)
+                  </label>
+                  <Input
+                    required={createAttachModel}
+                    placeholder="1.0.0"
+                    value={createModelVersion}
+                    onChange={(e) => setCreateModelVersion(e.target.value)}
+                    className="font-mono text-xs"
+                  />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-foreground">Ficheiro de Pesos (.pt / .pth / .onnx)</label>
+                  <label className="text-xs font-medium text-foreground">
+                    Ficheiro .pt
+                  </label>
                   <div className="flex items-center gap-3">
                     <label className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-3 text-xs text-primary font-medium hover:bg-primary/10 cursor-pointer transition-colors">
                       <UploadIcon className="size-4" />
-                      <span>{createModelFile ? `${createModelFile.name} (${(createModelFile.size / (1024 * 1024)).toFixed(2)} MB)` : "Selecionar ficheiro .pt"}</span>
-                      <input type="file" accept=".pt,.pth,.onnx" required={createAttachModel} onChange={(e) => handleCreateModelFileChange(e.target.files?.[0] || null)} className="sr-only" />
+                      <span>
+                        {createModelFile
+                          ? `${createModelFile.name} (${(createModelFile.size / (1024 * 1024)).toFixed(2)} MB)`
+                          : "Selecionar ficheiro .pt"}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".pt,.pth,.onnx"
+                        required={createAttachModel}
+                        onChange={(e) =>
+                          handleCreateModelFileChange(
+                            e.target.files?.[0] || null,
+                          )
+                        }
+                        className="sr-only"
+                      />
                     </label>
                     {createModelFile && (
-                      <Button type="button" variant="ghost" size="icon-xs" onPress={() => setCreateModelFile(null)} className="text-muted-foreground hover:text-destructive"><XIcon className="size-4" /></Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onPress={() => setCreateModelFile(null)}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <XIcon className="size-4" />
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -1070,171 +1274,432 @@ export default function ServidoresPage() {
           {createLoading && (
             <div className="space-y-1.5 rounded-xl border bg-muted/20 p-3">
               <div className="flex justify-between text-xs font-medium text-foreground">
-                <span className="truncate">{createStepMessage || "A processar..."}</span>
+                <span className="truncate">
+                  {createStepMessage || "A processar..."}
+                </span>
                 <span className="font-mono">{createProgress}%</span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                <div className="h-full bg-primary transition-all duration-300 rounded-full" style={{ width: `${createProgress}%` }} />
+                <div
+                  className="h-full bg-primary transition-all duration-300 rounded-full"
+                  style={{ width: `${createProgress}%` }}
+                />
               </div>
             </div>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onPress={() => setShowCreateModal(false)} isDisabled={createLoading}>Cancelar</Button>
-            <Button type="submit" size="sm" isDisabled={createLoading || !createName.trim() || !createSlug.trim() || (createAttachModel && !createModelFile)} className="font-semibold">{createLoading ? "A criar..." : "Publicar Servidor"}</Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setShowCreateModal(false)}
+              isDisabled={createLoading}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={
+                createLoading ||
+                !createName.trim() ||
+                !createSlug.trim() ||
+                (createAttachModel && !createModelFile)
+              }
+              className="font-semibold"
+            >
+              {createLoading ? "A criar..." : "Publicar Servidor"}
+            </Button>
           </DialogFooter>
         </form>
       </Dialog>
 
-      <Dialog isOpen={Boolean(uploadServer)} onOpenChange={(open) => !open && !uploading && setUploadServer(null)}>
+      <Dialog
+        isOpen={Boolean(uploadServer)}
+        onOpenChange={(open) => !open && !uploading && setUploadServer(null)}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CpuIcon className="size-5 text-primary" />
-            Upload de Modelo PyTorch — {uploadServer?.name}
+            Upload de Modelo
           </DialogTitle>
-          <DialogDescription>O ficheiro .pt será encriptado com AES-256 em repouso e distribuído com chave de uso único em RAM.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleUploadModelSubmit} className="space-y-4 pt-1">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-foreground">Versão do Modelo (SemVer) <span className="text-destructive">*</span></label>
-              <span className="text-[10px] text-muted-foreground font-mono">ex: 1.0.0, 1.1.0</span>
+              <label className="text-xs font-medium text-foreground">
+                Versão do Modelo <span className="text-destructive">*</span>
+              </label>
+              <span className="text-[10px] text-muted-foreground font-mono">
+                ex: 1.0.0, 1.1.0
+              </span>
             </div>
-            <Input required placeholder="1.0.0" value={uploadModelVersion} onChange={(e) => setUploadModelVersion(e.target.value)} className="font-mono text-xs" />
+            <Input
+              required
+              placeholder="1.0.0"
+              value={uploadModelVersion}
+              onChange={(e) => setUploadModelVersion(e.target.value)}
+              className="font-mono text-xs"
+            />
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground mr-1">Sugestões:</span>
-              <button type="button" onClick={() => setUploadModelVersion((v) => bumpSemver(v || "1.0.0", "patch"))} className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted cursor-pointer">+0.0.1 (Patch)</button>
-              <button type="button" onClick={() => setUploadModelVersion((v) => bumpSemver(v || "1.0.0", "minor"))} className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted cursor-pointer">+0.1.0 (Minor)</button>
-              <button type="button" onClick={() => setUploadModelVersion((v) => bumpSemver(v || "1.0.0", "major"))} className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted cursor-pointer">+1.0.0 (Major)</button>
+              <span className="text-[11px] text-muted-foreground mr-1">
+                Sugestões:
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setUploadModelVersion((v) =>
+                    bumpSemver(v || "1.0.0", "patch"),
+                  )
+                }
+                className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted cursor-pointer"
+              >
+                +0.0.1 (Patch)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setUploadModelVersion((v) =>
+                    bumpSemver(v || "1.0.0", "minor"),
+                  )
+                }
+                className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted cursor-pointer"
+              >
+                +0.1.0 (Minor)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setUploadModelVersion((v) =>
+                    bumpSemver(v || "1.0.0", "major"),
+                  )
+                }
+                className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted cursor-pointer"
+              >
+                +1.0.0 (Major)
+              </button>
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Ficheiro de Pesos (.pt / .pth / .onnx) <span className="text-destructive">*</span></label>
+            <label className="text-xs font-medium text-foreground">
+              Ficheiro .pt <span className="text-destructive">*</span>
+            </label>
             <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 p-6 text-center cursor-pointer transition-all hover:bg-primary/10 hover:border-primary">
               <FileUpIcon className="size-8 text-primary" />
               <div>
-                <span className="text-xs font-semibold text-foreground">{uploadModelFile ? uploadModelFile.name : "Clique para procurar ou arraste o ficheiro .pt aqui"}</span>
-                <p className="text-[11px] text-muted-foreground mt-0.5">{uploadModelFile ? `Tamanho: ${(uploadModelFile.size / (1024 * 1024)).toFixed(2)} MB` : "Formatos suportados: .pt, .pth, .onnx (máx. 500MB)"}</p>
+                <span className="text-xs font-semibold text-foreground">
+                  {uploadModelFile
+                    ? uploadModelFile.name
+                    : "Clique para procurar ou arraste o ficheiro .pt aqui"}
+                </span>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  {uploadModelFile
+                    ? `Tamanho: ${(uploadModelFile.size / (1024 * 1024)).toFixed(2)} MB`
+                    : "Formatos suportados: .pt, .pth, .onnx (máx. 500MB)"}
+                </p>
               </div>
-              <input type="file" accept=".pt,.pth,.onnx" required onChange={(e) => handleUploadModelFileChange(e.target.files?.[0] || null)} className="sr-only" />
+              <input
+                type="file"
+                accept=".pt,.pth,.onnx"
+                required
+                onChange={(e) =>
+                  handleUploadModelFileChange(e.target.files?.[0] || null)
+                }
+                className="sr-only"
+              />
             </label>
           </div>
           {uploading && (
             <div className="space-y-2 rounded-xl border bg-muted/20 p-3.5">
               <div className="flex justify-between text-xs font-medium text-foreground">
-                <span className="flex items-center gap-1.5"><RotateCwIcon className="size-3.5 animate-spin text-primary" />A encriptar e transferir para o servidor...</span>
+                <span className="flex items-center gap-1.5">
+                  <RotateCwIcon className="size-3.5 animate-spin text-primary" />
+                  A encriptar e transferir para o servidor...
+                </span>
                 <span className="font-mono font-bold">{uploadProgress}%</span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-                <div className="h-full bg-linear-to-r from-primary to-emerald-400 transition-all duration-200 rounded-full" style={{ width: `${uploadProgress}%` }} />
+                <div
+                  className="h-full bg-linear-to-r from-primary to-emerald-400 transition-all duration-200 rounded-full"
+                  style={{ width: `${uploadProgress}%` }}
+                />
               </div>
               {uploadBytes.total > 0 && (
                 <div className="flex justify-between text-[11px] text-muted-foreground font-mono">
-                  <span>{(uploadBytes.loaded / (1024 * 1024)).toFixed(2)} MB / {(uploadBytes.total / (1024 * 1024)).toFixed(2)} MB</span>
+                  <span>
+                    {(uploadBytes.loaded / (1024 * 1024)).toFixed(2)} MB /{" "}
+                    {(uploadBytes.total / (1024 * 1024)).toFixed(2)} MB
+                  </span>
                   <span>AES-256 Storage Engine</span>
                 </div>
               )}
             </div>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onPress={() => setUploadServer(null)} isDisabled={uploading}>Cancelar</Button>
-            <Button type="submit" size="sm" isDisabled={uploading || !uploadModelFile || !uploadModelVersion.trim()} className="font-semibold">{uploading ? "A encriptar e enviar..." : "Iniciar Upload do Modelo"}</Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setUploadServer(null)}
+              isDisabled={uploading}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={
+                uploading || !uploadModelFile || !uploadModelVersion.trim()
+              }
+              className="font-semibold"
+            >
+              {uploading
+                ? "A encriptar e enviar..."
+                : "Iniciar Upload do Modelo"}
+            </Button>
           </DialogFooter>
         </form>
       </Dialog>
 
-      <Dialog isOpen={Boolean(editServer)} onOpenChange={(open) => !open && !editing && setEditServer(null)}>
+      <Dialog
+        isOpen={Boolean(editServer)}
+        onOpenChange={(open) => !open && !editing && setEditServer(null)}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PencilIcon className="size-5 text-primary" />
             Editar Servidor — {editServer?.name}
           </DialogTitle>
-          <DialogDescription>Atualize o nome de exibição, a imagem do logótipo ou o estado de ativação.</DialogDescription>
+          <DialogDescription>
+            Atualize o nome de exibição, a imagem do logótipo ou o estado de
+            ativação.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleEditServerSubmit} className="space-y-4 pt-1">
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-foreground flex items-center justify-between">
               <span>Foto / Logótipo</span>
-              <button type="button" onClick={() => { setEditUseUrl(!editUseUrl); setEditLogoFile(null); setEditLogoPreview(null); }} className="text-[11px] text-primary hover:underline font-normal">
-                {editUseUrl ? "Enviar ficheiro de imagem" : "Inserir URL externa"}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditUseUrl(!editUseUrl);
+                  setEditLogoFile(null);
+                  setEditLogoPreview(null);
+                }}
+                className="text-[11px] text-primary hover:underline font-normal"
+              >
+                {editUseUrl
+                  ? "Enviar ficheiro de imagem"
+                  : "Inserir URL externa"}
               </button>
             </label>
             {editUseUrl ? (
-              <Input placeholder="https://exemplo.com/logo.png" value={editLogoUrl} onChange={(e) => setEditLogoUrl(e.target.value)} className="text-xs" />
+              <Input
+                placeholder="https://exemplo.com/logo.png"
+                value={editLogoUrl}
+                onChange={(e) => setEditLogoUrl(e.target.value)}
+                className="text-xs"
+              />
             ) : (
               <div className="flex items-center gap-3.5">
                 <div className="relative flex size-14 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed bg-muted/30 overflow-hidden">
-                  {editLogoPreview ? <img src={editLogoPreview} alt="Pré-visualização" className="size-full object-cover" /> : editServer?.logo_url ? <img src={resolveImageUrl(editServer.logo_url) || ""} alt={editServer.name} className="size-full object-cover" /> : <ImageIcon className="size-6 text-muted-foreground" />}
+                  {editLogoPreview ? (
+                    <img
+                      src={editLogoPreview}
+                      alt="Pré-visualização"
+                      className="size-full object-cover"
+                    />
+                  ) : editServer?.logo_url ? (
+                    <img
+                      src={resolveImageUrl(editServer.logo_url) || ""}
+                      alt={editServer.name}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <ImageIcon className="size-6 text-muted-foreground" />
+                  )}
                 </div>
                 <div className="flex-1 space-y-1">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-xl border bg-secondary/80 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors">
                     <UploadIcon className="size-3.5 text-primary" />
-                    <span>{editLogoFile ? "Trocar Ficheiro" : "Upload de Novo Logótipo"}</span>
-                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => handleEditLogoFileChange(e.target.files?.[0] || null)} className="sr-only" />
+                    <span>
+                      {editLogoFile
+                        ? "Trocar Ficheiro"
+                        : "Upload de Novo Logótipo"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      onChange={(e) =>
+                        handleEditLogoFileChange(e.target.files?.[0] || null)
+                      }
+                      className="sr-only"
+                    />
                   </label>
-                  <p className="text-[11px] text-muted-foreground">PNG, JPG, WebP ou SVG (máx. 5MB).</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    PNG, JPG, WebP ou SVG (máx. 5MB).
+                  </p>
                 </div>
               </div>
             )}
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Nome de Exibição <span className="text-destructive">*</span></label>
-            <Input required value={editName} onChange={(e) => setEditName(e.target.value)} className="text-xs" />
+            <label className="text-xs font-medium text-foreground">
+              Nome de Exibição <span className="text-destructive">*</span>
+            </label>
+            <Input
+              required
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="text-xs"
+            />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Slug ID</label>
-            <Input disabled value={editServer?.id || ""} className="font-mono text-xs bg-muted/40 cursor-not-allowed" />
+            <label className="text-xs font-medium text-foreground">
+              Slug ID
+            </label>
+            <Input
+              disabled
+              value={editServer?.id || ""}
+              className="font-mono text-xs bg-muted/40 cursor-not-allowed"
+            />
           </div>
           <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
             <div>
-              <span className="text-xs font-semibold text-foreground">Estado Operacional</span>
-              <p className="text-[11px] text-muted-foreground">Controla a visibilidade do servidor para utilizadores finais.</p>
+              <span className="text-xs font-semibold text-foreground">
+                Estado Operacional
+              </span>
+              <p className="text-[11px] text-muted-foreground">
+                Controla a visibilidade do servidor para utilizadores finais.
+              </p>
             </div>
-            <button type="button" onClick={() => setEditIsActive(!editIsActive)} className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${editIsActive ? "border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400" : "border-muted text-muted-foreground bg-muted/40"}`}>
-              <span className={`size-1.5 rounded-full ${editIsActive ? "bg-emerald-500" : "bg-muted-foreground"}`} />
+            <button
+              type="button"
+              onClick={() => setEditIsActive(!editIsActive)}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${editIsActive ? "border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400" : "border-muted text-muted-foreground bg-muted/40"}`}
+            >
+              <span
+                className={`size-1.5 rounded-full ${editIsActive ? "bg-emerald-500" : "bg-muted-foreground"}`}
+              />
               {editIsActive ? "Ativo" : "Inativo"}
             </button>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onPress={() => setEditServer(null)} isDisabled={editing}>Cancelar</Button>
-            <Button type="submit" size="sm" isDisabled={editing || !editName.trim()} className="font-semibold">{editing ? "A guardar..." : "Guardar Alterações"}</Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setEditServer(null)}
+              isDisabled={editing}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={editing || !editName.trim()}
+              className="font-semibold"
+            >
+              {editing ? "A guardar..." : "Guardar Alterações"}
+            </Button>
           </DialogFooter>
         </form>
       </Dialog>
 
-      <Dialog isOpen={Boolean(deletingModel)} onOpenChange={(open) => !open && !deletingModelLoading && setDeletingModel(null)}>
+      <Dialog
+        isOpen={Boolean(deletingModel)}
+        onOpenChange={(open) =>
+          !open && !deletingModelLoading && setDeletingModel(null)
+        }
+      >
         <DialogHeader>
           <DialogTitle className="text-destructive flex items-center gap-2">
             <Trash2Icon className="size-5" />
             Apagar Versão v{deletingModel?.version}
           </DialogTitle>
-          <DialogDescription>Tem a certeza que deseja eliminar permanentemente esta versão do modelo neural? O ficheiro encriptado em disco será removido.</DialogDescription>
+          <DialogDescription>
+            Tem a certeza que deseja eliminar permanentemente esta versão do
+            modelo neural? O ficheiro encriptado em disco será removido.
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" size="sm" onPress={() => setDeletingModel(null)} isDisabled={deletingModelLoading}>Cancelar</Button>
-          <Button variant="destructive" size="sm" isDisabled={deletingModelLoading} onPress={handleDeleteModelSubmit} className="font-semibold">{deletingModelLoading ? "A apagar..." : "Sim, Apagar Modelo"}</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setDeletingModel(null)}
+            isDisabled={deletingModelLoading}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={deletingModelLoading}
+            onPress={handleDeleteModelSubmit}
+            className="font-semibold"
+          >
+            {deletingModelLoading ? "A apagar..." : "Sim, Apagar Modelo"}
+          </Button>
         </DialogFooter>
       </Dialog>
 
-      <Dialog isOpen={Boolean(deletingServer)} onOpenChange={(open) => !open && !deletingServerLoading && setDeletingServer(null)}>
+      <Dialog
+        isOpen={Boolean(deletingServer)}
+        onOpenChange={(open) =>
+          !open && !deletingServerLoading && setDeletingServer(null)
+        }
+      >
         <DialogHeader>
           <DialogTitle className="text-destructive flex items-center gap-2">
             <AlertTriangleIcon className="size-5" />
             Remover Servidor: {deletingServer?.name}
           </DialogTitle>
-          <DialogDescription>Escolha se deseja desativar o servidor ou remover permanentemente o perfil e todos os modelos encriptados associados.</DialogDescription>
+          <DialogDescription>
+            Escolha se deseja desativar o servidor ou remover permanentemente o
+            perfil e todos os modelos encriptados associados.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">
           <label className="flex items-start gap-3 rounded-xl border p-3 cursor-pointer hover:bg-muted/20">
-            <input type="checkbox" checked={deletingPermanent} onChange={(e) => setDeletingPermanent(e.target.checked)} className="mt-0.5" />
+            <input
+              type="checkbox"
+              checked={deletingPermanent}
+              onChange={(e) => setDeletingPermanent(e.target.checked)}
+              className="mt-0.5"
+            />
             <div className="text-xs">
-              <strong className="text-destructive font-semibold">Eliminação Permanente e Irreversível</strong>
-              <p className="text-muted-foreground text-[11px] mt-0.5">Apaga o servidor da base de dados e exclui permanentemente todos os ficheiros de pesos (.pt/.enc) do volume de armazenamento.</p>
+              <strong className="text-destructive font-semibold">
+                Eliminação Permanente e Irreversível
+              </strong>
+              <p className="text-muted-foreground text-[11px] mt-0.5">
+                Apaga o servidor da base de dados e exclui permanentemente todos
+                os ficheiros de pesos (.pt/.enc) do volume de armazenamento.
+              </p>
             </div>
           </label>
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onPress={() => setDeletingServer(null)} isDisabled={deletingServerLoading}>Cancelar</Button>
-          <Button variant="destructive" size="sm" isDisabled={deletingServerLoading} onPress={handleDeleteServerSubmit} className="font-semibold">{deletingServerLoading ? "A processar..." : deletingPermanent ? "Eliminar Permanentemente" : "Desativar Servidor"}</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setDeletingServer(null)}
+            isDisabled={deletingServerLoading}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={deletingServerLoading}
+            onPress={handleDeleteServerSubmit}
+            className="font-semibold"
+          >
+            {deletingServerLoading
+              ? "A processar..."
+              : deletingPermanent
+                ? "Eliminar Permanentemente"
+                : "Desativar Servidor"}
+          </Button>
         </DialogFooter>
       </Dialog>
     </div>

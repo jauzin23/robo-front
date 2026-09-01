@@ -39,35 +39,49 @@ export function buildServer() {
     app.set("trust proxy", 1);
   }
 
-  // ── CORS (configuração dinâmica via env) ──────────────────────────────────
+  // ── CORS (configuração dinâmica via env + suporte desktop/Wails) ────────────
   const rawOrigins = (process.env.CORS_ORIGINS ?? "")
     .split(",")
     .map(o => o.trim())
     .filter(Boolean);
 
   const matchers = rawOrigins.map(createOriginMatcher);
+  const allowAllOrigins = rawOrigins.includes("*");
 
   app.use(
     cors({
       origin: (origin, cb) => {
-        // Permite requisições sem origin (apps desktop, curl, Wails, SSR fetch)
+        // 1. Permite requisições sem origin (apps desktop nativas, curl, SSR fetch, Go nativo)
         if (!origin) return cb(null, true);
 
-        // Em dev local, permite localhost/127.0.0.1 por conveniência
-        if (!isProd) {
-          try {
-            const hostname = new URL(origin).hostname;
-            if (hostname === "localhost" || hostname === "127.0.0.1") {
-              return cb(null, true);
-            }
-          } catch (_) {}
+        // 2. Se CORS_ORIGINS contém "*", permite qualquer origem (refletindo a origem)
+        if (allowAllOrigins) return cb(null, true);
+
+        try {
+          const url = new URL(origin);
+          const hostname = url.hostname;
+
+          // 3. Permite SEMPRE origens desktop e locais (Wails, Electron, localhost) em dev e produção
+          if (
+            hostname === "localhost" ||
+            hostname === "127.0.0.1" ||
+            hostname.endsWith(".localhost") || // apanha wails.localhost e subdomínios locais
+            url.protocol === "wails:" ||
+            url.protocol === "tauri:" ||
+            url.protocol === "app:"
+          ) {
+            return cb(null, true);
+          }
+        } catch (_) {
+          if (origin.startsWith("wails://")) return cb(null, true);
         }
 
-        // Verifica se a origem bate com alguma das regras configuradas em CORS_ORIGINS
+        // 4. Verifica se a origem bate com alguma das regras configuradas em CORS_ORIGINS
         const isAllowed = matchers.some(match => match(origin));
         if (isAllowed) return cb(null, true);
 
-        return cb(new Error(`Origin não permitida por CORS: ${origin}`));
+        // Rejeita a origem sem crashar
+        return cb(null, false);
       },
       credentials: true,
     })

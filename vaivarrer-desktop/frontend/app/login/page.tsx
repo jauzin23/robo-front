@@ -8,22 +8,20 @@ import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Field,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { API_URL, setClientLicenseKey, setClientTokens } from "@/lib/api";
 import { WindowControls } from "@/components/window-controls";
 import { AnimatedGridPattern } from "@/components/ui/animated-grid-pattern";
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   AvatarGroup,
   AvatarGroupTooltip,
@@ -33,7 +31,9 @@ import { getDesktopInstallationId } from "@/lib/api";
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [servers, setServers] = useState<{ id: string; name: string; logo_url: string }[]>([]);
+  const [servers, setServers] = useState<
+    { id: string; name: string; logo_url: string }[]
+  >([]);
 
   useEffect(() => {
     fetch(`${API_URL}/public/servers`)
@@ -60,7 +60,7 @@ export default function LoginPage() {
       });
 
       const data = await r.json();
-      
+
       if (!r.ok) {
         throw new Error(data.error || "login_failed");
       }
@@ -70,10 +70,14 @@ export default function LoginPage() {
       toast.success("Sessão iniciada", { description: "Bem-vindo de volta." });
       router.push("/");
     } catch (err: any) {
-      const isKeyError = err.message.includes("Chave") || err.message === "login_failed";
-      
+      const isKeyError =
+        err.message.includes("Chave") || err.message === "login_failed";
+
       toast.error(isKeyError ? "Erro de Licença" : "Acesso Negado", {
-        description: err.message === "login_failed" ? "Chave de licença inválida ou expirada." : err.message,
+        description:
+          err.message === "login_failed"
+            ? "Chave de licença inválida ou expirada."
+            : err.message,
         duration: 5000,
       });
     } finally {
@@ -83,7 +87,7 @@ export default function LoginPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col bg-background overflow-hidden">
-      <header 
+      <header
         className="absolute top-0 z-50 flex h-10 w-full items-center justify-end px-4 select-none"
         style={{ "--wails-draggable": "drag" } as any}
       >
@@ -99,10 +103,14 @@ export default function LoginPage() {
             repeatDelay={1}
             className="[mask-image:radial-gradient(500px_circle_at_center,white,transparent)] inset-0 h-full w-full fill-white/10 stroke-white/10"
           />
-          
+
           <div className="relative z-10 flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/5 border border-white/10 p-1.5 backdrop-blur-sm">
-              <img src="/app-logo.png" alt="VaiVarrer Logo" className="h-full w-full object-contain" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl p-1.5 backdrop-blur-sm">
+              <img
+                src="/app-logo.png"
+                alt="VaiVarrer Logo"
+                className="h-full w-full object-contain"
+              />
             </div>
             <span className="font-mono text-sm font-semibold tracking-tight text-white">
               VaiVarrer
@@ -111,7 +119,7 @@ export default function LoginPage() {
 
           <div className="relative z-10 flex flex-col gap-8">
             <h2 className="text-4xl font-bold tracking-tight text-white text-balance leading-tight">
-              VaiVarrer? Nunca Mais! <br /> Automação do Serviço Comunitário. 
+              VaiVarrer? Nunca Mais! <br /> Automação do Serviço Comunitário.
             </h2>
             <div className="space-y-5">
               {[
@@ -128,11 +136,14 @@ export default function LoginPage() {
             {servers.length > 0 && (
               <div className="flex flex-col gap-3">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-600">
-                  Servidores Suportados
+                  Servidores Atualmente Suportados
                 </span>
                 <AvatarGroup className="h-[52px] -space-x-4">
                   {servers.map((server) => (
-                    <Avatar key={server.id} className="h-[52px] w-[52px] border-2 border-zinc-950 ring-1 ring-white/5">
+                    <Avatar
+                      key={server.id}
+                      className="h-[52px] w-[52px] border-2 border-zinc-950 ring-1 ring-white/5"
+                    >
                       <AvatarImage src={server.logo_url} alt={server.name} />
                       <AvatarFallback className="bg-zinc-800 text-xs font-bold text-white">
                         {server.name.substring(0, 2).toUpperCase()}
@@ -155,7 +166,11 @@ export default function LoginPage() {
             <div className="flex flex-col gap-2 lg:hidden">
               <div className="flex items-center gap-2">
                 <div className="flex h-10 w-10 items-center justify-center p-1.5 bg-muted/20 rounded-xl border border-muted/30">
-                  <img src="/app-logo.png" alt="VaiVarrer Logo" className="h-full w-full object-contain" />
+                  <img
+                    src="/app-logo.png"
+                    alt="VaiVarrer Logo"
+                    className="h-full w-full object-contain"
+                  />
                 </div>
                 <span className="font-mono text-sm font-semibold tracking-tight text-foreground">
                   VaiVarrer
@@ -165,7 +180,9 @@ export default function LoginPage() {
 
             <Card className="border-border shadow-md">
               <CardHeader>
-                <CardTitle className="text-2xl font-bold tracking-tight text-center lg:text-left">Login</CardTitle>
+                <CardTitle className="text-2xl font-bold tracking-tight text-center lg:text-left">
+                  Login
+                </CardTitle>
                 <CardDescription className="text-center lg:text-left">
                   Insere a tua chave de licença para aceder à tua conta.
                 </CardDescription>
@@ -175,7 +192,9 @@ export default function LoginPage() {
                   <FieldGroup className="gap-6">
                     <Field>
                       <div className="flex items-center">
-                        <FieldLabel htmlFor="chave_key">Chave de Licença</FieldLabel>
+                        <FieldLabel htmlFor="chave_key">
+                          Chave de Licença
+                        </FieldLabel>
                       </div>
                       <Input
                         id="chave_key"
@@ -193,7 +212,8 @@ export default function LoginPage() {
                     >
                       {loading ? (
                         <>
-                          <Loader2 className="h-4 w-4 animate-spin" /> A autenticar...
+                          <Loader2 className="h-4 w-4 animate-spin" /> A
+                          autenticar...
                         </>
                       ) : (
                         <>
@@ -209,11 +229,17 @@ export default function LoginPage() {
 
             <p className="px-8 text-center font-mono text-[11px] text-muted-foreground">
               Ao continuar concordas com os{" "}
-              <Link href="#" className="underline-offset-4 hover:underline text-foreground/40">
+              <Link
+                href="#"
+                className="underline-offset-4 hover:underline text-foreground/40"
+              >
                 Termos
               </Link>{" "}
               e a{" "}
-              <Link href="#" className="underline-offset-4 hover:underline text-foreground/40">
+              <Link
+                href="#"
+                className="underline-offset-4 hover:underline text-foreground/40"
+              >
                 Privacidade
               </Link>
               .
@@ -224,5 +250,3 @@ export default function LoginPage() {
     </div>
   );
 }
-
-

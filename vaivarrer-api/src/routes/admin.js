@@ -293,12 +293,19 @@ export function adminRoutes({ db }) {
       return res.status(404).json({ error: "Servidor não encontrado" });
 
     try {
-      // Ler body como Buffer
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const plainBuffer = Buffer.concat(chunks);
+      // Obter buffer dos pesos (req.body populado por express.raw ou stream)
+      let plainBuffer;
+      if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+        plainBuffer = req.body;
+      } else if (req.body instanceof Uint8Array && req.body.length > 0) {
+        plainBuffer = Buffer.from(req.body);
+      } else {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        plainBuffer = Buffer.concat(chunks);
+      }
 
-      if (plainBuffer.length === 0)
+      if (!plainBuffer || plainBuffer.length === 0)
         return res.status(400).json({ error: "Ficheiro vazio" });
 
       // Encriptar para armazenamento (chave mestra derivada do JWT_SECRET)
