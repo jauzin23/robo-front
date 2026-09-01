@@ -22,7 +22,7 @@ import {
   TabsTrigger 
 } from "@/components/animate-ui/components/animate/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
-import { API_URL, clienteAtualizarPerfil, clienteMe, type ClientePerfil } from "@/lib/api"
+import { API_URL, clienteAtualizarPerfil, clienteMe, getClientAccessToken, type ClientePerfil } from "@/lib/api"
 import { EventsEmit } from "@/wailsjs/runtime/runtime"
 import { GetAppVersion, CheckForAppUpdate, DownloadAppUpdate, InstallAppUpdate } from "@/wailsjs/go/updater/Service"
 import { updater } from "@/wailsjs/go/models"
@@ -61,7 +61,7 @@ export default function ProfilePage() {
   async function handleCheckUpdate() {
     setCheckingUpdate(true)
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("cliente_access_token") ?? "" : ""
+      const token = getClientAccessToken()
       const info = await CheckForAppUpdate(API_URL, token, appVersion)
       if (info && info.version && info.version !== appVersion) {
         setUpdateAvailable(info)
@@ -88,7 +88,7 @@ export default function ProfilePage() {
     setDownloadingUpdate(true)
     try {
       toast.loading("A descarregar atualização...", { id: "update-toast" })
-      const token = typeof window !== "undefined" ? localStorage.getItem("cliente_access_token") ?? "" : ""
+      const token = getClientAccessToken()
       const destPath = await DownloadAppUpdate(API_URL, token, updateAvailable)
       if (destPath) {
         toast.success("Atualização pronta. A reiniciar...", { id: "update-toast" })

@@ -4,7 +4,7 @@ import type React from "react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/app-header";
-import { restoreSession, clienteMe } from "@/lib/api";
+import { restoreSession, clienteMe, clearClientTokens } from "@/lib/api";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -13,21 +13,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     async function checkAuth() {
-      const token = localStorage.getItem("cliente_access_token");
       let ok = false;
-
-      if (token) {
-        try {
-          await clienteMe();
-          ok = true;
-        } catch {
-          ok = await restoreSession();
-        }
-      } else {
+      try {
+        await clienteMe();
+        ok = true;
+      } catch {
         ok = await restoreSession();
       }
 
       if (!ok) {
+        await clearClientTokens();
         router.replace("/login");
       } else {
         setAllowed(true);

@@ -51,10 +51,10 @@ export function authRoutes({ db, isProd, limiterAuth }) {
 
     const accessToken = signAccessToken({ sub: row.id, role: "cliente" });
     const jti = crypto.randomUUID();
-    const refreshToken = signRefreshToken({ sub: row.id, role: "cliente", jti }, "100y");
+    const refreshToken = signRefreshToken({ sub: row.id, role: "cliente", jti }, "30d");
     await storeRefreshToken({
       db, jti, tipo: "cliente", idSujeito: row.id, token: refreshToken,
-      expiraEm: new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000),
+      expiraEm: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     });
     res.cookie("refresh_token", refreshToken, { httpOnly: true, sameSite: "lax", secure: isProd, path: "/" });
     if (req.headers["x-refresh-in-body"] === "1") return res.json({ accessToken, refreshToken });
@@ -115,10 +115,10 @@ export function authRoutes({ db, isProd, limiterAuth }) {
     await revokeRefreshToken({ db, jti: parsed.jti });
     const newJti = crypto.randomUUID();
     const accessToken = signAccessToken({ sub: parsed.sub, role: parsed.role });
-    const refreshToken = signRefreshToken({ sub: parsed.sub, role: parsed.role, jti: newJti }, "100y");
+    const refreshToken = signRefreshToken({ sub: parsed.sub, role: parsed.role, jti: newJti }, "30d");
     await storeRefreshToken({
       db, jti: newJti, tipo: parsed.role, idSujeito: parsed.sub, token: refreshToken,
-      expiraEm: new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000),
+      expiraEm: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     });
     res.cookie("refresh_token", refreshToken, { httpOnly: true, sameSite: "lax", secure: isProd, path: "/" });
     if (req.headers["x-refresh-in-body"] === "1") return res.json({ accessToken, refreshToken });

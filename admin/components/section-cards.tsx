@@ -46,7 +46,7 @@ export const SectionCards = React.memo(function SectionCards({
       <Card className="@container/card group hover:border-primary/40 transition-colors">
         <CardHeader>
           <CardDescription className="flex items-center justify-between">
-            <span>Licenças Emitidas</span>
+            <span>Licenças</span>
             <Link
               href="/licencas"
               className="text-muted-foreground group-hover:text-primary transition-colors flex items-center gap-0.5 text-xs"
@@ -63,7 +63,9 @@ export const SectionCards = React.memo(function SectionCards({
               className="gap-1 text-xs border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
             >
               <KeyRoundIcon className="size-3" />
-              {stats.licencasAtivas > 0 ? `${stats.licencasAtivas} Ativas` : "Gerir"}
+              {stats.licencasAtivas > 0
+                ? `${stats.licencasAtivas} Ativas`
+                : "Gerir"}
             </Badge>
           </CardAction>
         </CardHeader>

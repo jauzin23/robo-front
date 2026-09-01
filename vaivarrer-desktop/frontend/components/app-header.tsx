@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LogOut, User } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { clienteMe, type ClientePerfil } from "@/lib/api";
+import { clienteMe, type ClientePerfil, clearClientTokens } from "@/lib/api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
+import { EventsOn, EventsOff } from "@/wailsjs/runtime/runtime";
+import { WindowControls } from "@/components/window-controls";
 
 const NAV = [
   { href: "/", label: "Centro de Controlo" },
@@ -41,17 +43,20 @@ export function LogoSvg({
   );
 }
 
-import { EventsOn, EventsOff } from "@/wailsjs/runtime/runtime";
-import { WindowControls } from "@/components/window-controls";
-
 export function AppHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const [profile, setProfile] = useState<ClientePerfil | null>(null);
 
   const fetchProfile = () => {
     clienteMe()
       .then((data) => setProfile(data))
       .catch(() => setProfile(null));
+  };
+
+  const handleLogout = async () => {
+    await clearClientTokens();
+    router.push("/login");
   };
 
   useEffect(() => {
@@ -68,66 +73,82 @@ export function AppHeader() {
   }, []);
 
   const displayName = profile?.nome_utilizador ?? "Utilizador";
-  const initials = displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("")
-    .slice(0, 2) || "VV";
+  const initials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("")
+      .slice(0, 2) || "VV";
 
   return (
-    <header 
-      className="sticky top-0 z-40 w-full border-b border-border bg-background/80 backdrop-blur supports-backdrop-filter:bg-background/60 select-none"
+    <header
+      className="sticky top-0 z-40 w-full border-b border-border/80 dark:border-white/[0.08] bg-background/95 backdrop-blur shadow-[0_1px_0_0_rgba(0,0,0,0.05)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.02)] select-none"
       style={{ "--wails-draggable": "drag" } as any}
     >
-      <div className="mx-auto flex h-14 items-center gap-6 px-6 pr-3">
-        <Link href="/" className="flex items-center gap-2 no-drag">
-          <div className="flex h-8 w-8 items-center justify-center overflow-hidden text-foreground">
-            <LogoSvg viewBox="0 0 1500 1500" className="h-10 w-10 shrink-0" />
-          </div>
-        </Link>
+      <div className="flex h-11 items-center justify-between pl-4 pr-1">
+        {/* Left: Brand + Navigation (Discord Channel / Tab style) */}
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/"
+            className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus:outline-none"
+          >
+            <LogoSvg className="h-5 w-5 shrink-0" />
+            <span className="text-xs font-semibold tracking-tight text-foreground">
+              VaiVarrer
+            </span>
+          </Link>
 
-        <Separator orientation="vertical" className="hidden h-5 sm:block" />
+          <Separator
+            orientation="vertical"
+            className="h-3.5 w-px bg-border/60 dark:bg-white/10 hidden sm:block"
+          />
 
-        <nav className="hidden items-center gap-1 sm:flex no-drag">
-          {NAV.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "relative rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                  active
-                    ? "text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {item.label}
-                {active && (
-                  <span
-                    className="absolute inset-x-3 -bottom-3.25 h-px bg-foreground"
-                    aria-hidden="true"
-                  />
-                )}
-              </Link>
-            );
-          })}
-        </nav>
+          <nav className="hidden items-center gap-1 sm:flex no-drag">
+            {NAV.map((item) => {
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs font-medium transition-all",
+                    active
+                      ? "bg-white/[0.08] text-foreground font-semibold shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"
+                  )}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        {/* Right: User Profile + Window Controls */}
+        <div className="flex items-center gap-1.5 no-drag">
           <DropdownMenu>
-            <DropdownMenuTrigger asChild className="no-drag">
-              <Button variant="ghost" size="sm" className="h-8 w-8 rounded-full p-0">
-                <Avatar className="h-6 w-6">
-                  <AvatarFallback className="bg-secondary text-[10px] font-medium">
-                    {initials}
-                  </AvatarFallback>
-                </Avatar>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 rounded-full px-2 text-xs font-normal text-muted-foreground hover:bg-white/[0.06] hover:text-foreground focus:outline-none"
+              >
+                <div className="relative flex items-center justify-center">
+                  <Avatar className="h-5 w-5">
+                    <AvatarFallback className="bg-secondary text-[9px] font-medium text-foreground">
+                      {initials}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-emerald-500 ring-1 ring-background" />
+                </div>
+                <span className="hidden md:inline-block max-w-[100px] truncate text-xs">
+                  {displayName}
+                </span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
@@ -135,7 +156,10 @@ export function AppHeader() {
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">{displayName}</span>
                   {profile?.chave_tipo && (
-                    <Badge variant="secondary" className="font-mono text-[10px] uppercase tracking-wider">
+                    <Badge
+                      variant="secondary"
+                      className="font-mono text-[10px] uppercase tracking-wider"
+                    >
                       {profile.chave_tipo}
                     </Badge>
                   )}
@@ -146,22 +170,28 @@ export function AppHeader() {
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <Link href="/profile">
+                <Link href="/profile" className="cursor-pointer">
                   <User className="mr-2 h-4 w-4" />
                   Perfil
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/login">
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Terminar sessão
-                </Link>
+              <DropdownMenuItem
+                onClick={handleLogout}
+                className="cursor-pointer text-destructive focus:text-destructive"
+              >
+                <LogOut className="mr-2 h-4 w-4" />
+                Terminar sessão
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <WindowControls className="ml-1 border-l border-border/50 pl-2" />
+          <Separator
+            orientation="vertical"
+            className="h-3.5 w-px bg-border/60 dark:bg-white/10"
+          />
+
+          <WindowControls />
         </div>
       </div>
     </header>

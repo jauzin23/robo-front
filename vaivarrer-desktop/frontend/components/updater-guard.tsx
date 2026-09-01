@@ -1,8 +1,8 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { RefreshCw, AlertCircle } from "lucide-react";
-import { API_URL } from "@/lib/api";
+import { API_URL, getClientAccessToken } from "@/lib/api";
 import {
   CheckForAppUpdate,
   DownloadAppUpdate,
@@ -37,7 +37,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
         if (!isMounted) return;
         setCurrentVersion(localVersion || "v1.0.0");
 
-        const token = typeof window !== "undefined" ? localStorage.getItem("cliente_access_token") ?? "" : "";
+        const token = getClientAccessToken();
         const info = await CheckForAppUpdate(API_URL, token, localVersion || "v1.0.0");
 
         if (!isMounted) return;

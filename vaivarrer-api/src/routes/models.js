@@ -3,6 +3,7 @@ import { randomBytes, createCipheriv, createHash } from "node:crypto";
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { requireRole } from "../middleware/auth.js";
+import { verifyAccessToken } from "../auth/jwt.js";
 import { getEnv } from "../env.js";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -143,15 +144,47 @@ export function modelsRoutes({ db }) {
 
   // ── POST /models/:serverId/heartbeat  ───────────────────────────────────────
   // O bot Python chama este endpoint a cada 5 minutos para confirmar licença ativa.
-  router.post("/:serverId/heartbeat", requireRole("cliente"), async (req, res) => {
-    const userRes = await db.query(
-      `SELECT chave_expira_em AS expira_em FROM usuarios WHERE id = $1 LIMIT 1`,
-      [req.auth.sub]
-    );
+  // Suporta verificação contínua via chave+hwid (para nunca expirar a meio do bot) ou via JWT.
+  router.post("/:serverId/heartbeat", async (req, res) => {
+    let userId = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      try {
+        const decoded = verifyAccessToken(authHeader.slice("Bearer ".length));
+        if (decoded.role === "cliente" && decoded.sub) {
+          userId = decoded.sub;
+        }
+      } catch (_) {}
+    }
+
+    const { chave, hwid } = req.body || {};
+
+    let userRes;
+    if (userId) {
+      userRes = await db.query(
+        `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE id = $1 LIMIT 1`,
+        [userId]
+      );
+    } else if (chave && typeof chave === "string" && chave.length >= 8) {
+      userRes = await db.query(
+        `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE chave = $1 LIMIT 1`,
+        [chave]
+      );
+    } else {
+      return res.status(401).json({ alive: false, reason: "unauthorized" });
+    }
+
     if (userRes.rowCount !== 1)
       return res.status(403).json({ alive: false, reason: "user_not_found" });
 
     const user = userRes.rows[0];
+
+    // Se HWID foi fornecido, validar compatibilidade
+    if (hwid && user.hwid && user.hwid !== hwid) {
+      return res.status(403).json({ alive: false, reason: "hwid_mismatch" });
+    }
+
+    // Validar expiração da licença
     if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
       return res.status(403).json({ alive: false, reason: "license_expired" });
 

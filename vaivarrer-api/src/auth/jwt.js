@@ -7,11 +7,11 @@ export function signAccessToken({ sub, role }) {
     issuer: env.JWT_ISSUER,
     audience: env.JWT_AUDIENCE,
     subject: sub,
-    expiresIn: "100y",
+    expiresIn: "18h",
   });
 }
 
-export function signRefreshToken({ sub, role, jti }, expiresIn = "100y") {
+export function signRefreshToken({ sub, role, jti }, expiresIn = "30d") {
   const env = getEnv();
   return jwt.sign({ role, jti }, env.REFRESH_SECRET, {
     issuer: env.JWT_ISSUER,

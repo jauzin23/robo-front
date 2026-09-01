@@ -1202,7 +1202,7 @@ export default function ServidoresPage() {
               <div className="flex items-center gap-2">
                 <CpuIcon className="size-4 text-primary" />
                 <span className="text-xs font-semibold text-foreground">
-                  Anexar Modelo Neural (.pt) Imediatamente
+                  Anexar Modelo .pt
                 </span>
               </div>
               <button
@@ -1217,7 +1217,7 @@ export default function ServidoresPage() {
               <div className="space-y-3 pt-1 border-t border-border/60">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-foreground">
-                    Versão do Modelo (SemVer)
+                    Versão do Modelo
                   </label>
                   <Input
                     required={createAttachModel}

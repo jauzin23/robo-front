@@ -465,27 +465,41 @@ def verify_license_or_exit(license_key: str, api_url: str):
 
 
 def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_token: str):
-    if not api_url or not server_id or not access_token:
+    if not api_url or not server_id or not license_key:
         return
     INTERVAL = 300
     endpoint = f"{api_url.rstrip('/')}/models/{server_id}/heartbeat"
+    hwid = get_hwid()
+    payload = json.dumps({"chave": license_key, "hwid": hwid}).encode()
+
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "VaiVarrerBot/2.0",
+    }
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+
     while not shutdown_event.wait(INTERVAL):
         req = urllib.request.Request(
             endpoint,
-            data=b"{}",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {access_token}",
-            },
+            data=payload,
+            headers=headers,
             method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 body = json.loads(resp.read().decode())
                 if not body.get("alive"):
-                    sys.stderr.write("[LICENSE_ERROR] Sessão revogada ou expirada pelo servidor.\n")
+                    reason = body.get("reason", "Sessão revogada ou expirada pelo servidor.")
+                    sys.stderr.write(f"[LICENSE_ERROR] {reason}\n")
                     shutdown_event.set()
                     return
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                sys.stderr.write("[LICENSE_ERROR] Licença expirada ou inválida no servidor.\n")
+                shutdown_event.set()
+                return
+            log.warning("[AVISO] [HEARTBEAT] Erro HTTP %d na verificação de sessão — nova tentativa em %ds.", e.code, INTERVAL)
         except Exception:
             log.warning("[AVISO] [HEARTBEAT] Falha na verificação de sessão — nova tentativa em %ds.", INTERVAL)
 
@@ -847,7 +861,7 @@ def main():
     ]
 
     # Heartbeat de segurança em produção
-    if not is_dev and session_data.get("access_token"):
+    if not is_dev and (session_data.get("license_key") or session_data.get("access_token")):
         threads.append(
             threading.Thread(
                 target=heartbeat_thread,

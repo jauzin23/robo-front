@@ -17,8 +17,13 @@ import {
 } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
-import { API_URL, setClientLicenseKey, setClientTokens } from "@/lib/api";
+import {
+  API_URL,
+  getDesktopInstallationId,
+  resolveImageUrl,
+  setClientLicenseKey,
+  setClientTokens,
+} from "@/lib/api";
 import { WindowControls } from "@/components/window-controls";
 import { AnimatedGridPattern } from "@/components/ui/animated-grid-pattern";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -26,7 +31,6 @@ import {
   AvatarGroup,
   AvatarGroupTooltip,
 } from "@/components/animate-ui/components/animate/avatar-group";
-import { getDesktopInstallationId } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -66,7 +70,7 @@ export default function LoginPage() {
       }
 
       setClientLicenseKey(chave);
-      await setClientTokens(data.accessToken, data.refreshToken);
+      await setClientTokens(data.accessToken, data.refreshToken, chave);
       toast.success("Sessão iniciada", { description: "Bem-vindo de volta." });
       router.push("/");
     } catch (err: any) {
@@ -88,7 +92,7 @@ export default function LoginPage() {
   return (
     <div className="relative flex min-h-screen flex-col bg-background overflow-hidden">
       <header
-        className="absolute top-0 z-50 flex h-10 w-full items-center justify-end px-4 select-none"
+        className="absolute top-0 z-50 flex h-10 w-full items-center justify-end pr-1 pt-1 select-none"
         style={{ "--wails-draggable": "drag" } as any}
       >
         <WindowControls />
@@ -144,7 +148,10 @@ export default function LoginPage() {
                       key={server.id}
                       className="h-[52px] w-[52px] border-2 border-zinc-950 ring-1 ring-white/5"
                     >
-                      <AvatarImage src={server.logo_url} alt={server.name} />
+                      <AvatarImage
+                        src={resolveImageUrl(server.logo_url)}
+                        alt={server.name}
+                      />
                       <AvatarFallback className="bg-zinc-800 text-xs font-bold text-white">
                         {server.name.substring(0, 2).toUpperCase()}
                       </AvatarFallback>
@@ -226,24 +233,6 @@ export default function LoginPage() {
                 </form>
               </CardContent>
             </Card>
-
-            <p className="px-8 text-center font-mono text-[11px] text-muted-foreground">
-              Ao continuar concordas com os{" "}
-              <Link
-                href="#"
-                className="underline-offset-4 hover:underline text-foreground/40"
-              >
-                Termos
-              </Link>{" "}
-              e a{" "}
-              <Link
-                href="#"
-                className="underline-offset-4 hover:underline text-foreground/40"
-              >
-                Privacidade
-              </Link>
-              .
-            </p>
           </div>
         </section>
       </div>

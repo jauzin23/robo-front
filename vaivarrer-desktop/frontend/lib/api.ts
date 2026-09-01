@@ -1,61 +1,123 @@
-import { SetAPIBaseURL, SetRefreshToken, GetHWID } from "@/wailsjs/go/auth/Service";
+import {
+  SetAPIBaseURL,
+  SaveSession,
+  ClearSession,
+  SilentLogin,
+  GetSavedLicenseKey,
+  GetHWID,
+} from "@/wailsjs/go/auth/Service";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "https://vaivarrer.jauzin23.com";
-const ACCESS_KEY = "cliente_access_token";
-const REFRESH_KEY = "cliente_refresh_token";
-const LICENSE_KEY = "cliente_license_key";
 
-function getAccessToken() {
-  return typeof window !== "undefined" ? localStorage.getItem(ACCESS_KEY) : null;
-}
+const SESSION_ACCESS_KEY = "cliente_session_access_token";
+let inMemoryAccessToken: string | null = null;
+let inMemoryLicenseKey: string | null = null;
 
-function setAccessToken(token: string) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(ACCESS_KEY, token);
-}
-
-function getRefreshToken() {
-  return typeof window !== "undefined" ? localStorage.getItem(REFRESH_KEY) : null;
-}
-
-export async function setClientTokens(accessToken: string, refreshToken?: string) {
-  setAccessToken(accessToken);
-  if (typeof window !== "undefined" && refreshToken) {
-    localStorage.setItem(REFRESH_KEY, refreshToken);
-    await SetRefreshToken(refreshToken);
+function getAccessToken(): string | null {
+  if (inMemoryAccessToken) return inMemoryAccessToken;
+  if (typeof window !== "undefined") {
+    return sessionStorage.getItem(SESSION_ACCESS_KEY);
   }
-  await SetAPIBaseURL(API_URL);
+  return null;
+}
+
+function setAccessToken(token: string | null) {
+  inMemoryAccessToken = token;
+  if (typeof window !== "undefined") {
+    if (token) {
+      sessionStorage.setItem(SESSION_ACCESS_KEY, token);
+    } else {
+      sessionStorage.removeItem(SESSION_ACCESS_KEY);
+    }
+  }
+}
+
+export function getClientAccessToken(): string {
+  return getAccessToken() ?? "";
+}
+
+export function resolveImageUrl(url?: string | null): string | undefined {
+  if (!url || typeof url !== "string" || !url.trim()) return undefined;
+  const trimmed = url.trim();
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("blob:")
+  ) {
+    return trimmed;
+  }
+  const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${API_URL}${cleanPath}`;
+}
+
+export async function clearClientTokens() {
+  setAccessToken(null);
+  inMemoryLicenseKey = null;
+
+  // Limpeza de quaisquer chaves antigas de localStorage em texto simples
+  if (typeof window !== "undefined") {
+    localStorage.removeItem("cliente_access_token");
+    localStorage.removeItem("cliente_refresh_token");
+    localStorage.removeItem("cliente_license_key");
+  }
+
+  try {
+    await ClearSession();
+  } catch {}
+}
+
+export async function setClientTokens(accessToken: string, refreshToken?: string, licenseKey?: string) {
+  setAccessToken(accessToken);
+  if (licenseKey) {
+    inMemoryLicenseKey = licenseKey;
+  }
+
+  try {
+    await SetAPIBaseURL(API_URL);
+    if (refreshToken) {
+      await SaveSession(refreshToken, licenseKey ?? inMemoryLicenseKey ?? "");
+    }
+  } catch (e) {
+    console.error("Erro ao salvar sessão segura no Go backend:", e);
+  }
 }
 
 export function setClientLicenseKey(chave: string) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(LICENSE_KEY, chave);
+  inMemoryLicenseKey = chave;
 }
 
-export function getClientLicenseKey() {
-  if (typeof window === "undefined") return "";
-  return localStorage.getItem(LICENSE_KEY) ?? "";
+export async function getClientLicenseKey(): Promise<string> {
+  if (inMemoryLicenseKey) return inMemoryLicenseKey;
+  try {
+    const saved = await GetSavedLicenseKey();
+    if (saved) {
+      inMemoryLicenseKey = saved;
+      return saved;
+    }
+  } catch {}
+  return "";
 }
 
-export async function refreshClientAccessToken() {
-  const refresh = getRefreshToken();
-  if (!refresh) throw new Error("Sem refresh token");
-  const r = await fetch(`${API_URL}/auth/refresh`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${refresh}`,
-      "x-refresh-in-body": "1",
-    },
-  });
-  if (!r.ok) throw new Error("Falha no refresh");
-  const data = (await r.json()) as { accessToken: string; refreshToken?: string };
-  await setClientTokens(data.accessToken, data.refreshToken);
-  return data.accessToken;
+export async function refreshClientAccessToken(): Promise<string> {
+  try {
+    await SetAPIBaseURL(API_URL);
+    const session = await SilentLogin();
+    if (!session || !session.accessToken) {
+      throw new Error("Falha no login silencioso");
+    }
+    setAccessToken(session.accessToken);
+    if (session.licenseKey) {
+      inMemoryLicenseKey = session.licenseKey;
+    }
+    return session.accessToken;
+  } catch (err) {
+    await clearClientTokens();
+    throw err;
+  }
 }
 
-export async function restoreSession() {
-  const refresh = getRefreshToken();
-  if (!refresh) return false;
+export async function restoreSession(): Promise<boolean> {
   try {
     await refreshClientAccessToken();
     return true;
@@ -66,8 +128,17 @@ export async function restoreSession() {
 
 async function withClientAuth(path: string, init: RequestInit = {}) {
   let access = getAccessToken();
+  if (!access) {
+    try {
+      access = await refreshClientAccessToken();
+    } catch {
+      // continua para o fetch para retornar 401 se necessário
+    }
+  }
+
   const headers = new Headers(init.headers);
   if (access) headers.set("Authorization", `Bearer ${access}`);
+  
   const exec = () =>
     fetch(`${API_URL}${path}`, {
       ...init,
@@ -76,9 +147,13 @@ async function withClientAuth(path: string, init: RequestInit = {}) {
 
   let r = await exec();
   if (r.status === 401) {
-    access = await refreshClientAccessToken();
-    headers.set("Authorization", `Bearer ${access}`);
-    r = await exec();
+    try {
+      access = await refreshClientAccessToken();
+      headers.set("Authorization", `Bearer ${access}`);
+      r = await exec();
+    } catch (e) {
+      throw new Error("Sessão expirada. Por favor, autentica-te novamente.");
+    }
   }
   if (!r.ok) throw new Error(await r.text());
   return r;
@@ -187,4 +262,3 @@ export async function getModels(): Promise<ServerInfo[]> {
   const r = await withClientAuth("/models");
   return r.json();
 }
-

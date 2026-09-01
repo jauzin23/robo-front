@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { PageHeader } from "@/components/page-header"
-import { getModels, type ServerInfo } from "@/lib/api"
+import { getModels, resolveImageUrl, type ServerInfo } from "@/lib/api"
 import { CheckStatus, DownloadBot, DeleteBot } from "@/wailsjs/go/updater/Service"
 import { SetSelectedServer, GetConfig } from "@/wailsjs/go/config/Service"
 import { EventsOn, EventsOff } from "@/wailsjs/runtime/runtime"
@@ -154,7 +154,7 @@ export default function ServersPage() {
                         <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-md border border-border/50 shadow-sm">
                           {server.logo_url ? (
                             <img 
-                              src={server.logo_url} 
+                              src={resolveImageUrl(server.logo_url)} 
                               alt="" 
                               className="h-full w-full object-cover"
                               onError={(e) => {

@@ -49,10 +49,13 @@ import {
 import {
   clienteSessaoIniciar,
   getClientLicenseKey,
+  getClientAccessToken,
+  refreshClientAccessToken,
   getDesktopInstallationId,
   getModels,
   type ServerInfo,
   API_URL,
+  resolveImageUrl,
 } from "@/lib/api";
 import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
 import { Start as StartBot, Stop as StopBot } from "@/wailsjs/go/bot/Service";
@@ -237,12 +240,15 @@ export function StartControl() {
     setBotLogs([]);
     setLastBotError(null);
     try {
-      const licenseKey = getClientLicenseKey();
+      const licenseKey = await getClientLicenseKey();
       if (!licenseKey) {
         toast.error("Sem chave local. Inicia sessão novamente.");
         return;
       }
-      const accessToken = typeof window !== "undefined" ? localStorage.getItem("cliente_access_token") ?? "" : "";
+      let accessToken = getClientAccessToken();
+      if (!accessToken) {
+        accessToken = await refreshClientAccessToken().catch(() => "");
+      }
       await StartBot(licenseKey, API_URL, accessToken);
       const hwid = await getDesktopInstallationId();
       await clienteSessaoIniciar({
@@ -331,7 +337,7 @@ export function StartControl() {
                         <div className="relative size-5 shrink-0 overflow-hidden rounded-md border border-border/50">
                           {selectedServer.logo_url ? (
                             <img
-                              src={selectedServer.logo_url}
+                              src={resolveImageUrl(selectedServer.logo_url)}
                               alt=""
                               className="size-full object-cover"
                               onError={(e) => {
@@ -391,7 +397,7 @@ export function StartControl() {
                               <div className="relative size-6 shrink-0 overflow-hidden rounded-md border border-border/50">
                                 {server.logo_url ? (
                                   <img
-                                    src={server.logo_url}
+                                    src={resolveImageUrl(server.logo_url)}
                                     alt=""
                                     className="size-full object-cover"
                                     onError={(e) => {
