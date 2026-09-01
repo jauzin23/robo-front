@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { apiGet, apiPost, apiDelete, apiPatch } from "@/lib/api";
+import { copyToClipboard } from "@/lib/utils";
 import {
   flexRender,
   getCoreRowModel,
@@ -187,11 +188,15 @@ export default function LicencasPage() {
   }
 
   // Copy Key Helper
-  function copyToClipboard(chave: string) {
-    navigator.clipboard.writeText(chave);
-    setCopiedKey(chave);
-    toast.success("Chave de licença copiada para a área de transferência!");
-    setTimeout(() => setCopiedKey(null), 2500);
+  async function handleCopyKey(chave: string) {
+    const success = await copyToClipboard(chave);
+    if (success) {
+      setCopiedKey(chave);
+      toast.success("Chave de licença copiada para a área de transferência!");
+      setTimeout(() => setCopiedKey(null), 2500);
+    } else {
+      toast.error("Não foi possível copiar automaticamente. Selecione a chave para copiar.");
+    }
   }
 
   // Filtered dataset
@@ -249,7 +254,7 @@ export default function LicencasPage() {
               <Button
                 variant="ghost"
                 size="icon-xs"
-                onPress={() => copyToClipboard(key)}
+                onPress={() => handleCopyKey(key)}
                 className="text-muted-foreground hover:text-foreground rounded-md"
                 aria-label="Copiar Chave"
               >

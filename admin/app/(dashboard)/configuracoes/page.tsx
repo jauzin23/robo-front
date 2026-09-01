@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { getApiUrl } from "@/lib/api";
+import { getApiUrl, setManualApiUrl } from "@/lib/api";
 import {
   Card,
   CardHeader,
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Settings2Icon,
   ServerIcon,
@@ -23,24 +24,32 @@ import {
   RotateCwIcon,
   TerminalIcon,
   HardDriveIcon,
+  SaveIcon,
+  UndoIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ConfiguracoesPage() {
   const [apiUrl, setApiUrl] = React.useState("");
+  const [customUrl, setCustomUrl] = React.useState("");
+  const [isEditing, setIsEditing] = React.useState(false);
   const [pingStatus, setPingStatus] = React.useState<
     "idle" | "testing" | "online" | "error"
   >("idle");
 
   React.useEffect(() => {
-    setApiUrl(getApiUrl());
+    const current = getApiUrl();
+    setApiUrl(current);
+    setCustomUrl(current);
   }, []);
 
-  async function testApiConnection() {
+  async function testApiConnection(urlToTest?: string) {
     try {
       setPingStatus("testing");
-      const url = getApiUrl();
-      const res = await fetch(`${url}/admin/licencas?limit=1`);
+      const url = (urlToTest || getApiUrl()).replace(/\/$/, "");
+      const res = await fetch(`${url}/health`, { cache: "no-store" }).catch(async () => {
+        return await fetch(`${url}/admin/licencas?limit=1`, { cache: "no-store" });
+      });
       if (res.ok) {
         setPingStatus("online");
         toast.success("Conexão com a API estabelecida com sucesso!");
@@ -52,6 +61,29 @@ export default function ConfiguracoesPage() {
       setPingStatus("error");
       toast.error("Falha ao contactar o endpoint da API: " + err.message);
     }
+  }
+
+  function handleSaveCustomUrl() {
+    if (!customUrl.trim()) {
+      toast.error("Por favor insere um URL válido");
+      return;
+    }
+    const clean = customUrl.trim().replace(/\/$/, "");
+    setManualApiUrl(clean);
+    setApiUrl(clean);
+    setIsEditing(false);
+    toast.success("URL da API atualizado!");
+    testApiConnection(clean);
+  }
+
+  function handleResetDefaultUrl() {
+    setManualApiUrl(null);
+    const resolved = getApiUrl();
+    setApiUrl(resolved);
+    setCustomUrl(resolved);
+    setIsEditing(false);
+    toast.success("URL restaurado para o padrão do sistema");
+    testApiConnection(resolved);
   }
 
   return (
@@ -95,24 +127,75 @@ export default function ConfiguracoesPage() {
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             <div>
-              <span className="text-muted-foreground">
-                URL Resolvida em Tempo de Execução:
-              </span>
-              <div className="mt-1 rounded-xl border bg-muted/40 p-2.5 font-mono text-xs text-foreground select-all">
-                {apiUrl || "A resolver..."}
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground font-medium">
+                  URL Ativo da API:
+                </span>
+                {!isEditing && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(true)}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Personalizar
+                  </button>
+                )}
               </div>
+
+              {isEditing ? (
+                <div className="mt-1.5 space-y-2">
+                  <Input
+                    value={customUrl}
+                    onChange={(e) => setCustomUrl(e.target.value)}
+                    placeholder="https://vaivarrer.jauzin23.com"
+                    className="font-mono text-xs h-8"
+                  />
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs gap-1"
+                      onPress={handleSaveCustomUrl}
+                    >
+                      <SaveIcon className="size-3" /> Guardar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs gap-1"
+                      onPress={handleResetDefaultUrl}
+                    >
+                      <UndoIcon className="size-3" /> Restaurar Padrão
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs"
+                      onPress={() => {
+                        setCustomUrl(apiUrl);
+                        setIsEditing(false);
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-1 rounded-xl border bg-muted/40 p-2.5 font-mono text-xs text-foreground select-all break-all">
+                  {apiUrl || "A resolver..."}
+                </div>
+              )}
             </div>
 
-            <p className="text-muted-foreground text-[11px]">
-              A resolução automática deteta IPs da rede local (porta 3001) e
-              domínios de produção com zero hardcoding.
+            <p className="text-muted-foreground text-[11px] leading-relaxed">
+              Todas as requisições administrativas e ficheiros estáticos (incluindo logótipos de servidores)
+              são resolvidos através deste endpoint.
             </p>
           </CardContent>
           <CardFooter className="border-t py-3">
             <Button
               variant="outline"
               size="sm"
-              onPress={testApiConnection}
+              onPress={() => testApiConnection()}
               isDisabled={pingStatus === "testing"}
               className="gap-1.5 text-xs w-full sm:w-auto"
             >

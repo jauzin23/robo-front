@@ -89,16 +89,24 @@ func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) 
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway {
+		// Serviço de releases temporariamente indisponível ou PAT não configurado no servidor
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("API devolveu status %d", resp.StatusCode)
+		return nil, fmt.Errorf("API de atualizações devolveu status %d", resp.StatusCode)
 	}
 
 	var info ReleaseInfo
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
-		return nil, fmt.Errorf("resposta inválida: %v", err)
+		return nil, nil
+	}
+
+	if info.Version == "" {
+		return nil, nil
 	}
 
 	return &info, nil

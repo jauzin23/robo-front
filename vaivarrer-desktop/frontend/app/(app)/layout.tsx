@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AppHeader } from "@/components/app-header";
 import { restoreSession, clienteMe, clearClientTokens } from "@/lib/api";
 
@@ -34,8 +34,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!checked || !allowed) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        A verificar sessão...
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground font-sans">
+        <div className="flex items-center gap-2.5">
+          <div className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <span>A verificar sessão...</span>
+        </div>
       </div>
     );
   }
@@ -46,10 +49,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <div className="flex-1 overflow-y-auto">
         <main className="flex min-h-full flex-col">
           <div className="flex-1">{children}</div>
-          <footer className="mt-auto border-t border-border">
-            <div className="mx-auto flex w-full flex-col items-center justify-between gap-2 px-6 py-4 text-xs text-muted-foreground sm:flex-row">
-              <p className="font-mono">© {new Date().getFullYear()} · Portugal</p>
-              <p className="font-mono">Todos os direitos reservados</p>
+          <footer className="mt-auto border-t border-border/60 bg-muted/20">
+            <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-2 px-6 py-3 text-xs text-muted-foreground sm:flex-row">
+              <p className="font-mono text-[11px]">
+                © {new Date().getFullYear()} · VaiVarrer
+              </p>
+              <p className="font-mono text-[11px]">by jauzin23</p>
             </div>
           </footer>
         </main>

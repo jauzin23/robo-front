@@ -1,242 +1,148 @@
-"use client"
+"use client";
 
-import { useEffect, useState } from "react"
-import { PageHeader } from "@/components/page-header"
-import { getModels, resolveImageUrl, type ServerInfo } from "@/lib/api"
-import { CheckStatus, DownloadBot, DeleteBot } from "@/wailsjs/go/updater/Service"
-import { SetSelectedServer, GetConfig } from "@/wailsjs/go/config/Service"
-import { EventsOn, EventsOff } from "@/wailsjs/runtime/runtime"
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
-} from "@/components/ui/table"
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
-import { Input } from "@/components/ui/input"
-import { Download, RefreshCw, Trash2, CheckCircle2, Play, Loader2 } from "lucide-react"
-import { toast } from "sonner"
-import { cn } from "@/lib/utils"
-
-type ServerWithStatus = ServerInfo & {
-  status: "ready" | "outdated" | "not_installed"
-  progress?: number
-  isDownloading?: boolean
-  isSelected?: boolean
-}
+import { useEffect, useState } from "react";
+import { getModels, resolveImageUrl, type ServerInfo } from "@/lib/api";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Layers, Loader2, RefreshCw, Server } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 export default function ServersPage() {
-  const [servers, setServers] = useState<ServerWithStatus[]>([])
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState("")
+  const [servers, setServers] = useState<ServerInfo[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const fetchData = async () => {
     try {
-      const data = await getModels()
-      const config = await GetConfig()
-      const serversWithStatus = await Promise.all(
-        data.map(async (s) => {
-          const status = await CheckStatus(s.id, s.latest_bot?.version ?? "")
-          return {
-            ...s,
-            status: status as any
-          }
-        })
-      )
-      setServers(serversWithStatus)
-    } catch (err) {
-      toast.error("Erro ao carregar servidores")
+      setLoading(true);
+      const data = await getModels();
+      setServers(data);
+    } catch {
+      toast.error("Erro ao carregar servidores");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   useEffect(() => {
-    fetchData()
-
-    const offProgress = EventsOn("bot:download:progress", (data: any) => {
-      setServers(prev => prev.map(s => 
-        s.id === data.serverId 
-          ? { ...s, progress: data.progress, isDownloading: data.progress < 100 } 
-          : s
-      ))
-    });
-
-    return () => {
-      EventsOff("bot:download:progress")
-      void offProgress
-    }
-  }, [])
-
-  const handleDownload = async (server: ServerWithStatus) => {
-    if (!server.latest_bot) return
-    try {
-      setServers(prev => prev.map(s => s.id === server.id ? { ...s, isDownloading: true, progress: 0 } : s))
-      await DownloadBot(server.id, server.latest_bot.version, server.latest_bot.download_url)
-      toast.success(`Servidor ${server.name} descarregado com sucesso`)
-      await fetchData()
-    } catch (err: any) {
-      toast.error(`Erro ao descarregar: ${err}`)
-      setServers(prev => prev.map(s => s.id === server.id ? { ...s, isDownloading: false } : s))
-    }
-  }
-
-  const handleDelete = async (serverId: string) => {
-    try {
-      await DeleteBot(serverId)
-      toast.success("Bot removido com sucesso")
-      await fetchData()
-    } catch (err: any) {
-      toast.error(`Erro ao remover: ${err}`)
-    }
-  }
-
-
-  const filteredServers = servers.filter(s => s.name.toLowerCase().includes(search.toLowerCase()))
+    fetchData();
+  }, []);
 
   return (
-    <div className="flex flex-col gap-8 px-6 py-8">
-      <PageHeader
-        title="Servidores"
-        description="Gere os servidores e os bots instalados no seu computador."
-      />
-
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-4">
-           <Input 
-             placeholder="Pesquisar servidores..." 
-             className="max-w-xs" 
-             value={search}
-             onChange={(e) => setSearch(e.target.value)}
-           />
-           <Button variant="ghost" size="sm" onClick={fetchData} disabled={loading} className="gap-2">
-              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-              Atualizar Lista
-           </Button>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
+      {/* Page header */}
+      <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground">
+            Servidores GTA
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            Servidores suportados e versões de modelos neurais disponíveis.
+          </p>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={fetchData}
+          disabled={loading}
+          className="gap-1.5 text-xs h-8"
+        >
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          Atualizar
+        </Button>
+      </div>
 
-        <div className="rounded-md border border-border bg-card shadow-sm overflow-hidden">
-          <Table>
-            <TableHeader className="bg-muted/50">
+      {/* Table */}
+      <Card className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader className="bg-muted/40">
+            <TableRow className="border-b border-border hover:bg-transparent">
+              <TableHead className="pl-5 text-xs font-medium text-muted-foreground h-10">
+                Servidor
+              </TableHead>
+              <TableHead className="pr-5 text-right text-xs font-medium text-muted-foreground h-10">
+                Versão do Modelo
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
               <TableRow>
-                <TableHead className="w-[300px]">Servidor</TableHead>
-                <TableHead>Versão</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
+                <TableCell colSpan={2} className="h-32 text-center">
+                  <div className="flex items-center justify-center gap-2 text-muted-foreground text-xs">
+                    <Loader2 className="size-4 animate-spin text-primary" />A
+                    carregar servidores...
+                  </div>
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="h-24 text-center">
-                    <div className="flex items-center justify-center gap-2 text-muted-foreground">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      A carregar servidores...
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ) : filteredServers.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
-                    Nenhum servidor encontrado.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredServers.map((server) => (
-                  <TableRow key={server.id} className={cn(server.isSelected && "bg-primary/5")}>
-                    <TableCell className="font-medium">
+            ) : servers.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={2} className="h-32 text-center">
+                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                    <Server className="size-8 opacity-30" />
+                    <span className="text-xs">Nenhum servidor disponível.</span>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ) : (
+              servers.map((server) => {
+                const resolvedLogo = resolveImageUrl(server.logo_url);
+                return (
+                  <TableRow
+                    key={server.id}
+                    className="border-b border-border/40 hover:bg-muted/20 transition-colors"
+                  >
+                    {/* Servidor */}
+                    <TableCell className="pl-5 py-3">
                       <div className="flex items-center gap-3">
-                        <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-md border border-border/50 shadow-sm">
-                          {server.logo_url ? (
-                            <img 
-                              src={resolveImageUrl(server.logo_url)} 
-                              alt="" 
-                              className="h-full w-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = 'none';
-                                (e.target as HTMLImageElement).parentElement!.classList.add('bg-secondary', 'flex', 'items-center', 'justify-center');
-                                (e.target as HTMLImageElement).parentElement!.innerHTML = `<span class="text-xs font-bold">${server.name.substring(0, 2).toUpperCase()}</span>`;
-                              }}
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-secondary">
-                              <span className="text-xs font-bold">{server.name.substring(0, 2).toUpperCase()}</span>
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="font-semibold">{server.name}</span>
-                        </div>
+                        <Avatar className="size-9 border border-border ring-1 ring-border/50 shrink-0">
+                          <AvatarImage
+                            src={resolvedLogo}
+                            alt={server.name}
+                            className="object-cover"
+                          />
+                          <AvatarFallback className="bg-secondary text-[10px] font-bold text-foreground">
+                            {server.name.substring(0, 2).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="font-medium text-xs text-foreground">
+                          {server.name}
+                        </span>
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {server.latest_bot?.version ?? "N/A"}
-                    </TableCell>
-                    <TableCell>
-                      {server.isDownloading ? (
-                        <div className="flex w-[160px] flex-col gap-1.5">
-                           <div className="flex justify-between text-[10px] text-muted-foreground uppercase font-mono leading-none">
-                              <span>A descarregar...</span>
-                              <span>{server.progress}%</span>
-                           </div>
-                           <Progress value={server.progress} className="h-1.5" />
-                        </div>
-                      ) : (
-                        <Badge 
-                          variant={
-                            server.status === "ready" ? "default" : 
-                            server.status === "outdated" ? "destructive" : "secondary"
-                          }
-                          className={cn(
-                            "font-mono text-[10px] uppercase tracking-wider",
-                            server.status === "ready" && "bg-emerald-500 hover:bg-emerald-600 text-white border-transparent"
-                          )}
+
+                    {/* Versão */}
+                    <TableCell className="pr-5 py-3 text-right">
+                      {server.latest_bot?.version ? (
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[10px] gap-1 border-primary/20 text-primary bg-primary/5 font-medium"
                         >
-                          {server.status === "ready" ? "Sincronizado" : 
-                           server.status === "outdated" ? "Desatualizado" : "Não Instalado"}
+                          {server.latest_bot.version}
                         </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground italic">
+                          Indisponível
+                        </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        {server.status === "not_installed" && !server.isDownloading && (
-                          <Button size="sm" className="gap-2 h-8" onClick={() => handleDownload(server)}>
-                            <Download className="h-3.5 w-3.5" />
-                            Transferir
-                          </Button>
-                        )}
-                        {server.status === "outdated" && !server.isDownloading && (
-                          <Button size="sm" variant="destructive" className="gap-2 h-8" onClick={() => handleDownload(server)}>
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            Atualizar
-                          </Button>
-                        )}
-                        {server.status === "ready" && (
-                          <>
-                            <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-destructive hover:bg-destructive/10" onClick={() => handleDelete(server.id)}>
-                               <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </>
-                        )}
-                        {server.isDownloading && (
-                           <Button size="sm" variant="ghost" disabled className="h-8 px-3 italic text-xs">
-                             Aguarde...
-                           </Button>
-                        )}
-                      </div>
-                    </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </div>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </Card>
     </div>
-  )
+  );
 }

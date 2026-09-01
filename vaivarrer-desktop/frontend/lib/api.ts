@@ -200,8 +200,6 @@ export type ClientePerfil = {
   id: string;
   nome_utilizador: string;
   hwid: string | null;
-  pais: string;
-  fuso_horario: string;
   criado_em: string;
   chave?: string | null;
   chave_tipo?: string | null;
@@ -217,8 +215,6 @@ export async function clienteMe(): Promise<ClientePerfil> {
 
 export async function clienteAtualizarPerfil(input: {
   nome_utilizador?: string;
-  pais?: string;
-  fuso_horario?: string;
 }) {
   const r = await withClientAuth("/cliente/perfil", {
     method: "PATCH",

@@ -37,7 +37,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Command,
   CommandEmpty,
@@ -80,7 +84,9 @@ export function StartControl() {
   const [elapsed, setElapsed] = useState(0);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [servers, setServers] = useState<ServerInfo[]>([]);
-  const [serverStatuses, setServerStatuses] = useState<Record<string, string>>({});
+  const [serverStatuses, setServerStatuses] = useState<Record<string, string>>(
+    {},
+  );
   const [loadingServers, setLoadingServers] = useState(true);
   const [comboOpen, setComboOpen] = useState(false);
 
@@ -99,7 +105,7 @@ export function StartControl() {
 
   const selectedServer = useMemo(
     () => servers.find((s) => s.id === selectedServerId),
-    [servers, selectedServerId]
+    [servers, selectedServerId],
   );
 
   const steps = useMemo(
@@ -107,7 +113,7 @@ export function StartControl() {
       { key: 0 as const, label: "Orientações" },
       { key: 1 as const, label: "A correr" },
     ],
-    []
+    [],
   );
 
   useEffect(() => {
@@ -119,8 +125,11 @@ export function StartControl() {
         const statuses: Record<string, string> = {};
         await Promise.all(
           srvs.map(async (s) => {
-            statuses[s.id] = await CheckStatus(s.id, s.latest_bot?.version ?? "");
-          })
+            statuses[s.id] = await CheckStatus(
+              s.id,
+              s.latest_bot?.version ?? "",
+            );
+          }),
         );
         setServerStatuses(statuses);
         setSelectedServerId(cfg.selectedServerId || null);
@@ -142,12 +151,14 @@ export function StartControl() {
     if (typeof window === "undefined" || !window.runtime) return;
 
     const offBotLog = EventsOn("bot:log", (payload: any) => {
-      const line = typeof payload === "string" ? payload : JSON.stringify(payload);
+      const line =
+        typeof payload === "string" ? payload : JSON.stringify(payload);
       setBotLogs((prev) => [...prev, { level: "log", line }]);
     });
 
     const offBotErr = EventsOn("bot:error", (payload: any) => {
-      const line = typeof payload === "string" ? payload : JSON.stringify(payload);
+      const line =
+        typeof payload === "string" ? payload : JSON.stringify(payload);
       setBotLogs((prev) => [...prev, { level: "error", line }]);
 
       // Detetar erros estruturados vindos do executável
@@ -155,14 +166,17 @@ export function StartControl() {
         setLastBotError({
           type: "screen",
           title: "Configuração do FiveM Incorreta",
-          message: "O jogo precisa de estar em Ecrã Inteiro Exclusivo para o anti-cheat não bloquear o rato.",
-          details: "Vai a ESC -> Definições -> Gráficos -> Tipo de Ecrã -> Seleciona 'Ecrã Inteiro' (Exclusive Fullscreen).",
+          message:
+            "O jogo precisa de estar em Ecrã Inteiro Exclusivo para o anti-cheat não bloquear o rato.",
+          details:
+            "Vai a ESC -> Definições -> Gráficos -> Tipo de Ecrã -> Seleciona 'Ecrã Inteiro' (Exclusive Fullscreen).",
         });
       } else if (line.includes("[WINDOW_ERROR]")) {
         setLastBotError({
           type: "window",
           title: "Janela do FiveM Não Encontrada",
-          message: "Abre o FiveM e entra no servidor antes de iniciar o agente.",
+          message:
+            "Abre o FiveM e entra no servidor antes de iniciar o agente.",
         });
       } else if (line.includes("[LICENSE_ERROR]")) {
         setLastBotError({
@@ -191,20 +205,24 @@ export function StartControl() {
           setLastBotError({
             type: "screen",
             title: "FiveM não está em Ecrã Inteiro",
-            message: "Altera o modo de ecrã para 'Ecrã Inteiro' nas definições de gráficos do FiveM.",
-            details: "ESC -> Definições -> Gráficos -> Tipo de Ecrã -> 'Ecrã Inteiro'.",
+            message:
+              "Altera o modo de ecrã para 'Ecrã Inteiro' nas definições de gráficos do FiveM.",
+            details:
+              "ESC -> Definições -> Gráficos -> Tipo de Ecrã -> 'Ecrã Inteiro'.",
           });
         } else if (code === 6) {
           setLastBotError({
             type: "window",
             title: "Janela do Jogo Não Detetada",
-            message: "Certifica-te de que o FiveM está aberto e visível no ecrã.",
+            message:
+              "Certifica-te de que o FiveM está aberto e visível no ecrã.",
           });
         } else if (!lastBotError) {
           setLastBotError({
             type: "generic",
             title: "O Bot Encerrou com Erro",
-            message: payload?.error || "Ocorreu um problema durante a execução.",
+            message:
+              payload?.error || "Ocorreu um problema durante a execução.",
           });
         }
       }
@@ -289,19 +307,21 @@ export function StartControl() {
 
   return (
     <>
-      <Card className="overflow-hidden border-border/50 bg-secondary/10 shadow-sm transition-all hover:shadow-md">
-        <div className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-primary/10 bg-primary/5 text-primary shadow-inner">
-              <Bot className="size-6" />
+      <Card className="rounded-xl border border-border bg-card shadow-xs">
+        <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3.5">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+              <Bot className="size-5" />
             </div>
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-semibold tracking-tight">Agente de Automação</h3>
+                <h3 className="text-base font-semibold leading-none tracking-tight text-foreground">
+                  Agente de Automação
+                </h3>
                 {botRunning ? (
                   <Badge
                     variant="default"
-                    className="shrink-0 font-mono text-[10px] uppercase tracking-wider transition-colors border-transparent bg-emerald-500 text-white hover:bg-emerald-600"
+                    className="shrink-0 font-mono text-[10px] uppercase tracking-wider border-transparent bg-emerald-600 hover:bg-emerald-600 text-white"
                   >
                     <span className="flex items-center gap-1.5">
                       <span className="size-1.5 animate-pulse rounded-full bg-white" />
@@ -309,20 +329,23 @@ export function StartControl() {
                     </span>
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="font-mono text-[10px] uppercase tracking-wider">
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[10px] uppercase tracking-wider"
+                  >
                     Pronto
                   </Badge>
                 )}
               </div>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {botRunning
-                  ? "Pressiona Q no jogo ou no botão abaixo para parar a qualquer momento."
+                  ? "Pressiona Q no jogo ou no botão para parar a qualquer momento."
                   : "Modo 100% nativo SendInput ativo e calibrado."}
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-4">
+          <div className="flex shrink-0 items-center gap-3">
             {!botRunning && (
               <Popover open={comboOpen} onOpenChange={setComboOpen}>
                 <PopoverTrigger asChild>
@@ -330,31 +353,39 @@ export function StartControl() {
                     variant="outline"
                     role="combobox"
                     aria-expanded={comboOpen}
-                    className="w-[240px] justify-between bg-background/50 backdrop-blur-sm transition-all hover:bg-background/80"
+                    className="w-[200px] justify-between h-9 text-xs"
                   >
                     {selectedServer ? (
                       <div className="flex items-center gap-2 overflow-hidden">
-                        <div className="relative size-5 shrink-0 overflow-hidden rounded-md border border-border/50">
+                        <div className="relative size-5 shrink-0 overflow-hidden rounded-md border border-border">
                           {selectedServer.logo_url ? (
                             <img
                               src={resolveImageUrl(selectedServer.logo_url)}
                               alt=""
                               className="size-full object-cover"
                               onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = "none";
-                                (e.target as HTMLImageElement).parentElement!.classList.add(
+                                (e.target as HTMLImageElement).style.display =
+                                  "none";
+                                (
+                                  e.target as HTMLImageElement
+                                ).parentElement!.classList.add(
                                   "bg-secondary",
                                   "flex",
                                   "items-center",
-                                  "justify-center"
+                                  "justify-center",
                                 );
-                                (e.target as HTMLImageElement).parentElement!.innerHTML = `<span class="text-[8px] font-bold">${selectedServer.name.substring(0, 2).toUpperCase()}</span>`;
+                                (
+                                  e.target as HTMLImageElement
+                                ).parentElement!.innerHTML =
+                                  `<span class="text-[8px] font-bold">${selectedServer.name.substring(0, 2).toUpperCase()}</span>`;
                               }}
                             />
                           ) : (
                             <div className="flex size-full items-center justify-center bg-secondary">
                               <span className="text-[8px] font-bold">
-                                {selectedServer.name.substring(0, 2).toUpperCase()}
+                                {selectedServer.name
+                                  .substring(0, 2)
+                                  .toUpperCase()}
                               </span>
                             </div>
                           )}
@@ -364,17 +395,21 @@ export function StartControl() {
                     ) : (
                       "Selecionar servidor..."
                     )}
-                    <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+                    <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-[240px] p-0" align="end">
+                <PopoverContent className="w-[200px] p-0" align="end">
                   <Command>
-                    <CommandInput placeholder="Procurar servidor..." />
+                    <CommandInput
+                      placeholder="Procurar servidor..."
+                      className="text-xs"
+                    />
                     <CommandList>
                       <CommandEmpty>Nenhum servidor encontrado.</CommandEmpty>
                       <CommandGroup>
                         {servers.map((server) => {
-                          const status = serverStatuses[server.id] || "not_installed";
+                          const status =
+                            serverStatuses[server.id] || "not_installed";
                           const isReady = status === "ready";
 
                           return (
@@ -387,54 +422,64 @@ export function StartControl() {
                                 setSelectedServerId(server.id);
                                 await SetSelectedServer(server.id);
                                 setComboOpen(false);
-                                toast.success(`Servidor ${server.name} selecionado`);
                               }}
                               className={cn(
-                                "flex items-center gap-2",
-                                !isReady && "opacity-50 cursor-not-allowed"
+                                "flex items-center gap-2 text-xs",
+                                !isReady && "opacity-50 cursor-not-allowed",
                               )}
                             >
-                              <div className="relative size-6 shrink-0 overflow-hidden rounded-md border border-border/50">
+                              <div className="relative size-5 shrink-0 overflow-hidden rounded-md border border-border">
                                 {server.logo_url ? (
                                   <img
                                     src={resolveImageUrl(server.logo_url)}
                                     alt=""
                                     className="size-full object-cover"
                                     onError={(e) => {
-                                      (e.target as HTMLImageElement).style.display = "none";
-                                      (e.target as HTMLImageElement).parentElement!.classList.add(
+                                      (
+                                        e.target as HTMLImageElement
+                                      ).style.display = "none";
+                                      (
+                                        e.target as HTMLImageElement
+                                      ).parentElement!.classList.add(
                                         "bg-secondary",
                                         "flex",
                                         "items-center",
-                                        "justify-center"
+                                        "justify-center",
                                       );
-                                      (e.target as HTMLImageElement).parentElement!.innerHTML = `<span class="text-[10px] font-bold">${server.name.substring(0, 2).toUpperCase()}</span>`;
+                                      (
+                                        e.target as HTMLImageElement
+                                      ).parentElement!.innerHTML =
+                                        `<span class="text-[10px] font-bold">${server.name.substring(0, 2).toUpperCase()}</span>`;
                                     }}
                                   />
                                 ) : (
                                   <div className="flex size-full items-center justify-center bg-secondary">
                                     <span className="text-[10px] font-bold">
-                                      {server.name.substring(0, 2).toUpperCase()}
+                                      {server.name
+                                        .substring(0, 2)
+                                        .toUpperCase()}
                                     </span>
                                   </div>
                                 )}
                               </div>
-                              <div className="flex flex-1 items-center justify-between">
-                                <div className="flex flex-col">
-                                  <span className="truncate">{server.name}</span>
-                                  {!isReady && (
-                                    <span className="text-[10px] text-destructive">
-                                      {status === "outdated" ? "Desatualizado" : "Não Instalado"}
-                                    </span>
-                                  )}
-                                </div>
-                                <Check
-                                  className={cn(
-                                    "size-4",
-                                    selectedServerId === server.id ? "opacity-100" : "opacity-0"
-                                  )}
-                                />
+                              <div className="flex flex-1 items-center justify-between min-w-0">
+                                <span className="truncate">{server.name}</span>
+                                {!isReady && (
+                                  <span className="text-[10px] text-destructive shrink-0 ml-1">
+                                    {status === "outdated"
+                                      ? "Desatualizado"
+                                      : "Não Instalado"}
+                                  </span>
+                                )}
                               </div>
+                              <Check
+                                className={cn(
+                                  "size-3.5 shrink-0",
+                                  selectedServerId === server.id
+                                    ? "opacity-100 text-primary"
+                                    : "opacity-0",
+                                )}
+                              />
                             </CommandItem>
                           );
                         })}
@@ -452,14 +497,19 @@ export function StartControl() {
                     setLastBotError(null);
                     setOpen(true);
                   }}
-                  disabled={!selectedServerId || serverStatuses[selectedServerId!] !== "ready"}
-                  className="w-full gap-2 shadow-sm transition-all hover:shadow sm:w-auto"
+                  disabled={
+                    !selectedServerId ||
+                    serverStatuses[selectedServerId!] !== "ready"
+                  }
+                  size="sm"
+                  className="w-full gap-2 text-xs font-semibold shadow-xs sm:w-auto h-9"
                 >
-                  <Play className="size-4 fill-current" />
+                  <Play className="size-3.5 fill-current" />
                   Iniciar Agente
                 </Button>
-                {(!selectedServerId || serverStatuses[selectedServerId!] !== "ready") && (
-                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-48 p-2 bg-popover text-popover-foreground text-[10px] rounded border shadow-lg text-center z-50">
+                {(!selectedServerId ||
+                  serverStatuses[selectedServerId!] !== "ready") && (
+                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-48 p-2 bg-popover text-popover-foreground text-[10px] rounded-lg border border-border shadow-md text-center z-50">
                     {!selectedServerId
                       ? "Selecione um servidor primeiro"
                       : "Descarregue o bot na aba Servidores primeiro"}
@@ -469,10 +519,11 @@ export function StartControl() {
             ) : (
               <Button
                 variant="destructive"
+                size="sm"
                 onClick={handleStopBot}
-                className="w-full gap-2 shadow-sm transition-all hover:shadow sm:w-auto"
+                className="w-full gap-2 text-xs font-semibold shadow-xs sm:w-auto h-9"
               >
-                <Square className="size-4 fill-current" />
+                <Square className="size-3.5 fill-current" />
                 Parar Agente
               </Button>
             )}
@@ -492,229 +543,244 @@ export function StartControl() {
           setOpen(next);
         }}
       >
-        <DialogContent className="w-[min(96vw,56rem)] max-h-[90vh] overflow-hidden p-0">
-          <Tabs
-            value={String(step)}
-            className="flex h-full max-h-[90vh] min-w-0 flex-col overflow-x-hidden"
-          >
-            <div className="flex min-w-0 items-start justify-between gap-4 border-b border-border px-6 py-5">
-              <DialogHeader className="min-w-0 flex flex-col gap-2 text-left">
+        <DialogContent className="max-w-2xl overflow-hidden p-0 rounded-2xl border border-border bg-background shadow-lg">
+          <Tabs value={String(step)} className="flex h-full min-w-0 flex-col">
+            <div className="flex min-w-0 items-start justify-between gap-4 border-b border-border p-6 pb-4">
+              <DialogHeader className="min-w-0 flex flex-col gap-1.5 text-left w-full">
                 <DialogTitle className="text-base font-semibold">
                   Iniciar Agente de Automação
                 </DialogTitle>
-                <DialogDescription className="max-w-2xl text-sm text-muted-foreground">
-                  Confirma os detalhes do jogo antes de iniciar.
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Confirma os detalhes do jogo antes de iniciar a sessão.
                 </DialogDescription>
-                <TabsList className="mt-1 h-auto w-full flex-wrap justify-start gap-2 bg-transparent p-0">
-                  {steps.map((s) => (
-                    <TabsTrigger
-                      key={s.key}
-                      value={String(s.key)}
-                      className="h-9 flex-none rounded-full border border-border bg-background px-3 text-xs uppercase tracking-wider data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={
-                            step > s.key
-                              ? "flex size-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground"
-                              : step === s.key
-                                ? "flex size-4 items-center justify-center rounded-full border border-current text-[10px]"
-                                : "flex size-4 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground"
-                          }
-                        >
-                          {step > s.key ? <Check className="size-3" /> : s.key + 1}
-                        </span>
-                        <span>{s.label}</span>
-                      </span>
-                    </TabsTrigger>
-                  ))}
+                <TabsList className="mt-3 grid w-full grid-cols-2">
+                  <TabsTrigger
+                    value="0"
+                    onClick={() => !botRunning && setStep(0)}
+                    className="text-xs gap-2"
+                  >
+                    <span className="flex size-4 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary">
+                      1
+                    </span>
+                    Orientações
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="1"
+                    disabled={!botRunning && step !== 1}
+                    className="text-xs gap-2"
+                  >
+                    <span className="flex size-4 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary">
+                      2
+                    </span>
+                    Consola em Direto
+                  </TabsTrigger>
                 </TabsList>
               </DialogHeader>
             </div>
 
-            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div className="min-h-0 min-w-0 flex-1 overflow-hidden p-6">
               {/* PASSO 0: ORIENTAÇÕES & PRÉ-REQUISITOS */}
-              <TabsContent value="0" className="m-0 h-full min-w-0 overflow-y-auto px-6 py-6">
-                <div className="flex min-w-0 flex-col gap-6">
-                  {lastBotError && (
-                    <Alert variant="destructive" className="border-destructive/30 bg-destructive/10">
-                      <TriangleAlert className="size-5" />
-                      <AlertTitle className="text-sm font-semibold">{lastBotError.title}</AlertTitle>
-                      <AlertDescription className="mt-1 flex flex-col gap-1 text-xs">
-                        <span>{lastBotError.message}</span>
-                        {lastBotError.details && (
-                          <span className="font-mono font-medium text-destructive-foreground/90 mt-1 rounded bg-destructive/15 p-2">
-                            {lastBotError.details}
-                          </span>
-                        )}
-                      </AlertDescription>
-                    </Alert>
-                  )}
+              <TabsContent
+                value="0"
+                className="m-0 flex flex-col gap-5 min-w-0"
+              >
+                {lastBotError && (
+                  <Alert
+                    variant="destructive"
+                    className="border-destructive/30 bg-destructive/10"
+                  >
+                    <TriangleAlert className="size-4" />
+                    <AlertTitle className="text-sm font-semibold">
+                      {lastBotError.title}
+                    </AlertTitle>
+                    <AlertDescription className="mt-1 flex flex-col gap-1 text-xs">
+                      <span>{lastBotError.message}</span>
+                      {lastBotError.details && (
+                        <span className="font-mono font-medium text-destructive-foreground mt-1 rounded-md bg-destructive/15 p-2">
+                          {lastBotError.details}
+                        </span>
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                )}
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Card className="border-border/60 bg-secondary/5">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                          <Monitor className="size-4 text-primary" />
-                          Ecrã Inteiro Exclusivo
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Obrigatório para funcionamento indetetável.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="text-xs text-muted-foreground">
-                        No FiveM, vai a <span className="font-medium text-foreground">ESC &rarr; Definições &rarr; Gráficos</span> e certifica-te de que o Tipo de Ecrã está em <span className="font-medium text-foreground">Ecrã Inteiro</span>.
-                      </CardContent>
-                    </Card>
+                <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Instruções Rápidas:
+                  </p>
+                  <ul className="flex flex-col gap-1.5 text-xs text-muted-foreground pl-4 list-disc">
+                    <li>Mantém a janela do FiveM aberta e visível no ecrã.</li>
+                    <li>
+                      Posiciona o personagem no local inicial do trabalho de
+                      varredor.
+                    </li>
+                    <li>Logo que o agente iniciar, foca a janela do jogo.</li>
+                    <li>
+                      Para parar a qualquer momento, pressiona a tecla{" "}
+                      <span className="font-mono font-bold text-foreground">
+                        Q
+                      </span>{" "}
+                      no jogo.
+                    </li>
+                  </ul>
+                </div>
 
-                    <Card className="border-border/60 bg-secondary/5">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                          <Sparkles className="size-4 text-primary" />
-                          Modo Plug & Play
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Sem drivers adicionais nem reinícios.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="text-xs text-muted-foreground">
-                        Utiliza a injeção nativa de baixo nível Win32 SendInput com modelo neural carregado diretamente em RAM.
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  <div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/60 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Instruções Rápidas:
-                    </p>
-                    <ul className="flex flex-col gap-1.5 text-xs text-muted-foreground pl-4 list-disc">
-                      <li>Mantém a janela do FiveM aberta e visível.</li>
-                      <li>Posiciona o personagem no local de início do trabalho de varredor.</li>
-                      <li>Logo que o agente iniciar, foca a janela do jogo.</li>
-                      <li>Para parar imediatamente com segurança, pressiona a tecla <span className="font-mono font-bold text-foreground">Q</span> no jogo.</li>
-                    </ul>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-border pt-4">
-                    <Button variant="ghost" onClick={() => setOpen(false)}>
-                      Cancelar
-                    </Button>
-                    <Button className="gap-2 cursor-pointer" onClick={handleStartBot}>
-                      <Play className="size-4 fill-current" />
-                      Começar Agora
-                    </Button>
-                  </div>
+                <div className="flex items-center justify-between border-t border-border pt-4">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setOpen(false)}
+                    className="text-xs"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="gap-2 text-xs font-semibold"
+                    onClick={handleStartBot}
+                  >
+                    <Play className="size-3.5 fill-current" />
+                    Começar Agora
+                  </Button>
                 </div>
               </TabsContent>
 
               {/* PASSO 1: A CORRER & CONSOLA EM TEMPO REAL */}
-              <TabsContent value="1" className="m-0 h-full min-w-0 overflow-y-auto px-6 py-6">
-                <div className="flex min-w-0 flex-col gap-6">
-                  {lastBotError && !botRunning && (
-                    <Alert variant="destructive" className="border-destructive/30 bg-destructive/10">
-                      <TriangleAlert className="size-5" />
-                      <AlertTitle className="text-sm font-semibold">{lastBotError.title}</AlertTitle>
-                      <AlertDescription className="mt-1 flex flex-col gap-1 text-xs">
-                        <span>{lastBotError.message}</span>
-                        {lastBotError.details && (
-                          <span className="font-mono font-medium text-destructive-foreground/90 mt-1 rounded bg-destructive/15 p-2">
-                            {lastBotError.details}
-                          </span>
-                        )}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex flex-col gap-1">
-                      <p className="text-sm font-medium">Consola de Monitorização</p>
-                      <p className="text-xs text-muted-foreground">
-                        {botRunning
-                          ? "Agente ativo e a analisar frames em tempo real."
-                          : "Agente inativo."}
-                      </p>
-                    </div>
-                    <Badge
-                      variant={botRunning ? "default" : "secondary"}
-                      className={cn(
-                        "font-mono text-[10px] uppercase tracking-wider",
-                        botRunning && "bg-emerald-500 hover:bg-emerald-600 text-white"
+              <TabsContent
+                value="1"
+                className="m-0 flex flex-col gap-5 min-w-0"
+              >
+                {lastBotError && !botRunning && (
+                  <Alert
+                    variant="destructive"
+                    className="border-destructive/30 bg-destructive/10"
+                  >
+                    <TriangleAlert className="size-4" />
+                    <AlertTitle className="text-sm font-semibold">
+                      {lastBotError.title}
+                    </AlertTitle>
+                    <AlertDescription className="mt-1 flex flex-col gap-1 text-xs">
+                      <span>{lastBotError.message}</span>
+                      {lastBotError.details && (
+                        <span className="font-mono font-medium text-destructive-foreground mt-1 rounded-md bg-destructive/15 p-2">
+                          {lastBotError.details}
+                        </span>
                       )}
-                    >
-                      {botRunning ? "a correr" : "parado"}
-                    </Badge>
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex flex-col gap-0.5">
+                    <p className="text-xs font-semibold text-foreground">
+                      Consola de Monitorização
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {botRunning
+                        ? "Agente ativo e a analisar frames em tempo real."
+                        : "Agente inativo."}
+                    </p>
                   </div>
+                  <Badge
+                    variant={botRunning ? "default" : "secondary"}
+                    className={cn(
+                      "font-mono text-[10px] uppercase tracking-wider",
+                      botRunning &&
+                        "bg-emerald-600 hover:bg-emerald-600 text-white",
+                    )}
+                  >
+                    {botRunning ? "a correr" : "parado"}
+                  </Badge>
+                </div>
 
-                  <div className="overflow-hidden rounded-lg border border-border bg-black/40 shadow-inner">
-                    <ScrollArea className="h-72">
-                      <div className="flex flex-col gap-1 p-4 font-mono text-xs">
-                        {botLogs.length === 0 ? (
-                          <p className="text-muted-foreground">[A aguardar mensagens do agente...]</p>
-                        ) : (
-                          botLogs.map((l, i) => {
-                            const isErr =
-                              l.level === "error" ||
-                              l.line.includes("[ERRO]") ||
-                              l.line.includes("[ERROR]") ||
-                              l.line.includes("ERROR");
-                            const isSuccess =
-                              l.line.includes("[SUCESSO]") || l.line.includes("[OK]");
-                            const isInfo = l.line.includes("[INFO]");
-
-                            return (
-                              <div
-                                key={i}
-                                className={cn(
-                                  "whitespace-pre-wrap break-all transition-colors",
-                                  isErr && "text-rose-400 font-medium",
-                                  isSuccess && "text-emerald-400",
-                                  isInfo && "text-sky-300",
-                                  !isErr && !isSuccess && !isInfo && "text-zinc-300"
-                                )}
-                              >
-                                {l.line}
-                              </div>
-                            );
-                          })
-                        )}
-                        <div ref={logsEndRef} />
-                      </div>
-                    </ScrollArea>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-border pt-4">
-                    <div className="text-xs text-muted-foreground">
-                      {botRunning && (
-                        <span>Pressiona <span className="font-mono font-bold text-foreground">Q</span> para parar</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {!botRunning ? (
-                        <>
-                          <Button
-                            variant="outline"
-                            onClick={() => {
-                              setStep(0);
-                            }}
-                          >
-                            Voltar
-                          </Button>
-                          <Button className="gap-2" onClick={handleStartBot}>
-                            <Play className="size-4 fill-current" />
-                            Tentar Novamente
-                          </Button>
-                        </>
+                <div className="overflow-hidden rounded-xl border border-border bg-zinc-950 shadow-inner">
+                  <ScrollArea className="h-64">
+                    <div className="flex flex-col gap-1 p-3.5 font-mono text-xs">
+                      {botLogs.length === 0 ? (
+                        <p className="text-muted-foreground">
+                          [A aguardar mensagens do agente...]
+                        </p>
                       ) : (
-                        <Button
-                          variant="destructive"
-                          className="gap-2 shadow"
-                          onClick={handleStopBot}
-                        >
-                          <Square className="size-4 fill-current" />
-                          Parar Agente
-                        </Button>
+                        botLogs.map((l, i) => {
+                          const isErr =
+                            l.level === "error" ||
+                            l.line.includes("[ERRO]") ||
+                            l.line.includes("[ERROR]") ||
+                            l.line.includes("ERROR");
+                          const isSuccess =
+                            l.line.includes("[SUCESSO]") ||
+                            l.line.includes("[OK]");
+                          const isInfo = l.line.includes("[INFO]");
+
+                          return (
+                            <div
+                              key={i}
+                              className={cn(
+                                "whitespace-pre-wrap break-all transition-colors",
+                                isErr && "text-rose-400 font-medium",
+                                isSuccess && "text-emerald-400",
+                                isInfo && "text-sky-300",
+                                !isErr &&
+                                  !isSuccess &&
+                                  !isInfo &&
+                                  "text-zinc-300",
+                              )}
+                            >
+                              {l.line}
+                            </div>
+                          );
+                        })
                       )}
+                      <div ref={logsEndRef} />
                     </div>
+                  </ScrollArea>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-border pt-4">
+                  <div className="text-xs text-muted-foreground">
+                    {botRunning && (
+                      <span>
+                        Pressiona{" "}
+                        <span className="font-mono font-bold text-foreground">
+                          Q
+                        </span>{" "}
+                        no jogo para parar
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!botRunning ? (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setStep(0);
+                          }}
+                          className="text-xs"
+                        >
+                          Voltar
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="gap-2 text-xs font-semibold"
+                          onClick={handleStartBot}
+                        >
+                          <Play className="size-3.5 fill-current" />
+                          Tentar Novamente
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        className="gap-2 text-xs font-semibold shadow-xs"
+                        onClick={handleStopBot}
+                      >
+                        <Square className="size-3.5 fill-current" />
+                        Parar Agente
+                      </Button>
+                    )}
                   </div>
                 </div>
               </TabsContent>

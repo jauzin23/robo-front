@@ -14,7 +14,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -82,19 +81,26 @@ export function AppHeader() {
       .join("")
       .slice(0, 2) || "VV";
 
+  const licenseLabel =
+    profile?.chave_tipo === "vitalicio" || (!profile?.expira_em && profile)
+      ? "Vitalício"
+      : profile?.expira_em
+        ? new Date(profile.expira_em).toLocaleDateString("pt-PT")
+        : (profile?.chave_tipo ?? null);
+
   return (
     <header
-      className="sticky top-0 z-40 w-full border-b border-border/80 dark:border-white/[0.08] bg-background/95 backdrop-blur shadow-[0_1px_0_0_rgba(0,0,0,0.05)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.02)] select-none"
+      className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur-sm select-none"
       style={{ "--wails-draggable": "drag" } as any}
     >
       <div className="flex h-11 items-center justify-between pl-4 pr-1">
-        {/* Left: Brand + Navigation (Discord Channel / Tab style) */}
+        {/* Left: Brand + Navigation */}
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus:outline-none"
+            className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus-visible:outline-hidden"
           >
-            <LogoSvg className="h-5 w-5 shrink-0" />
+            <LogoSvg className="size-5 shrink-0" />
             <span className="text-xs font-semibold tracking-tight text-foreground">
               VaiVarrer
             </span>
@@ -102,7 +108,7 @@ export function AppHeader() {
 
           <Separator
             orientation="vertical"
-            className="h-3.5 w-px bg-border/60 dark:bg-white/10 hidden sm:block"
+            className="h-3.5 w-px bg-border hidden sm:block"
           />
 
           <nav className="hidden items-center gap-1 sm:flex no-drag">
@@ -116,10 +122,10 @@ export function AppHeader() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium transition-all",
+                    "rounded-md px-3 py-1 text-xs font-medium transition-colors",
                     active
-                      ? "bg-white/[0.08] text-foreground font-semibold shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"
+                      ? "bg-secondary text-foreground font-semibold shadow-xs"
+                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/50",
                   )}
                 >
                   {item.label}
@@ -130,66 +136,80 @@ export function AppHeader() {
         </div>
 
         {/* Right: User Profile + Window Controls */}
-        <div className="flex items-center gap-1.5 no-drag">
+        <div className="flex items-center gap-2 no-drag">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 rounded-full px-2 text-xs font-normal text-muted-foreground hover:bg-white/[0.06] hover:text-foreground focus:outline-none"
+                className="size-7 rounded-full p-0 transition-transform active:scale-95 hover:ring-2 hover:ring-primary/20 focus-visible:outline-hidden"
+                aria-label="Menu de utilizador"
               >
-                <div className="relative flex items-center justify-center">
-                  <Avatar className="h-5 w-5">
-                    <AvatarFallback className="bg-secondary text-[9px] font-medium text-foreground">
-                      {initials}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-emerald-500 ring-1 ring-background" />
-                </div>
-                <span className="hidden md:inline-block max-w-[100px] truncate text-xs">
-                  {displayName}
-                </span>
+                <Avatar className="size-7">
+                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{displayName}</span>
-                  {profile?.chave_tipo && (
-                    <Badge
-                      variant="secondary"
-                      className="font-mono text-[10px] uppercase tracking-wider"
-                    >
-                      {profile.chave_tipo}
-                    </Badge>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={8}
+              className="w-56 p-1.5 rounded-xl border border-border shadow-md bg-popover"
+            >
+              {/* User identity header */}
+              <div className="flex items-center gap-2.5 px-2 py-1.5">
+                <Avatar className="size-8 shrink-0">
+                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-bold">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
+                  <span className="text-xs font-semibold text-foreground truncate leading-none">
+                    {displayName}
+                  </span>
+                  {licenseLabel && (
+                    <div className="flex items-center min-w-0">
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[9px] uppercase px-1.5 border-primary/30 text-primary bg-primary/5 shrink-0 font-medium h-4 inline-flex items-center leading-none"
+                      >
+                        {licenseLabel}
+                      </Badge>
+                    </div>
                   )}
                 </div>
-                <span className="font-mono text-xs font-normal text-muted-foreground">
-                  {profile?.pais ?? "-"} · {profile?.fuso_horario ?? "-"}
-                </span>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/profile" className="cursor-pointer">
-                  <User className="mr-2 h-4 w-4" />
-                  Perfil
+              </div>
+
+              <DropdownMenuSeparator className="my-1" />
+
+              <DropdownMenuItem
+                asChild
+                className="rounded-lg text-xs py-1.5 cursor-pointer"
+              >
+                <Link
+                  href="/profile"
+                  className="flex items-center gap-2 w-full"
+                >
+                  <User className="size-3.5 text-muted-foreground" />
+                  <span>Conta</span>
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
+
+              <DropdownMenuSeparator className="my-1" />
+
               <DropdownMenuItem
+                variant="destructive"
                 onClick={handleLogout}
-                className="cursor-pointer text-destructive focus:text-destructive"
+                className="rounded-lg text-xs py-1.5 cursor-pointer"
               >
-                <LogOut className="mr-2 h-4 w-4" />
-                Terminar sessão
+                <LogOut className="size-3.5" />
+                <span>Terminar sessão</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Separator
-            orientation="vertical"
-            className="h-3.5 w-px bg-border/60 dark:bg-white/10"
-          />
+          <Separator orientation="vertical" className="h-3.5 w-px bg-border" />
 
           <WindowControls />
         </div>

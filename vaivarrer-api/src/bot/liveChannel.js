@@ -11,7 +11,7 @@ export async function atualizarCanalAoVivo(db, client) {
   }
 
   const res = await db.query(`
-    SELECT u.nome_utilizador, u.id, u.pais, u.chave_tipo, u.chave_expira_em, u.criado_em, u.chave,
+    SELECT u.nome_utilizador, u.id, u.chave_tipo, u.chave_expira_em, u.criado_em, u.chave,
            (CASE WHEN u.chave_expira_em IS NULL OR u.chave_expira_em > now() THEN 'ATIVO' ELSE 'EXPIRADO' END) as estado
     FROM usuarios u
     ORDER BY u.criado_em DESC

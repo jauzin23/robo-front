@@ -20,15 +20,16 @@ func main() {
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:      "VaiVarrer",
-		Width:      1024,
-		Height:     768,
-		MinWidth:   800,
-		MinHeight:  600,
-		MaxWidth:   1200,
-		MaxHeight:  900,
-		Fullscreen: false,
-		Frameless:  true,
+		Title:         "VaiVarrer",
+		Width:         1024,
+		Height:        768,
+		MinWidth:      1024,
+		MinHeight:     768,
+		MaxWidth:      1024,
+		MaxHeight:     768,
+		DisableResize: true,
+		Fullscreen:    false,
+		Frameless:     true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

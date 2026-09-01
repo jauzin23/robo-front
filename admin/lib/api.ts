@@ -1,21 +1,22 @@
 export function getApiUrl(): string {
-  // 1. Se a variável de ambiente NEXT_PUBLIC_API_URL for fornecida no build/runtime
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
+  // 1. Override manual guardado em localStorage pelo utilizador
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("admin_api_url");
+      if (saved && saved.trim()) {
+        return saved.trim().replace(/\/$/, "");
+      }
+    } catch {}
   }
 
-  // 2. Resolução dinâmica em ambiente de execução no browser:
+  // 2. Variável de ambiente NEXT_PUBLIC_API_URL fornecida no build/runtime
+  if (process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.trim()) {
+    return process.env.NEXT_PUBLIC_API_URL.trim().replace(/\/$/, "");
+  }
+
+  // 3. Resolução dinâmica no browser quando alojado em subdomínios de produção:
   if (typeof window !== "undefined") {
     const { protocol, hostname } = window.location;
-
-    // Se for localhost ou endereço IP (IPv4 / IPv6), usa o mesmo host na porta 3001
-    const isIpv4 = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(hostname);
-    const isIpv6 = hostname.includes(":") || hostname.startsWith("[");
-    const isLocalOrIp = hostname === "localhost" || hostname === "127.0.0.1" || isIpv4 || isIpv6;
-
-    if (isLocalOrIp) {
-      return `${protocol}//${hostname}:3001`;
-    }
 
     // Se a página estiver a ser acedida ex: "https://admin.exemplo.com",
     // assume que a API está em "https://vaivarrer.exemplo.com"
@@ -23,17 +24,33 @@ export function getApiUrl(): string {
       return `${protocol}//${hostname.replace(/^admin\./, "vaivarrer.")}`;
     }
 
-    const parts = hostname.split(".");
-    if (parts.length >= 2) {
-      const baseDomain = parts.slice(-2).join(".");
-      return `${protocol}//vaivarrer.${baseDomain}`;
-    }
+    const isIpv4 = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(hostname);
+    const isIpv6 = hostname.includes(":") || hostname.startsWith("[");
+    const isLocalOrIp = hostname === "localhost" || hostname === "127.0.0.1" || isIpv4 || isIpv6;
 
-    return `${protocol}//${hostname}:3001`;
+    if (!isLocalOrIp) {
+      const parts = hostname.split(".");
+      if (parts.length >= 2) {
+        const baseDomain = parts.slice(-2).join(".");
+        return `${protocol}//vaivarrer.${baseDomain}`;
+      }
+    }
   }
 
-  // 3. Fallback de desenvolvimento local
-  return "http://localhost:3001";
+  // 4. Fallback padrão da API de produção VaiVarrer
+  return "https://vaivarrer.jauzin23.com";
+}
+
+export function setManualApiUrl(url: string | null) {
+  if (typeof window !== "undefined") {
+    try {
+      if (url && url.trim()) {
+        localStorage.setItem("admin_api_url", url.trim().replace(/\/$/, ""));
+      } else {
+        localStorage.removeItem("admin_api_url");
+      }
+    } catch {}
+  }
 }
 
 export async function apiGet(path: string) {
@@ -88,12 +105,18 @@ export async function apiPatch(path: string, body?: unknown) {
  * Converte URLs relativas (/uploads/logos/...) para URLs absolutas no host correto da API
  */
 export function resolveImageUrl(url?: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
-    return url;
+  if (!url || typeof url !== "string" || !url.trim()) return null;
+  const trimmed = url.trim();
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("blob:")
+  ) {
+    return trimmed;
   }
   const baseUrl = getApiUrl();
-  const cleanPath = url.startsWith("/") ? url : `/${url}`;
+  const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
   return `${baseUrl}${cleanPath}`;
 }
 

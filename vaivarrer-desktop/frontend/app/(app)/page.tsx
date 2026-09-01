@@ -3,9 +3,7 @@
 import { useEffect, useState } from "react"
 import { ActivityLog } from "@/components/control-center/activity-log"
 import { StartControl } from "@/components/control-center/start-control"
-import { PageHeader } from "@/components/page-header"
 import { clienteMe } from "@/lib/api"
-import { AuroraText } from "@/components/ui/aurora-text"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export default function ControlCenterPage() {
@@ -24,20 +22,20 @@ export default function ControlCenterPage() {
   }, [])
 
   return (
-    <div className="flex flex-col gap-8 px-6 py-8">
-      <PageHeader
-        title={
-          <div className="flex items-center gap-2">
-            <span>Bem-vindo,</span>
-            {loading ? (
-              <Skeleton className="h-9 w-48 rounded-lg" />
-            ) : (
-              <AuroraText>{nome || "Utilizador"}</AuroraText>
-            )}
-          </div>
-        }
-        description="Inicia o agente e revê o histórico das tuas sessões."
-      />
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground flex items-center gap-2">
+          Bem-vindo,{" "}
+          {loading ? (
+            <Skeleton className="h-5 w-28 rounded-md inline-block" />
+          ) : (
+            <span className="text-foreground font-bold">{nome || "Utilizador"}</span>
+          )}
+        </h1>
+        <p className="text-xs text-muted-foreground">
+          Inicia o agente de automação e revê o histórico das tuas sessões ativas e concluídas.
+        </p>
+      </div>
 
       <StartControl />
 

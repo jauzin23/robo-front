@@ -10,6 +10,7 @@ import {
   uploadModelWithProgress,
   resolveImageUrl,
 } from "@/lib/api";
+import { copyToClipboard } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -509,11 +510,15 @@ export default function ServidoresPage() {
     }
   }
 
-  function copySha256(hash: string) {
-    navigator.clipboard.writeText(hash);
-    setCopiedHash(hash);
-    toast.success("Hash SHA-256 copiado para a área de transferência!");
-    setTimeout(() => setCopiedHash(null), 2500);
+  async function copySha256(hash: string) {
+    const success = await copyToClipboard(hash);
+    if (success) {
+      setCopiedHash(hash);
+      toast.success("Hash SHA-256 copiado para a área de transferência!");
+      setTimeout(() => setCopiedHash(null), 2500);
+    } else {
+      toast.error("Não foi possível copiar o hash automaticamente");
+    }
   }
 
   const filteredServidores = React.useMemo(() => {

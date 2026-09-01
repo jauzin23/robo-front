@@ -15,77 +15,81 @@ import {
 
 export default function DependenciesPage() {
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Compatibilidade & Sistema"
-        description="O VaiVarrer opera 100% nativo no Windows, sem necessidade de drivers adicionais."
-      />
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground">
+          Compatibilidade &amp; Sistema
+        </h1>
+        <p className="text-xs text-muted-foreground">
+          O VaiVarrer opera 100% nativo no Windows, sem necessidade de drivers adicionais.
+        </p>
+      </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card className="border-border/50 bg-secondary/5 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border border-border bg-card shadow-xs rounded-xl">
+          <CardHeader className="flex flex-row items-center justify-between p-5 pb-2">
             <CardTitle className="text-sm font-semibold">Injeção Nativa</CardTitle>
             <ShieldCheck className="size-4 text-emerald-500" />
           </CardHeader>
-          <CardContent className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <Badge variant="default" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-transparent text-[10px] uppercase font-mono">
-                Ativo & Pronto
+          <CardContent className="flex flex-col gap-2 p-5 pt-0">
+            <div>
+              <Badge variant="default" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-transparent text-[10px] uppercase font-mono font-medium">
+                Ativo &amp; Pronto
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
+            <p className="text-xs text-muted-foreground">
               Win32 SendInput nativo com scancodes DirectInput (zero drivers de terceiros).
             </p>
           </CardContent>
         </Card>
 
-        <Card className="border-border/50 bg-secondary/5 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border border-border bg-card shadow-xs rounded-xl">
+          <CardHeader className="flex flex-row items-center justify-between p-5 pb-2">
             <CardTitle className="text-sm font-semibold">Motor Neural</CardTitle>
             <Cpu className="size-4 text-emerald-500" />
           </CardHeader>
-          <CardContent className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <Badge variant="default" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-transparent text-[10px] uppercase font-mono">
+          <CardContent className="flex flex-col gap-2 p-5 pt-0">
+            <div>
+              <Badge variant="default" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-transparent text-[10px] uppercase font-mono font-medium">
                 100% em RAM
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
+            <p className="text-xs text-muted-foreground">
               Desencriptação AES-256-GCM em memória sem qualquer gravação no disco.
             </p>
           </CardContent>
         </Card>
 
-        <Card className="border-border/50 bg-secondary/5 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <Card className="border border-border bg-card shadow-xs rounded-xl">
+          <CardHeader className="flex flex-row items-center justify-between p-5 pb-2">
             <CardTitle className="text-sm font-semibold">Tipo de Ecrã</CardTitle>
             <Monitor className="size-4 text-primary" />
           </CardHeader>
-          <CardContent className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-[10px] uppercase font-mono">
+          <CardContent className="flex flex-col gap-2 p-5 pt-0">
+            <div>
+              <Badge variant="outline" className="text-[10px] uppercase font-mono font-medium">
                 Ecrã Inteiro Exclusivo
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
+            <p className="text-xs text-muted-foreground">
               Configura o FiveM em Ecrã Inteiro para evitar interferência do anti-cheat.
             </p>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="border-border/50 bg-background/50 p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="border border-border bg-card shadow-xs rounded-xl">
+        <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
-            <h3 className="text-base font-semibold">Tudo configurado</h3>
+            <h3 className="text-sm font-semibold text-foreground">Tudo configurado e calibrado</h3>
             <p className="text-xs text-muted-foreground">
-              Não precisas de instalar nenhum driver adicional no computador.
+              O teu sistema está pronto para executar as sessões de automação.
             </p>
           </div>
-          <Button asChild className="gap-2">
+          <Button asChild size="sm" className="gap-2 text-xs font-semibold">
             <Link href="/">
               Ir para o Centro de Controlo
-              <ArrowRight className="size-4" />
+              <ArrowRight className="size-3.5" />
             </Link>
           </Button>
         </div>

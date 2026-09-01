@@ -8,8 +8,6 @@ CREATE TABLE IF NOT EXISTS usuarios (
   id            TEXT        PRIMARY KEY,                        -- Discord User ID
   nome_utilizador TEXT,
   hwid          TEXT,                                           -- Hardware ID (binds key to machine)
-  pais          TEXT,
-  fuso_horario  TEXT,
   chave         TEXT        UNIQUE NOT NULL,                    -- License key
   chave_tipo    TEXT        NOT NULL DEFAULT 'vitalicio',       -- 'vitalicio' | 'uma_semana' | 'um_mes'
   chave_expira_em TIMESTAMPTZ,                                  -- NULL = vitalício
@@ -18,6 +16,10 @@ CREATE TABLE IF NOT EXISTS usuarios (
   criado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Migrações idempotentes de colunas descontinuadas
+ALTER TABLE usuarios DROP COLUMN IF EXISTS pais;
+ALTER TABLE usuarios DROP COLUMN IF EXISTS fuso_horario;
 
 CREATE INDEX IF NOT EXISTS idx_usuarios_chave ON usuarios (chave);
 CREATE INDEX IF NOT EXISTS idx_usuarios_hwid  ON usuarios (hwid);

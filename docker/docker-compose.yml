@@ -24,6 +24,8 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${API_BASE_URL:-https://vaivarrer.jauzin23.com}
     restart: unless-stopped
     env_file:
       - .env
@@ -32,6 +34,7 @@ services:
       - "${ADMIN_PORT:-3002}:3002"
     volumes:
       - models_data:/data/models
+      - uploads_data:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -46,4 +49,6 @@ volumes:
   postgres_data:
     driver: local
   models_data:
+    driver: local
+  uploads_data:
     driver: local

@@ -212,7 +212,6 @@ export const commands = [
             .addFields(
               { name: 'ID DISCORD', value: `\`${user.id}\``, inline: true },
               { name: 'TIPO CHAVE', value: user.chave_tipo.toUpperCase(), inline: true },
-              { name: 'PAIS', value: user.pais || 'N/A', inline: true },
               { name: 'ESTADO', value: user.bloqueado ? '🔴 BLOQUEADO' : '🟢 ATIVO', inline: true },
               { name: 'CHAVE ATUAL', value: `\`${user.chave}\`` },
               { name: 'VALIDADE', value: user.chave_expira_em ? new Date(user.chave_expira_em).toLocaleDateString('pt-PT') : 'VITALÍCIO', inline: true }

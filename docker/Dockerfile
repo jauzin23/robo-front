@@ -38,8 +38,8 @@ COPY --from=admin-builder /build/admin/public ./admin/public
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-# Models volume mount point
-RUN mkdir -p /data/models
+# Models & Uploads volume mount points
+RUN mkdir -p /data/models /data/uploads
 
 EXPOSE 3001 3002
 
