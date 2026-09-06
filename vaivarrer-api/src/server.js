@@ -1,6 +1,6 @@
 import express from "express";
 import { join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, existsSync } from "node:fs";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
@@ -87,7 +87,13 @@ export function buildServer() {
     })
   );
 
-  const UPLOADS_DIR = process.env.UPLOADS_DIR ?? (process.env.DATA_DIR ? join(process.env.DATA_DIR, "uploads") : join(process.cwd(), "uploads"));
+  const UPLOADS_DIR =
+    process.env.UPLOADS_DIR ??
+    (process.env.DATA_DIR
+      ? join(process.env.DATA_DIR, "uploads")
+      : existsSync("/data/uploads")
+      ? "/data/uploads"
+      : join(process.cwd(), "uploads"));
   try {
     mkdirSync(join(UPLOADS_DIR, "logos"), { recursive: true });
   } catch (_) {}

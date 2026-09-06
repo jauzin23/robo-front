@@ -57,7 +57,6 @@ import cv2
 import numpy as np
 import mss
 import win32gui
-import keyboard
 import torch
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from ultralytics import YOLO
@@ -958,8 +957,12 @@ def main():
     print("[SUCESSO] Agente ativo e a monitorizar")
 
     try:
+        user32 = ctypes.windll.user32
+        VK_Q = 0x51
         while not shutdown_event.is_set():
-            if keyboard.is_pressed("q"):
+            # GetAsyncKeyState lê diretamente o estado da tecla da fila do Windows
+            # sem instalar hooks globais WH_KEYBOARD_LL (evita crash 0xC000041D no término)
+            if bool(user32.GetAsyncKeyState(VK_Q) & 0x8000):
                 log.info("[INFO] Tecla Q premida - a encerrar bot...")
                 shutdown_event.set()
                 break
@@ -971,6 +974,7 @@ def main():
         send_keyboard(SCANCODE_W, is_release=True)
         send_keyboard(SCANCODE_LSHIFT, is_release=True)
         log.info("[INFO] Agente terminado e teclas libertadas.")
+    sys.exit(0)
 
 
 if __name__ == "__main__":

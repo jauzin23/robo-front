@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { LogOut, User } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { motion } from "framer-motion";
 import { clienteMe, type ClientePerfil, clearClientTokens } from "@/lib/api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -132,13 +133,24 @@ export function AppHeader() {
                       key={item.href}
                       href={item.href}
                       className={cn(
-                        "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                        "relative rounded-md px-3 py-1 text-xs font-medium transition-colors",
                         active
-                          ? "bg-secondary text-foreground font-semibold shadow-xs"
-                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/50",
+                          ? "text-foreground font-semibold"
+                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/40",
                       )}
                     >
-                      {item.label}
+                      {active && (
+                        <motion.div
+                          layoutId="active-nav-tab"
+                          className="absolute inset-0 rounded-md bg-secondary shadow-xs"
+                          transition={{
+                            type: "spring",
+                            stiffness: 500,
+                            damping: 38,
+                          }}
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
                     </Link>
                   );
                 })}

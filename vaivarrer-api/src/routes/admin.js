@@ -13,6 +13,8 @@ const UPLOADS_DIR =
   process.env.UPLOADS_DIR ??
   (process.env.DATA_DIR
     ? join(process.env.DATA_DIR, "uploads")
+    : existsSync("/data/uploads")
+    ? "/data/uploads"
     : join(process.cwd(), "uploads"));
 
 // ─── Encripta buffer com AES-256-GCM usando chave derivada da env ─────────────

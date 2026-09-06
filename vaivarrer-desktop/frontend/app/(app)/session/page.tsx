@@ -275,6 +275,14 @@ export default function SessionPage() {
     if (typeof window === "undefined" || !(window as any).runtime) return;
 
     let lastError = "";
+    let userStoppedByQ = false;
+
+    const offBotLog = EventsOn("bot:log", (payload: any) => {
+      const line = typeof payload === "string" ? payload : "";
+      if (line.includes("Tecla Q premida")) {
+        userStoppedByQ = true;
+      }
+    });
 
     const offBotErr = EventsOn("bot:error", (payload: any) => {
       const line =
@@ -295,8 +303,13 @@ export default function SessionPage() {
       const code = payload?.code;
       const error = payload?.error || lastError || "";
       const stoppedByUser = !!payload?.stopped_by_user;
+      const isQExit =
+        userStoppedByQ ||
+        code === 0xc000041d ||
+        code === -1073740771 ||
+        error.includes("0xc000041d");
 
-      if (ok || code === 0 || stoppedByUser || !botRunningRef.current) {
+      if (ok || code === 0 || stoppedByUser || isQExit || !botRunningRef.current) {
         // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
         botRunningRef.current = false;
         sessionActiveRef.current = false;
@@ -310,9 +323,11 @@ export default function SessionPage() {
 
     return () => {
       if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
+        EventsOff("bot:log");
         EventsOff("bot:error");
         EventsOff("bot:exit");
       }
+      void offBotLog;
       void offBotErr;
       void offBotExit;
     };
@@ -465,21 +480,10 @@ export default function SessionPage() {
         {sessionState === "running" && (
           <Card className="rounded-2xl border border-border bg-card p-8 sm:p-10 shadow-xs">
             <div className="flex flex-col items-center text-center gap-6">
-              {/* Ícone fixo limpo - sem pulsações irritantes */}
-              <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
-                <Bot className="size-7" />
-              </div>
-
               {/* Título de Estado Humano */}
               <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-center gap-2">
-                  <span className="size-2 rounded-full bg-emerald-500" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-emerald-500">
-                    Sessão em Andamento
-                  </span>
-                </div>
-                <h3 className="text-xl font-bold tracking-tight text-foreground mt-0.5">
-                  Agente ativo
+                <h3 className="text-xxl font-bold tracking-tight text-foreground mt-0.5">
+                  Agente Ativo
                 </h3>
               </div>
 
@@ -519,10 +523,6 @@ export default function SessionPage() {
         {/* ESTADO 4: SESSÃO TERMINADA NORMALMENTE */}
         {sessionState === "stopped" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
-            <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
-              <CheckCircle2 className="size-7" />
-            </div>
-
             <div className="flex flex-col gap-1">
               <h3 className="text-xl font-bold text-foreground">
                 Sessão Concluída
@@ -549,7 +549,7 @@ export default function SessionPage() {
                 onClick={handleGoBack}
                 className="w-full sm:w-auto text-xs h-10 px-5"
               >
-                Voltar ao Centro de Controlo
+                Voltar
               </Button>
 
               <Button
@@ -558,7 +558,6 @@ export default function SessionPage() {
                 className="w-full sm:w-auto text-xs h-10 px-5 gap-2 font-semibold"
               >
                 <RotateCcw className="size-3.5" />
-                <span>Iniciar Nova Sessão</span>
               </Button>
             </div>
           </Card>

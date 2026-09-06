@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { NumberTicker } from "@/components/ui/number-ticker";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
 function formatDuration(totalSeconds: number) {
@@ -188,49 +189,58 @@ export function ActivityLog() {
       </CardHeader>
 
       <CardContent className="p-0">
-        {/* HEADER DA TABELA - FIXO FORA DO SCROLL CONTAINER */}
-        <div className="grid grid-cols-12 gap-3 px-5 py-3 border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground select-none">
-          <div className="col-span-4">Servidor</div>
-          <div className="col-span-4">Início</div>
-          <div className="col-span-2">Duração</div>
-          <div className="col-span-2 text-right">Estado</div>
-        </div>
-
-        {/* CONTAINER DO SCROLL */}
-        <div className="relative">
-          <div className="max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-border/40">
-            {loading ? (
-              <div className="px-5 py-10 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
-                <RefreshCw className="size-4 animate-spin text-primary" />
-                A carregar histórico...
-              </div>
-            ) : !sessions || sessions.length === 0 ? (
-              <div className="px-5 py-10 text-center text-xs text-muted-foreground">
-                Sem sessões registadas ainda.
-              </div>
-            ) : (
-              sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className="grid grid-cols-12 gap-3 px-5 py-3.5 items-center hover:bg-muted/30 transition-colors text-xs"
-                >
-                  <div className="col-span-4 font-semibold text-foreground truncate">
-                    {s.servidor || "N/A"}
-                  </div>
-                  <div className="col-span-4 text-muted-foreground font-mono">
-                    {formatDateTime(s.inicio_em)}
-                  </div>
-                  <div className="col-span-2 text-foreground font-mono tabular-nums">
-                    {formatDuration(s.duracao_segundos)}
-                  </div>
-                  <div className="col-span-2 flex justify-end">
-                    <OutcomeBadge value={s.estado} />
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        <ScrollArea className="h-[300px] w-full">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-xs border-b border-border text-muted-foreground select-none">
+              <tr className="border-b border-border/60">
+                <th className="h-10 px-5 text-left font-medium w-[35%]">Servidor</th>
+                <th className="h-10 px-4 text-left font-medium w-[30%]">Início</th>
+                <th className="h-10 px-4 text-left font-medium w-[18%]">Duração</th>
+                <th className="h-10 px-5 text-right font-medium w-[17%]">Estado</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/40">
+              {loading ? (
+                <tr>
+                  <td colSpan={4} className="py-14 text-center text-xs text-muted-foreground">
+                    <div className="flex items-center justify-center gap-2">
+                      <RefreshCw className="size-4 animate-spin text-primary" />
+                      <span>A carregar histórico...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : !sessions || sessions.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-14 text-center text-xs text-muted-foreground">
+                    Sem sessões registadas ainda.
+                  </td>
+                </tr>
+              ) : (
+                sessions.map((s) => (
+                  <tr
+                    key={s.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
+                    <td className="px-5 py-3.5 font-semibold text-foreground truncate max-w-[180px]">
+                      {s.servidor || "N/A"}
+                    </td>
+                    <td className="px-4 py-3.5 text-muted-foreground font-mono">
+                      {formatDateTime(s.inicio_em)}
+                    </td>
+                    <td className="px-4 py-3.5 text-foreground font-mono tabular-nums">
+                      {formatDuration(s.duracao_segundos)}
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="flex justify-end">
+                        <OutcomeBadge value={s.estado} />
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </ScrollArea>
       </CardContent>
 
       {total > limit && (

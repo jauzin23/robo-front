@@ -22,7 +22,7 @@ AppUpdatesURL={#AppURL}
 DefaultDirName={autopf}\VaiVarrer
 DefaultGroupName={#AppName}
 AllowNoIcons=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 OutputDir=Output
 OutputBaseFilename=VaiVarrer-Setup-{#AppVersion}
 SetupIconFile=..\build\windows\icon.ico
@@ -53,7 +53,7 @@ Type: filesandordirs; Name: "{localappdata}\VaiVarrer\updates"
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
 ; Lançar a app no final do setup

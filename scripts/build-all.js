@@ -25,7 +25,7 @@ const botRes = spawnSync("node", [path.join(__dirname, "build-bot.js")], {
   shell: true,
 });
 if (botRes.status !== 0) {
-  console.error("\n❌ Step 1 (Bot Build) failed.");
+  console.error("\nStep 1 (Bot Build) failed.");
   process.exit(botRes.status || 1);
 }
 
@@ -40,7 +40,7 @@ try {
     },
   );
 } catch (err) {
-  console.error("\n❌ Step 2 (Wails Desktop Build) failed.");
+  console.error("\nStep 2 (Wails Desktop Build) failed.");
   process.exit(1);
 }
 
@@ -55,14 +55,14 @@ const installerRes = spawnSync(
   },
 );
 if (installerRes.status !== 0) {
-  console.error("\n❌ Step 3 (Installer Build) failed.");
+  console.error("\nStep 3 (Installer Build) failed.");
   process.exit(installerRes.status || 1);
 }
 
 const elapsedSec = ((Date.now() - startTime) / 1000).toFixed(1);
 console.log("\n====================================================");
-console.log(`✅ Build Complete in ${elapsedSec}s!`);
+console.log(`Build Complete in ${elapsedSec}s!`);
 console.log(
-  `📦 Final Installer: vaivarrer-desktop/installer/Output/VaiVarrer-Setup-${cleanVersion}.exe`,
+  `Final Installer: vaivarrer-desktop/installer/Output/VaiVarrer-Setup-${cleanVersion}.exe`,
 );
 console.log("====================================================\n");

@@ -36,7 +36,6 @@ const sections = [
   { id: "running", label: "Durante a Sessão", icon: Play },
   { id: "gameplay", label: "Definições no Jogo", icon: SlidersHorizontal },
   { id: "safety", label: "Boas Práticas e Dicas", icon: ShieldCheck },
-  { id: "faq", label: "Perguntas Frequentes", icon: HelpCircle },
 ];
 
 export default function GuidePage() {
