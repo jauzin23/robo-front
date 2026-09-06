@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomBytes, createCipheriv, createHash } from "node:crypto";
+import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { requireRole } from "../middleware/auth.js";
@@ -28,6 +28,24 @@ function encryptModel(plainBuffer) {
     key_b64: key.toString("base64"),
     payload_b64: payload.toString("base64"),
   };
+}
+
+/**
+ * Desencripta um Buffer encriptado para armazenamento em disco com AES-256-GCM.
+ * Formato do buffer gravado pelo admin: [nonce 12B][ciphertext][authTag 16B]
+ */
+function decryptFromStorage(encryptedBuffer) {
+  const masterKey = Buffer.from(
+    createHash("sha256")
+      .update(process.env.JWT_SECRET ?? "change-me")
+      .digest(),
+  ); // 32 bytes
+  const nonce = encryptedBuffer.subarray(0, 12);
+  const authTag = encryptedBuffer.subarray(encryptedBuffer.length - 16);
+  const ciphertext = encryptedBuffer.subarray(12, encryptedBuffer.length - 16);
+  const decipher = createDecipheriv("aes-256-gcm", masterKey, nonce);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
 function sha256Hex(buf) {
@@ -127,7 +145,7 @@ export function modelsRoutes({ db }) {
         const { readFileSync } = await import("node:fs");
         const encryptedOnDisk = readFileSync(modelPath);
 
-        // 4. Verificar integridade SHA256
+        // 4. Verificar integridade SHA256 do ficheiro armazenado
         if (bot.sha256) {
           const actual = sha256Hex(encryptedOnDisk);
           if (actual !== bot.sha256)
@@ -136,12 +154,20 @@ export function modelsRoutes({ db }) {
               .json({ error: "Integridade do modelo falhou" });
         }
 
-        // 5. Gerar chave one-time por execução e re-encriptar
-        //    (O ficheiro em disco já é encriptado com chave mestra;
-        //     aqui geramos uma chave de sessão única para esta execução específica)
-        const { key_b64, payload_b64 } = encryptModel(encryptedOnDisk);
+        // 5. Desencriptar do armazenamento em disco para obter os bytes originais do modelo (.pt)
+        let plainModel;
+        try {
+          plainModel = decryptFromStorage(encryptedOnDisk);
+        } catch (decErr) {
+          // Caso o ficheiro em disco já seja .pt em bruto (legado)
+          plainModel = encryptedOnDisk;
+        }
 
-        // 6. Responder - o desktop Go passa estes dados ao Python via stdin
+        // 6. Gerar chave one-time por execução e encriptar para o cliente
+        //    O ficheiro nunca é gravado descriptografado no cliente; vai em RAM via stdin
+        const { key_b64, payload_b64 } = encryptModel(plainModel);
+
+        // 7. Responder - o desktop Go passa estes dados ao Python via stdin
         return res.json({
           session_key: key_b64, // chave AES-256 one-time (muda em CADA chamada)
           payload: payload_b64, // modelo encriptado com essa chave

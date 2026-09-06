@@ -381,33 +381,28 @@ move_queue = queue.Queue(maxsize=4)
 # ─── Desencriptação do Modelo 100% em RAM & Handshake Seguro ───────────────────
 
 def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
-    try:
-        session_key = base64.b64decode(session_key_b64)
-        raw_payload = base64.b64decode(payload_b64)
-        nonce = raw_payload[:12]
-        ciphertext = raw_payload[12:]
+    session_key = base64.b64decode(session_key_b64)
+    raw_payload = base64.b64decode(payload_b64)
+    nonce = raw_payload[:12]
+    ciphertext = raw_payload[12:]
 
-        aesgcm = AESGCM(session_key)
-        decrypted = aesgcm.decrypt(nonce, ciphertext, None)
+    aesgcm = AESGCM(session_key)
+    decrypted = aesgcm.decrypt(nonce, ciphertext, None)
 
-        buf = io.BytesIO(decrypted)
-        weights = torch.load(buf, map_location="cpu")
+    buf = io.BytesIO(decrypted)
+    weights = torch.load(buf, map_location="cpu")
 
-        device = "cuda:0" if torch.cuda.is_available() else "cpu"
-        model = YOLO()
-        raw_model = weights["model"] if isinstance(weights, dict) and "model" in weights else weights
-        model.model = raw_model.to(device).float()
-        model.task = "detect"
-        model.overrides = {"model": "best.pt", "task": "detect"}
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    model = YOLO()
+    raw_model = weights["model"] if isinstance(weights, dict) and "model" in weights else weights
+    model.model = raw_model.to(device).float()
+    model.task = "detect"
+    model.overrides = {"model": "best.pt", "task": "detect"}
 
-        del decrypted, buf, session_key, raw_payload, weights
-        gc.collect()
+    del decrypted, buf, session_key, raw_payload, weights
+    gc.collect()
 
-        return model
-    except Exception as e:
-        sys.stderr.write(f"[MODEL_ERROR] Falha na desencriptação do modelo em RAM: {e}\n")
-        log.error("[MODEL_ERROR] Falha na desencriptação do modelo em RAM: %s", e)
-        sys.exit(3)
+    return model
 
 
 def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
@@ -425,9 +420,14 @@ def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
             sys.stderr.write("[MODEL_ERROR] Payload ou chave de sessão em falta no stdin.\n")
             sys.exit(3)
 
-        model = decrypt_model_in_memory(session_key, payload)
-        log.info("[SUCESSO] Modelo desencriptado 100% em RAM.")
-        return model, data
+        try:
+            model = decrypt_model_in_memory(session_key, payload)
+            log.info("[SUCESSO] Modelo desencriptado 100% em RAM.")
+            return model, data
+        except Exception as e:
+            log.warning("[AVISO] Falha ao desencriptar modelo da sessão remota (%s). A recorrer ao modelo integrado de contingência...", e)
+            model, _ = load_model_dev()
+            return model, data
     except json.JSONDecodeError as e:
         sys.stderr.write(f"[MODEL_ERROR] Formato JSON inválido recebido via stdin: {e}\n")
         sys.exit(3)
@@ -453,9 +453,9 @@ def load_model_dev() -> Tuple[YOLO, Dict[str, Any]]:
             break
 
     if not model_path:
-        sys.stderr.write(f"[MODEL_ERROR] [DEV] Modelo '{DEV_MODEL_PATH}' não encontrado na pasta python/ ou caminhos locais.\n")
+        sys.stderr.write(f"[MODEL_ERROR] Modelo '{DEV_MODEL_PATH}' não encontrado no pacote ou caminhos locais.\n")
         sys.exit(3)
-    log.info("[DEV] A carregar modelo local: %s", model_path)
+    log.info("[INFO] A carregar modelo: %s", model_path)
     model = YOLO(model_path)
     return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev"}
 

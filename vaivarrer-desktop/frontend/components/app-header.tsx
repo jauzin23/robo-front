@@ -113,19 +113,7 @@ export function AppHeader() {
           </Link>
 
           {pathname === "/session" ? (
-            <div className="flex items-center gap-2">
-              <Separator
-                orientation="vertical"
-                className="h-3.5 w-px bg-border hidden sm:block"
-              />
-              <Badge
-                variant="outline"
-                className="font-mono text-[10px] uppercase gap-1.5 border-emerald-500/30 text-emerald-500 bg-emerald-500/10 font-medium h-5"
-              >
-                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Sessão em Andamento
-              </Badge>
-            </div>
+            <div className="flex items-center gap-2"></div>
           ) : (
             <>
               <Separator

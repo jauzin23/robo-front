@@ -244,7 +244,8 @@ export default function SessionPage() {
     } else if (exitCode === 3 || rawError.includes("[MODEL_ERROR]")) {
       setErrorInfo({
         title: "Erro no Modelo Neural",
-        message: rawError || "Falha ao carregar ou desencriptar o modelo de visão IA.",
+        message:
+          rawError || "Falha ao carregar ou desencriptar o modelo de visão IA.",
         hint: "Verifica se o modelo está acessível ou contacta o suporte.",
       });
     } else if (rawError.includes("[LICENSE_ERROR]")) {
@@ -256,8 +257,13 @@ export default function SessionPage() {
     } else {
       setErrorInfo({
         title: "O Agente Encerrou Inesperadamente",
-        message: rawError ? `Erro: ${rawError}` : "Ocorreu um erro durante a execução da automação.",
-        hint: exitCode !== undefined ? `Código de saída: ${exitCode}` : "Certifica-te de que o FiveM está ativo e tenta novamente.",
+        message: rawError
+          ? `Erro: ${rawError}`
+          : "Ocorreu um erro durante a execução da automação.",
+        hint:
+          exitCode !== undefined
+            ? `Código de saída: ${exitCode}`
+            : "Certifica-te de que o FiveM está ativo e tenta novamente.",
       });
     }
 
@@ -426,8 +432,13 @@ export default function SessionPage() {
                 Muda para a janela do jogo. A automação vai assumir o controlo
                 em{" "}
                 <span className="font-bold text-foreground">
-                  <NumberTicker value={countdown} className="font-bold text-foreground inline-block" />s
-                </span>.
+                  <NumberTicker
+                    value={countdown}
+                    className="font-bold text-foreground inline-block"
+                  />
+                  s
+                </span>
+                .
               </p>
               {targetWindowTitle && (
                 <div className="flex items-center justify-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
@@ -468,11 +479,8 @@ export default function SessionPage() {
                   </span>
                 </div>
                 <h3 className="text-xl font-bold tracking-tight text-foreground mt-0.5">
-                  Agente Ativo e a Varrer
+                  Agente ativo
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  A recolher pontos e a executar trabalho no servidor.
-                </p>
               </div>
 
               {/* Contador de Tempo Direto em Tipografia - SEM CARD */}
