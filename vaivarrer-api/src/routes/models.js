@@ -15,17 +15,17 @@ import { getEnv } from "../env.js";
  * Formato do payload: [nonce 12B][ciphertext][authTag 16B]
  */
 function encryptModel(plainBuffer) {
-  const key   = randomBytes(32);   // 256-bit one-time key — diferente em CADA execução
-  const nonce = randomBytes(12);   // 96-bit nonce
+  const key = randomBytes(32); // 256-bit one-time key - diferente em CADA execução
+  const nonce = randomBytes(12); // 96-bit nonce
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
 
   const encrypted = Buffer.concat([cipher.update(plainBuffer), cipher.final()]);
-  const authTag   = cipher.getAuthTag();
+  const authTag = cipher.getAuthTag();
 
   const payload = Buffer.concat([nonce, encrypted, authTag]);
 
   return {
-    key_b64:     key.toString("base64"),
+    key_b64: key.toString("base64"),
     payload_b64: payload.toString("base64"),
   };
 }
@@ -38,11 +38,11 @@ function sha256Hex(buf) {
 
 export function modelsRoutes({ db }) {
   const router = Router();
-  const env    = getEnv();
+  const env = getEnv();
   const modelsDir = process.env.MODELS_DIR ?? "/data/models";
 
   // ── GET /models  ────────────────────────────────────────────────────────────
-  // Lista servidores + bot mais recente de cada um (autenticado — clientes)
+  // Lista servidores + bot mais recente de cada um (autenticado - clientes)
   router.get("/", requireRole("cliente"), async (req, res) => {
     try {
       const result = await db.query(`
@@ -60,16 +60,20 @@ export function modelsRoutes({ db }) {
         ORDER BY s.name ASC
       `);
 
-      return res.json(result.rows.map(r => ({
-        id:         r.server_id,
-        name:       r.server_name,
-        logo_url:   r.logo_url,
-        latest_bot: r.bot_id ? {
-          id:         r.bot_id,
-          version:    r.version,
-          size_bytes: r.size_bytes,
-        } : null,
-      })));
+      return res.json(
+        result.rows.map((r) => ({
+          id: r.server_id,
+          name: r.server_name,
+          logo_url: r.logo_url,
+          latest_bot: r.bot_id
+            ? {
+                id: r.bot_id,
+                version: r.version,
+                size_bytes: r.size_bytes,
+              }
+            : null,
+        })),
+      );
     } catch (err) {
       return res.status(500).json({ error: "Falha ao procurar servidores" });
     }
@@ -78,69 +82,78 @@ export function modelsRoutes({ db }) {
   // ── POST /models/:serverId/session-payload  ─────────────────────────────────
   // Gera chave AES one-time, encripta o modelo e devolve tudo num payload único.
   // O bot Python recebe a chave + payload via stdin (nunca via disco).
-  router.post("/:serverId/session-payload", requireRole("cliente"), async (req, res) => {
-    const { serverId } = req.params;
+  router.post(
+    "/:serverId/session-payload",
+    requireRole("cliente"),
+    async (req, res) => {
+      const { serverId } = req.params;
 
-    try {
-      // 1. Validar licença ativa e HWID
-      const userRes = await db.query(
-        `SELECT id, hwid, chave_expira_em AS expira_em
+      try {
+        // 1. Validar licença ativa e HWID
+        const userRes = await db.query(
+          `SELECT id, hwid, chave_expira_em AS expira_em
          FROM usuarios WHERE id = $1 LIMIT 1`,
-        [req.auth.sub]
-      );
-      if (userRes.rowCount !== 1)
-        return res.status(403).json({ error: "Utilizador não encontrado" });
+          [req.auth.sub],
+        );
+        if (userRes.rowCount !== 1)
+          return res.status(403).json({ error: "Utilizador não encontrado" });
 
-      const user = userRes.rows[0];
-      if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
-        return res.status(403).json({ error: "Licença expirada" });
+        const user = userRes.rows[0];
+        if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
+          return res.status(403).json({ error: "Licença expirada" });
 
-      // 2. Obter modelo mais recente para este servidor
-      const botRes = await db.query(
-        `SELECT filename, sha256
+        // 2. Obter modelo mais recente para este servidor
+        const botRes = await db.query(
+          `SELECT filename, sha256
          FROM server_bots
          WHERE server_id = $1 AND is_latest = TRUE
          LIMIT 1`,
-        [serverId]
-      );
-      if (botRes.rowCount !== 1)
-        return res.status(404).json({ error: "Nenhum modelo disponível para este servidor" });
+          [serverId],
+        );
+        if (botRes.rowCount !== 1)
+          return res
+            .status(404)
+            .json({ error: "Nenhum modelo disponível para este servidor" });
 
-      const bot = botRes.rows[0];
-      const modelPath = join(modelsDir, serverId, bot.filename);
+        const bot = botRes.rows[0];
+        const modelPath = join(modelsDir, serverId, bot.filename);
 
-      if (!existsSync(modelPath))
-        return res.status(404).json({ error: "Ficheiro de modelo não encontrado no servidor" });
+        if (!existsSync(modelPath))
+          return res
+            .status(404)
+            .json({ error: "Ficheiro de modelo não encontrado no servidor" });
 
-      // 3. Ler ficheiro encriptado em disco (já foi encriptado no upload)
-      const { readFileSync } = await import("node:fs");
-      const encryptedOnDisk = readFileSync(modelPath);
+        // 3. Ler ficheiro encriptado em disco (já foi encriptado no upload)
+        const { readFileSync } = await import("node:fs");
+        const encryptedOnDisk = readFileSync(modelPath);
 
-      // 4. Verificar integridade SHA256
-      if (bot.sha256) {
-        const actual = sha256Hex(encryptedOnDisk);
-        if (actual !== bot.sha256)
-          return res.status(500).json({ error: "Integridade do modelo falhou" });
+        // 4. Verificar integridade SHA256
+        if (bot.sha256) {
+          const actual = sha256Hex(encryptedOnDisk);
+          if (actual !== bot.sha256)
+            return res
+              .status(500)
+              .json({ error: "Integridade do modelo falhou" });
+        }
+
+        // 5. Gerar chave one-time por execução e re-encriptar
+        //    (O ficheiro em disco já é encriptado com chave mestra;
+        //     aqui geramos uma chave de sessão única para esta execução específica)
+        const { key_b64, payload_b64 } = encryptModel(encryptedOnDisk);
+
+        // 6. Responder - o desktop Go passa estes dados ao Python via stdin
+        return res.json({
+          session_key: key_b64, // chave AES-256 one-time (muda em CADA chamada)
+          payload: payload_b64, // modelo encriptado com essa chave
+          server_id: serverId,
+          expires_in: 300, // sugestão de TTL em memória: 5 minutos
+        });
+      } catch (err) {
+        console.error("session-payload error:", err);
+        return res.status(500).json({ error: "Erro interno ao gerar payload" });
       }
-
-      // 5. Gerar chave one-time por execução e re-encriptar
-      //    (O ficheiro em disco já é encriptado com chave mestra;
-      //     aqui geramos uma chave de sessão única para esta execução específica)
-      const { key_b64, payload_b64 } = encryptModel(encryptedOnDisk);
-
-      // 6. Responder — o desktop Go passa estes dados ao Python via stdin
-      return res.json({
-        session_key: key_b64,       // chave AES-256 one-time (muda em CADA chamada)
-        payload:     payload_b64,   // modelo encriptado com essa chave
-        server_id:   serverId,
-        expires_in:  300,           // sugestão de TTL em memória: 5 minutos
-      });
-
-    } catch (err) {
-      console.error("session-payload error:", err);
-      return res.status(500).json({ error: "Erro interno ao gerar payload" });
-    }
-  });
+    },
+  );
 
   // ── POST /models/:serverId/heartbeat  ───────────────────────────────────────
   // O bot Python chama este endpoint a cada 5 minutos para confirmar licença ativa.
@@ -163,12 +176,12 @@ export function modelsRoutes({ db }) {
     if (userId) {
       userRes = await db.query(
         `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE id = $1 LIMIT 1`,
-        [userId]
+        [userId],
       );
     } else if (chave && typeof chave === "string" && chave.length >= 8) {
       userRes = await db.query(
         `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE chave = $1 LIMIT 1`,
-        [chave]
+        [chave],
       );
     } else {
       return res.status(401).json({ alive: false, reason: "unauthorized" });

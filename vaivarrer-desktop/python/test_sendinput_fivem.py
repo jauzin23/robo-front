@@ -1,5 +1,5 @@
 """
-VaiVarrer Bot — Versão Dev Standalone (Arquitetura 3D Angular & Leque Expansivo — PT-PT)
+VaiVarrer Bot - Versão Dev Standalone (Arquitetura 3D Angular & Leque Expansivo - PT-PT)
 =======================================================================================
 Características Principais:
 1. Rotação 100% Independente de Resolução & Aspect Ratio (1080p, 1440p, 4K, 21:9 Ultrawide).
@@ -611,7 +611,7 @@ def control_thread():
                 if state != "TRACKING":
                     state = "TRACKING"
                     log.info(
-                        ">>> ALVO BLOQUEADO [Conf: %.2f | Yaw: %+.1f°] — A iniciar aproximação...",
+                        ">>> ALVO BLOQUEADO [Conf: %.2f | Yaw: %+.1f°] - A iniciar aproximação...",
                         target.confidence,
                         target.yaw_angle_deg,
                     )
@@ -694,7 +694,7 @@ def control_thread():
 
 def main():
     print("=" * 75)
-    print("      VaiVarrer Bot — Versão Dev Standalone (Arquitetura 3D Angular)")
+    print("      VaiVarrer Bot - Versão Dev Standalone (Arquitetura 3D Angular)")
     print("      Aimbot Proporcional | Leque Expansivo | 100% SendInput Nativo")
     print("=" * 75)
 

@@ -73,7 +73,7 @@ export default function AuditoriaPage() {
         l.acao?.toLowerCase().includes(q) ||
         l.detalhes?.toLowerCase().includes(q) ||
         l.id_utilizador_afetado?.toLowerCase().includes(q) ||
-        l.id_administrador?.toLowerCase().includes(q)
+        l.id_administrador?.toLowerCase().includes(q),
     );
   }, [logs, globalFilter]);
 
@@ -96,7 +96,7 @@ export default function AuditoriaPage() {
         header: "Detalhes do Evento",
         cell: ({ row }) => (
           <span className="text-xs text-muted-foreground">
-            {row.original.detalhes || "—"}
+            {row.original.detalhes || "-"}
           </span>
         ),
       },
@@ -116,14 +116,18 @@ export default function AuditoriaPage() {
           const d = new Date(row.original.criado_em);
           return (
             <div className="flex flex-col font-mono text-xs text-muted-foreground">
-              <span className="text-foreground">{d.toLocaleDateString("pt-PT")}</span>
-              <span className="text-[10px]">{d.toLocaleTimeString("pt-PT")}</span>
+              <span className="text-foreground">
+                {d.toLocaleDateString("pt-PT")}
+              </span>
+              <span className="text-[10px]">
+                {d.toLocaleTimeString("pt-PT")}
+              </span>
             </div>
           );
         },
       },
     ],
-    []
+    [],
   );
 
   const table = useReactTable({
@@ -144,7 +148,8 @@ export default function AuditoriaPage() {
             Logs de Auditoria
           </h2>
           <p className="text-sm text-muted-foreground">
-            Registo histórico e imutável de todas as ações administrativas realizadas no sistema.
+            Registo histórico e imutável de todas as ações administrativas
+            realizadas no sistema.
           </p>
         </div>
 
@@ -182,7 +187,10 @@ export default function AuditoriaPage() {
                   <TableHead key={header.id}>
                     {header.isPlaceholder
                       ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
+                      : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
                   </TableHead>
                 ))}
               </TableRow>
@@ -191,7 +199,10 @@ export default function AuditoriaPage() {
           <TableBody>
             {loading && filteredData.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-32 text-center text-muted-foreground text-xs"
+                >
                   A carregar logs de auditoria...
                 </TableCell>
               </TableRow>
@@ -200,14 +211,20 @@ export default function AuditoriaPage() {
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
                     </TableCell>
                   ))}
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-32 text-center text-muted-foreground text-xs"
+                >
                   Nenhum log de auditoria registado.
                 </TableCell>
               </TableRow>
@@ -219,7 +236,8 @@ export default function AuditoriaPage() {
       {/* Pagination Footer */}
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <div>
-          Total de <strong>{filteredData.length}</strong> evento(s) registado(s).
+          Total de <strong>{filteredData.length}</strong> evento(s)
+          registado(s).
         </div>
         <div className="flex items-center gap-2">
           <Button

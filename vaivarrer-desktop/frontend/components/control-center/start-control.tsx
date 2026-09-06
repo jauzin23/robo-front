@@ -1,42 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
-  Bot,
   Check,
-  Loader2,
-  Play,
-  Square,
-  TriangleAlert,
   ChevronsUpDown,
   Monitor,
-  Sparkles,
-  Info,
-  ExternalLink,
+  Play,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Popover,
   PopoverContent,
@@ -51,743 +28,325 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import {
-  clienteSessaoIniciar,
-  getClientLicenseKey,
-  getClientAccessToken,
-  refreshClientAccessToken,
-  getDesktopInstallationId,
   getModels,
   type ServerInfo,
-  API_URL,
   resolveImageUrl,
 } from "@/lib/api";
-import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
-import { Start as StartBot, Stop as StopBot } from "@/wailsjs/go/bot/Service";
 import { CheckStatus } from "@/wailsjs/go/updater/Service";
 import { GetConfig, SetSelectedServer } from "@/wailsjs/go/config/Service";
-import { EventsOff, EventsOn } from "@/wailsjs/runtime/runtime";
+import { GetOpenWindows } from "@/wailsjs/go/app/Service";
+import type { app } from "@/wailsjs/go/models";
 
-function formatElapsed(ms: number) {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
-}
+type WindowEntry = app.WindowEntry;
 
 export function StartControl() {
-  const [open, setOpen] = useState(false);
-  const [step, setStep] = useState<0 | 1>(0);
+  const router = useRouter();
 
-  const [botRunning, setBotRunning] = useState(false);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [elapsed, setElapsed] = useState(0);
+  // Estados dos Servidores
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [servers, setServers] = useState<ServerInfo[]>([]);
-  const [serverStatuses, setServerStatuses] = useState<Record<string, string>>(
-    {},
-  );
+  const [serverStatuses, setServerStatuses] = useState<Record<string, string>>({});
   const [loadingServers, setLoadingServers] = useState(true);
-  const [comboOpen, setComboOpen] = useState(false);
+  const [serverComboOpen, setServerComboOpen] = useState(false);
 
-  // Erro estruturado do bot para feedback visual enriquecido
-  const [lastBotError, setLastBotError] = useState<{
-    type: "screen" | "window" | "license" | "generic";
-    title: string;
-    message: string;
-    details?: string;
-  } | null>(null);
-
-  const [botLogs, setBotLogs] = useState<
-    { level: "log" | "error"; line: string }[]
-  >([]);
-  const logsEndRef = useRef<HTMLDivElement | null>(null);
+  // Estados das Janelas
+  const [windows, setWindows] = useState<WindowEntry[]>([]);
+  const [selectedHwnd, setSelectedHwnd] = useState<number | null>(null);
+  const [loadingWindows, setLoadingWindows] = useState(false);
+  const [windowComboOpen, setWindowComboOpen] = useState(false);
 
   const selectedServer = useMemo(
     () => servers.find((s) => s.id === selectedServerId),
     [servers, selectedServerId],
   );
 
-  const steps = useMemo(
-    () => [
-      { key: 0 as const, label: "Orientações" },
-      { key: 1 as const, label: "A correr" },
-    ],
-    [],
+  const selectedWindow = useMemo(
+    () => windows.find((w) => w.hwnd === selectedHwnd),
+    [windows, selectedHwnd],
   );
 
+  // 1. Carregar servidores e definições
   useEffect(() => {
+    let active = true;
     setLoadingServers(true);
-    Promise.all([GetConfig(), getModels()])
+
+    const hasConfigService =
+      typeof window !== "undefined" && (window as any).go?.config?.Service?.GetConfig;
+    const configPromise = hasConfigService
+      ? GetConfig().catch(() => ({ selectedServerId: "" }))
+      : Promise.resolve({ selectedServerId: "" });
+
+    Promise.all([configPromise, getModels()])
       .then(async ([cfg, srvs]) => {
+        if (!active) return;
         setServers(srvs);
 
+        const hasUpdaterService =
+          typeof window !== "undefined" && (window as any).go?.updater?.Service?.CheckStatus;
         const statuses: Record<string, string> = {};
         await Promise.all(
           srvs.map(async (s) => {
-            statuses[s.id] = await CheckStatus(
-              s.id,
-              s.latest_bot?.version ?? "",
-            );
+            statuses[s.id] = hasUpdaterService
+              ? await CheckStatus(s.id, s.latest_bot?.version ?? "").catch(() => "ready")
+              : "ready";
           }),
         );
+        if (!active) return;
         setServerStatuses(statuses);
-        setSelectedServerId(cfg.selectedServerId || null);
+
+        if (cfg?.selectedServerId && srvs.some((s) => s.id === cfg.selectedServerId)) {
+          setSelectedServerId(cfg.selectedServerId);
+        } else {
+          const firstReady = srvs.find((s) => statuses[s.id] === "ready");
+          if (firstReady) {
+            setSelectedServerId(firstReady.id);
+            if (typeof window !== "undefined" && (window as any).go?.config?.Service?.SetSelectedServer) {
+              await SetSelectedServer(firstReady.id).catch(() => {});
+            }
+          }
+        }
       })
-      .catch(() => {})
-      .finally(() => setLoadingServers(false));
+      .catch((err) => {
+        console.error("Erro ao carregar configurações de servidores:", err);
+      })
+      .finally(() => {
+        if (active) setLoadingServers(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => {
-    if (!botRunning || startedAt === null) return;
-    const id = setInterval(() => {
-      setElapsed(Date.now() - startedAt);
-    }, 250);
-    return () => clearInterval(id);
-  }, [botRunning, startedAt]);
+  // 2. Carregar janelas ativas
+  const loadWindows = async () => {
+    try {
+      setLoadingWindows(true);
+      if (typeof window !== "undefined" && (window as any).go?.app?.Service?.GetOpenWindows) {
+        const list = await GetOpenWindows();
+        setWindows(list || []);
 
-  useEffect(() => {
-    if (!open) return;
-    if (typeof window === "undefined" || !window.runtime) return;
-
-    const offBotLog = EventsOn("bot:log", (payload: any) => {
-      const line =
-        typeof payload === "string" ? payload : JSON.stringify(payload);
-      setBotLogs((prev) => [...prev, { level: "log", line }]);
-    });
-
-    const offBotErr = EventsOn("bot:error", (payload: any) => {
-      const line =
-        typeof payload === "string" ? payload : JSON.stringify(payload);
-      setBotLogs((prev) => [...prev, { level: "error", line }]);
-
-      // Detetar erros estruturados vindos do executável
-      if (line.includes("[SCREEN_ERROR]")) {
-        setLastBotError({
-          type: "screen",
-          title: "Configuração do FiveM Incorreta",
-          message:
-            "O jogo precisa de estar em Ecrã Inteiro Exclusivo para o anti-cheat não bloquear o rato.",
-          details:
-            "Vai a ESC -> Definições -> Gráficos -> Tipo de Ecrã -> Seleciona 'Ecrã Inteiro' (Exclusive Fullscreen).",
-        });
-      } else if (line.includes("[WINDOW_ERROR]")) {
-        setLastBotError({
-          type: "window",
-          title: "Janela do FiveM Não Encontrada",
-          message:
-            "Abre o FiveM e entra no servidor antes de iniciar o agente.",
-        });
-      } else if (line.includes("[LICENSE_ERROR]")) {
-        setLastBotError({
-          type: "license",
-          title: "Validação de Licença Rejeitada",
-          message: line.replace(/\[.*?\]\s*/g, ""),
-        });
-      }
-    });
-
-    const offBotExit = EventsOn("bot:exit", async (payload: any) => {
-      setBotRunning(false);
-      setStartedAt(null);
-      setElapsed(0);
-      try {
-        await CloseOpenSessionBestEffort();
-      } catch (e) {
-        console.error("Failed to close session:", e);
-      }
-
-      const ok = !!payload?.ok;
-      const code = payload?.code;
-
-      if (!ok) {
-        if (code === 10) {
-          setLastBotError({
-            type: "screen",
-            title: "FiveM não está em Ecrã Inteiro",
-            message:
-              "Altera o modo de ecrã para 'Ecrã Inteiro' nas definições de gráficos do FiveM.",
-            details:
-              "ESC -> Definições -> Gráficos -> Tipo de Ecrã -> 'Ecrã Inteiro'.",
-          });
-        } else if (code === 6) {
-          setLastBotError({
-            type: "window",
-            title: "Janela do Jogo Não Detetada",
-            message:
-              "Certifica-te de que o FiveM está aberto e visível no ecrã.",
-          });
-        } else if (!lastBotError) {
-          setLastBotError({
-            type: "generic",
-            title: "O Bot Encerrou com Erro",
-            message:
-              payload?.error || "Ocorreu um problema durante a execução.",
-          });
+        const gameWin = list?.find((w) => w.is_game);
+        if (gameWin) {
+          setSelectedHwnd(gameWin.hwnd);
+        } else if (list && list.length > 0 && !selectedHwnd) {
+          setSelectedHwnd(list[0].hwnd);
         }
       }
-
-      toast(ok ? "Bot terminou com sucesso" : "Bot terminou com aviso", {
-        description: ok ? undefined : payload?.error,
-      });
-    });
-
-    return () => {
-      EventsOff("bot:log", "bot:error", "bot:exit");
-      void offBotLog;
-      void offBotErr;
-      void offBotExit;
-    };
-  }, [open, lastBotError]);
-
-  useEffect(() => {
-    return () => {
-      if (botRunning) {
-        StopBot().catch(() => {});
-        CloseOpenSessionBestEffort().catch(() => {});
-      }
-    };
-  }, [botRunning]);
-
-  useEffect(() => {
-    if (!open) return;
-    logsEndRef.current?.scrollIntoView({ block: "end" });
-  }, [open, botLogs.length]);
-
-  async function handleStartBot() {
-    setBotLogs([]);
-    setLastBotError(null);
-    try {
-      const licenseKey = await getClientLicenseKey();
-      if (!licenseKey) {
-        toast.error("Sem chave local. Inicia sessão novamente.");
-        return;
-      }
-      let accessToken = getClientAccessToken();
-      if (!accessToken) {
-        accessToken = await refreshClientAccessToken().catch(() => "");
-      }
-      await StartBot(licenseKey, API_URL, accessToken);
-      const hwid = await getDesktopInstallationId();
-      await clienteSessaoIniciar({
-        hwid: hwid,
-        servidor: selectedServer?.name,
-      });
-      setBotRunning(true);
-      setStartedAt(Date.now());
-      setElapsed(0);
-      setStep(1);
-      toast.success("Bot iniciado", { description: "Foca a janela do FiveM." });
-    } catch (e: any) {
-      if (botRunning) {
-        void CloseOpenSessionBestEffort();
-      }
-      toast.error("Não foi possível iniciar o bot", {
-        description: e?.message ?? String(e),
-      });
-    }
-  }
-
-  async function handleStopBot() {
-    try {
-      await StopBot();
-    } catch {
-      // ignore
+    } catch (e) {
+      console.warn("Não foi possível enumerar janelas:", e);
     } finally {
-      try {
-        await CloseOpenSessionBestEffort();
-      } catch (e) {
-        console.error("Failed to close session:", e);
-      }
-      setBotRunning(false);
-      setStartedAt(null);
-      setElapsed(0);
+      setLoadingWindows(false);
     }
-  }
+  };
+
+  useEffect(() => {
+    void loadWindows();
+  }, []);
+
+  const isServerReady = selectedServerId && serverStatuses[selectedServerId] === "ready";
+
+  const handleStartSession = () => {
+    if (!selectedServerId) {
+      toast.error("Seleciona um servidor primeiro.");
+      return;
+    }
+
+    const status = serverStatuses[selectedServerId];
+    if (status !== "ready") {
+      toast.error("O modelo deste servidor não está instalado.", {
+        description: "Vai à aba 'Servidores' para descarregar o motor correspondente.",
+      });
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("target_hwnd", String(selectedHwnd || 0));
+      sessionStorage.setItem("target_window_title", selectedWindow?.title || "");
+    }
+
+    router.push("/session");
+  };
 
   return (
-    <>
-      <Card className="rounded-xl border border-border bg-card shadow-xs">
-        <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-              <Bot className="size-5" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-semibold leading-none tracking-tight text-foreground">
-                  Agente de Automação
-                </h3>
-                {botRunning ? (
-                  <Badge
-                    variant="default"
-                    className="shrink-0 font-mono text-[10px] uppercase tracking-wider border-transparent bg-emerald-600 hover:bg-emerald-600 text-white"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span className="size-1.5 animate-pulse rounded-full bg-white" />
-                      A Correr ({formatElapsed(elapsed)})
-                    </span>
-                  </Badge>
-                ) : (
-                  <Badge
-                    variant="outline"
-                    className="font-mono text-[10px] uppercase tracking-wider"
-                  >
-                    Pronto
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {botRunning
-                  ? "Pressiona Q no jogo ou no botão para parar a qualquer momento."
-                  : "Modo 100% nativo SendInput ativo e calibrado."}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-3">
-            {!botRunning && (
-              <Popover open={comboOpen} onOpenChange={setComboOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={comboOpen}
-                    className="w-[200px] justify-between h-9 text-xs"
-                  >
-                    {selectedServer ? (
-                      <div className="flex items-center gap-2 overflow-hidden">
-                        <div className="relative size-5 shrink-0 overflow-hidden rounded-md border border-border">
-                          {selectedServer.logo_url ? (
-                            <img
-                              src={resolveImageUrl(selectedServer.logo_url)}
-                              alt=""
-                              className="size-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).style.display =
-                                  "none";
-                                (
-                                  e.target as HTMLImageElement
-                                ).parentElement!.classList.add(
-                                  "bg-secondary",
-                                  "flex",
-                                  "items-center",
-                                  "justify-center",
-                                );
-                                (
-                                  e.target as HTMLImageElement
-                                ).parentElement!.innerHTML =
-                                  `<span class="text-[8px] font-bold">${selectedServer.name.substring(0, 2).toUpperCase()}</span>`;
-                              }}
-                            />
-                          ) : (
-                            <div className="flex size-full items-center justify-center bg-secondary">
-                              <span className="text-[8px] font-bold">
-                                {selectedServer.name
-                                  .substring(0, 2)
-                                  .toUpperCase()}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                        <span className="truncate">{selectedServer.name}</span>
-                      </div>
-                    ) : (
-                      "Selecionar servidor..."
+    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        {/* Seletores: Servidor e Janela */}
+        <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          {/* Seletor de Servidor */}
+          <Popover open={serverComboOpen} onOpenChange={setServerComboOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="flex-1 flex items-center justify-between gap-3 h-11 px-3.5 rounded-xl border border-border/70 bg-background/50 hover:bg-muted/40 hover:border-border transition-colors text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Avatar className="size-6 border border-border/60 shrink-0">
+                    {selectedServer?.logo_url && (
+                      <AvatarImage
+                        src={resolveImageUrl(selectedServer.logo_url)}
+                        alt={selectedServer?.name || ""}
+                        className="object-cover"
+                      />
                     )}
-                    <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[200px] p-0" align="end">
-                  <Command>
-                    <CommandInput
-                      placeholder="Procurar servidor..."
-                      className="text-xs"
-                    />
-                    <CommandList>
-                      <CommandEmpty>Nenhum servidor encontrado.</CommandEmpty>
-                      <CommandGroup>
-                        {servers.map((server) => {
-                          const status =
-                            serverStatuses[server.id] || "not_installed";
-                          const isReady = status === "ready";
+                    <AvatarFallback className="text-[9px] font-semibold bg-muted">
+                      {selectedServer?.name ? selectedServer.name.substring(0, 2).toUpperCase() : "SV"}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="text-xs font-medium text-foreground truncate">
+                    {selectedServer ? selectedServer.name : "Selecionar servidor"}
+                  </span>
+                </div>
+                <ChevronsUpDown className="size-3.5 text-muted-foreground shrink-0 opacity-50" />
+              </button>
+            </PopoverTrigger>
 
-                          return (
-                            <CommandItem
-                              key={server.id}
-                              value={server.name}
-                              disabled={!isReady}
-                              onSelect={async () => {
-                                if (!isReady) return;
-                                setSelectedServerId(server.id);
-                                await SetSelectedServer(server.id);
-                                setComboOpen(false);
-                              }}
-                              className={cn(
-                                "flex items-center gap-2 text-xs",
-                                !isReady && "opacity-50 cursor-not-allowed",
-                              )}
-                            >
-                              <div className="relative size-5 shrink-0 overflow-hidden rounded-md border border-border">
-                                {server.logo_url ? (
-                                  <img
-                                    src={resolveImageUrl(server.logo_url)}
-                                    alt=""
-                                    className="size-full object-cover"
-                                    onError={(e) => {
-                                      (
-                                        e.target as HTMLImageElement
-                                      ).style.display = "none";
-                                      (
-                                        e.target as HTMLImageElement
-                                      ).parentElement!.classList.add(
-                                        "bg-secondary",
-                                        "flex",
-                                        "items-center",
-                                        "justify-center",
-                                      );
-                                      (
-                                        e.target as HTMLImageElement
-                                      ).parentElement!.innerHTML =
-                                        `<span class="text-[10px] font-bold">${server.name.substring(0, 2).toUpperCase()}</span>`;
-                                    }}
-                                  />
-                                ) : (
-                                  <div className="flex size-full items-center justify-center bg-secondary">
-                                    <span className="text-[10px] font-bold">
-                                      {server.name
-                                        .substring(0, 2)
-                                        .toUpperCase()}
-                                    </span>
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex flex-1 items-center justify-between min-w-0">
-                                <span className="truncate">{server.name}</span>
-                                {!isReady && (
-                                  <span className="text-[10px] text-destructive shrink-0 ml-1">
-                                    {status === "outdated"
-                                      ? "Desatualizado"
-                                      : "Não Instalado"}
-                                  </span>
-                                )}
-                              </div>
+            <PopoverContent className="w-[260px] p-0" align="start">
+              <Command>
+                <CommandInput placeholder="Procurar servidor..." className="text-xs" />
+                <CommandList>
+                  <CommandEmpty>Nenhum servidor encontrado.</CommandEmpty>
+                  <CommandGroup heading="Servidores Suportados">
+                    {servers.map((server) => {
+                      const status = serverStatuses[server.id] || "not_installed";
+                      const isReady = status === "ready";
+
+                      return (
+                        <CommandItem
+                          key={server.id}
+                          value={server.name}
+                          disabled={!isReady}
+                          onSelect={async () => {
+                            if (!isReady) return;
+                            setSelectedServerId(server.id);
+                            await SetSelectedServer(server.id);
+                            setServerComboOpen(false);
+                          }}
+                          className={cn(
+                            "flex items-center justify-between text-xs py-2 cursor-pointer",
+                            !isReady && "opacity-50 cursor-not-allowed",
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Avatar className="size-6 border border-border ring-1 ring-border/50 shrink-0">
+                              <AvatarImage
+                                src={resolveImageUrl(server.logo_url)}
+                                alt={server.name}
+                                className="object-cover"
+                              />
+                              <AvatarFallback className="bg-secondary text-[9px] font-bold text-foreground">
+                                {server.name.substring(0, 2).toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="truncate">{server.name}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isReady ? (
+                              <span className="text-[10px] text-destructive">
+                                {status === "outdated" ? "Atualizar" : "Instalar"}
+                              </span>
+                            ) : (
                               <Check
                                 className={cn(
-                                  "size-3.5 shrink-0",
-                                  selectedServerId === server.id
-                                    ? "opacity-100 text-primary"
-                                    : "opacity-0",
+                                  "size-3.5 text-primary",
+                                  selectedServerId === server.id ? "opacity-100" : "opacity-0",
                                 )}
                               />
-                            </CommandItem>
-                          );
-                        })}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
-            )}
+                            )}
+                          </div>
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
 
-            {!botRunning ? (
-              <div className="relative group">
-                <Button
-                  onClick={() => {
-                    setLastBotError(null);
-                    setOpen(true);
-                  }}
-                  disabled={
-                    !selectedServerId ||
-                    serverStatuses[selectedServerId!] !== "ready"
-                  }
-                  size="sm"
-                  className="w-full gap-2 text-xs font-semibold shadow-xs sm:w-auto h-9"
-                >
-                  <Play className="size-3.5 fill-current" />
-                  Iniciar Agente
-                </Button>
-                {(!selectedServerId ||
-                  serverStatuses[selectedServerId!] !== "ready") && (
-                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-48 p-2 bg-popover text-popover-foreground text-[10px] rounded-lg border border-border shadow-md text-center z-50">
-                    {!selectedServerId
-                      ? "Selecione um servidor primeiro"
-                      : "Descarregue o bot na aba Servidores primeiro"}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={handleStopBot}
-                className="w-full gap-2 text-xs font-semibold shadow-xs sm:w-auto h-9"
+          {/* Seletor de Janela */}
+          <Popover open={windowComboOpen} onOpenChange={setWindowComboOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="flex-1 flex items-center justify-between gap-3 h-11 px-3.5 rounded-xl border border-border/70 bg-background/50 hover:bg-muted/40 hover:border-border transition-colors text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
               >
-                <Square className="size-3.5 fill-current" />
-                Parar Agente
-              </Button>
-            )}
-          </div>
-        </div>
-      </Card>
-
-      <Dialog
-        open={open}
-        onOpenChange={async (next) => {
-          if (!next) {
-            await handleStopBot();
-            setStep(0);
-            setBotLogs([]);
-            setLastBotError(null);
-          }
-          setOpen(next);
-        }}
-      >
-        <DialogContent className="max-w-2xl overflow-hidden p-0 rounded-2xl border border-border bg-background shadow-lg">
-          <Tabs value={String(step)} className="flex h-full min-w-0 flex-col">
-            <div className="flex min-w-0 items-start justify-between gap-4 border-b border-border p-6 pb-4">
-              <DialogHeader className="min-w-0 flex flex-col gap-1.5 text-left w-full">
-                <DialogTitle className="text-base font-semibold">
-                  Iniciar Agente de Automação
-                </DialogTitle>
-                <DialogDescription className="text-xs text-muted-foreground">
-                  Confirma os detalhes do jogo antes de iniciar a sessão.
-                </DialogDescription>
-                <TabsList className="mt-3 grid w-full grid-cols-2">
-                  <TabsTrigger
-                    value="0"
-                    onClick={() => !botRunning && setStep(0)}
-                    className="text-xs gap-2"
-                  >
-                    <span className="flex size-4 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary">
-                      1
-                    </span>
-                    Orientações
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="1"
-                    disabled={!botRunning && step !== 1}
-                    className="text-xs gap-2"
-                  >
-                    <span className="flex size-4 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary">
-                      2
-                    </span>
-                    Consola em Direto
-                  </TabsTrigger>
-                </TabsList>
-              </DialogHeader>
-            </div>
-
-            <div className="min-h-0 min-w-0 flex-1 overflow-hidden p-6">
-              {/* PASSO 0: ORIENTAÇÕES & PRÉ-REQUISITOS */}
-              <TabsContent
-                value="0"
-                className="m-0 flex flex-col gap-5 min-w-0"
-              >
-                {lastBotError && (
-                  <Alert
-                    variant="destructive"
-                    className="border-destructive/30 bg-destructive/10"
-                  >
-                    <TriangleAlert className="size-4" />
-                    <AlertTitle className="text-sm font-semibold">
-                      {lastBotError.title}
-                    </AlertTitle>
-                    <AlertDescription className="mt-1 flex flex-col gap-1 text-xs">
-                      <span>{lastBotError.message}</span>
-                      {lastBotError.details && (
-                        <span className="font-mono font-medium text-destructive-foreground mt-1 rounded-md bg-destructive/15 p-2">
-                          {lastBotError.details}
-                        </span>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Instruções Rápidas:
-                  </p>
-                  <ul className="flex flex-col gap-1.5 text-xs text-muted-foreground pl-4 list-disc">
-                    <li>Mantém a janela do FiveM aberta e visível no ecrã.</li>
-                    <li>
-                      Posiciona o personagem no local inicial do trabalho de
-                      varredor.
-                    </li>
-                    <li>Logo que o agente iniciar, foca a janela do jogo.</li>
-                    <li>
-                      Para parar a qualquer momento, pressiona a tecla{" "}
-                      <span className="font-mono font-bold text-foreground">
-                        Q
-                      </span>{" "}
-                      no jogo.
-                    </li>
-                  </ul>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Monitor className="size-4 text-muted-foreground shrink-0" />
+                  <span className="text-xs font-medium text-foreground truncate">
+                    {selectedWindow ? selectedWindow.title : "Selecionar janela"}
+                  </span>
                 </div>
-
-                <div className="flex items-center justify-between border-t border-border pt-4">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setOpen(false)}
-                    className="text-xs"
+                <div className="flex items-center gap-1 shrink-0">
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void loadWindows();
+                    }}
+                    className="p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    title="Atualizar lista de janelas"
                   >
-                    Cancelar
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="gap-2 text-xs font-semibold"
-                    onClick={handleStartBot}
-                  >
-                    <Play className="size-3.5 fill-current" />
-                    Começar Agora
-                  </Button>
+                    <RefreshCw className={cn("size-3", loadingWindows && "animate-spin")} />
+                  </span>
+                  <ChevronsUpDown className="size-3.5 text-muted-foreground opacity-50" />
                 </div>
-              </TabsContent>
+              </button>
+            </PopoverTrigger>
 
-              {/* PASSO 1: A CORRER & CONSOLA EM TEMPO REAL */}
-              <TabsContent
-                value="1"
-                className="m-0 flex flex-col gap-5 min-w-0"
-              >
-                {lastBotError && !botRunning && (
-                  <Alert
-                    variant="destructive"
-                    className="border-destructive/30 bg-destructive/10"
+            <PopoverContent className="w-[280px] p-0" align="start">
+              <Command>
+                <div className="flex items-center justify-between border-b border-border pr-2">
+                  <CommandInput placeholder="Procurar janela..." className="text-xs border-0" />
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={loadWindows}
+                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                    title="Atualizar janelas"
                   >
-                    <TriangleAlert className="size-4" />
-                    <AlertTitle className="text-sm font-semibold">
-                      {lastBotError.title}
-                    </AlertTitle>
-                    <AlertDescription className="mt-1 flex flex-col gap-1 text-xs">
-                      <span>{lastBotError.message}</span>
-                      {lastBotError.details && (
-                        <span className="font-mono font-medium text-destructive-foreground mt-1 rounded-md bg-destructive/15 p-2">
-                          {lastBotError.details}
-                        </span>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex flex-col gap-0.5">
-                    <p className="text-xs font-semibold text-foreground">
-                      Consola de Monitorização
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {botRunning
-                        ? "Agente ativo e a analisar frames em tempo real."
-                        : "Agente inativo."}
-                    </p>
-                  </div>
-                  <Badge
-                    variant={botRunning ? "default" : "secondary"}
-                    className={cn(
-                      "font-mono text-[10px] uppercase tracking-wider",
-                      botRunning &&
-                        "bg-emerald-600 hover:bg-emerald-600 text-white",
-                    )}
-                  >
-                    {botRunning ? "a correr" : "parado"}
-                  </Badge>
+                    <RefreshCw className={cn("size-3", loadingWindows && "animate-spin")} />
+                  </span>
                 </div>
-
-                <div className="overflow-hidden rounded-xl border border-border bg-zinc-950 shadow-inner">
-                  <ScrollArea className="h-64">
-                    <div className="flex flex-col gap-1 p-3.5 font-mono text-xs">
-                      {botLogs.length === 0 ? (
-                        <p className="text-muted-foreground">
-                          [A aguardar mensagens do agente...]
-                        </p>
-                      ) : (
-                        botLogs.map((l, i) => {
-                          const isErr =
-                            l.level === "error" ||
-                            l.line.includes("[ERRO]") ||
-                            l.line.includes("[ERROR]") ||
-                            l.line.includes("ERROR");
-                          const isSuccess =
-                            l.line.includes("[SUCESSO]") ||
-                            l.line.includes("[OK]");
-                          const isInfo = l.line.includes("[INFO]");
-
-                          return (
-                            <div
-                              key={i}
-                              className={cn(
-                                "whitespace-pre-wrap break-all transition-colors",
-                                isErr && "text-rose-400 font-medium",
-                                isSuccess && "text-emerald-400",
-                                isInfo && "text-sky-300",
-                                !isErr &&
-                                  !isSuccess &&
-                                  !isInfo &&
-                                  "text-zinc-300",
-                              )}
-                            >
-                              {l.line}
-                            </div>
-                          );
-                        })
-                      )}
-                      <div ref={logsEndRef} />
-                    </div>
-                  </ScrollArea>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-border pt-4">
-                  <div className="text-xs text-muted-foreground">
-                    {botRunning && (
-                      <span>
-                        Pressiona{" "}
-                        <span className="font-mono font-bold text-foreground">
-                          Q
-                        </span>{" "}
-                        no jogo para parar
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {!botRunning ? (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setStep(0);
-                          }}
-                          className="text-xs"
-                        >
-                          Voltar
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="gap-2 text-xs font-semibold"
-                          onClick={handleStartBot}
-                        >
-                          <Play className="size-3.5 fill-current" />
-                          Tentar Novamente
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="gap-2 text-xs font-semibold shadow-xs"
-                        onClick={handleStopBot}
+                <CommandList>
+                  <CommandEmpty>Nenhuma janela encontrada.</CommandEmpty>
+                  <CommandGroup heading="Janelas Abertas">
+                    {windows.map((win) => (
+                      <CommandItem
+                        key={win.hwnd}
+                        value={win.title}
+                        onSelect={() => {
+                          setSelectedHwnd(win.hwnd);
+                          setWindowComboOpen(false);
+                        }}
+                        className="flex items-center justify-between text-xs py-2 cursor-pointer"
                       >
-                        <Square className="size-3.5 fill-current" />
-                        Parar Agente
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </TabsContent>
-            </div>
-          </Tabs>
-        </DialogContent>
-      </Dialog>
-    </>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Monitor className={cn("size-3.5 shrink-0", win.is_game ? "text-primary" : "text-muted-foreground")} />
+                          <span className="truncate">{win.title}</span>
+                        </div>
+                        {selectedHwnd === win.hwnd && (
+                          <Check className="size-3.5 text-primary shrink-0" />
+                        )}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        {/* Botão Primário: Iniciar Agente */}
+        <Button
+          onClick={handleStartSession}
+          disabled={!isServerReady}
+          size="lg"
+          className="h-11 px-6 rounded-xl text-xs font-semibold gap-2 shrink-0 shadow-xs cursor-pointer"
+        >
+          <Play className="size-3.5 fill-current" />
+          <span>Iniciar Agente</span>
+        </Button>
+      </div>
   );
 }

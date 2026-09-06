@@ -42,6 +42,11 @@ func (a *App) startup(ctx context.Context) {
 	a.Auth.Startup(ctx)
 	a.Updater.Startup(ctx)
 
+	// Clean up any stale session from prior abrupt termination
+	go func() {
+		_ = a.Auth.CloseOpenSessionBestEffort()
+	}()
+
 	// Link bot termination to session closure
 	a.Bot.OnExit = func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()

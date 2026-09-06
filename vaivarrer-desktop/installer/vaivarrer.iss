@@ -1,4 +1,4 @@
-; VaiVarrer Setup — Inno Setup Script
+; VaiVarrer Setup - Inno Setup Script
 ; Requer: Inno Setup 6.x
 ; Compilar: iscc vaivarrer.iss
 
@@ -41,11 +41,14 @@ Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-; Aplicação principal (Wails)
+; Aplicação principal autocontida (Wails Desktop UI com bot integrado via embed)
 Source: "..\build\bin\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
-; Bot Python (compilado com Nuitka — 100% nativo SendInput)
-Source: "..\python\{#BotExeName}"; DestDir: "{app}"; Flags: ignoreversion
+[UninstallDelete]
+; Limpar binários extraídos e caches da pasta privada da app
+Type: filesandordirs; Name: "{localappdata}\VaiVarrer\bin"
+Type: filesandordirs; Name: "{localappdata}\VaiVarrer\updates"
+
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"

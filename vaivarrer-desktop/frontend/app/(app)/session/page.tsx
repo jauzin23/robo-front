@@ -1,0 +1,594 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Bot,
+  CheckCircle2,
+  Loader2,
+  Monitor,
+  RotateCcw,
+  Square,
+  TriangleAlert,
+  Zap,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { AnimatedCircularProgressBar } from "@/components/ui/animated-circular-progress-bar";
+import { NumberTicker } from "@/components/ui/number-ticker";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  clienteSessaoIniciar,
+  getClientLicenseKey,
+  getClientAccessToken,
+  refreshClientAccessToken,
+  getDesktopInstallationId,
+  getModels,
+  type ServerInfo,
+  API_URL,
+  resolveImageUrl,
+} from "@/lib/api";
+import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
+import { StartWithWindow, Stop as StopBot } from "@/wailsjs/go/bot/Service";
+import { FocusWindow } from "@/wailsjs/go/app/Service";
+import { GetConfig } from "@/wailsjs/go/config/Service";
+import { EventsOff, EventsOn } from "@/wailsjs/runtime/runtime";
+
+function formatElapsed(ms: number) {
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+}
+
+type SessionState =
+  | "initializing"
+  | "countdown"
+  | "running"
+  | "stopped"
+  | "error";
+
+interface StructuredError {
+  title: string;
+  message: string;
+  hint: string;
+}
+
+export default function SessionPage() {
+  const router = useRouter();
+
+  const [sessionState, setSessionState] =
+    useState<SessionState>("initializing");
+  const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
+  const [targetHwnd, setTargetHwnd] = useState<number>(0);
+  const [targetWindowTitle, setTargetWindowTitle] = useState<string>("");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
+  const [countdown, setCountdown] = useState(5);
+  const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
+
+  // Refs para prevenir stale closures e garantir limpeza de recursos
+  const botRunningRef = useRef(false);
+  const sessionActiveRef = useRef(false);
+
+  // 1. Carregar servidor selecionado, HWND alvo e iniciar fluxo
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadAndPrepare() {
+      try {
+        if (typeof window !== "undefined") {
+          const storedHwnd = sessionStorage.getItem("target_hwnd");
+          const storedTitle =
+            sessionStorage.getItem("target_window_title") || "";
+          const parsedHwnd = storedHwnd ? parseInt(storedHwnd, 10) : 0;
+          setTargetHwnd(parsedHwnd);
+          setTargetWindowTitle(storedTitle);
+
+          if (parsedHwnd > 0) {
+            void FocusWindow(parsedHwnd);
+          }
+        }
+
+        const [cfg, srvs] = await Promise.all([GetConfig(), getModels()]);
+        const current =
+          srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
+
+        if (!isMounted) return;
+
+        if (!current) {
+          setErrorInfo({
+            title: "Nenhum Servidor Selecionado",
+            message:
+              "Precisas de selecionar um servidor antes de iniciar a automação.",
+            hint: "Volta ao Centro de Controlo e escolhe o teu servidor.",
+          });
+          setSessionState("error");
+          return;
+        }
+
+        setSelectedServer(current);
+        setSessionState("countdown");
+      } catch (err: any) {
+        if (!isMounted) return;
+        setErrorInfo({
+          title: "Erro de Configuração",
+          message: "Não foi possível carregar os dados de conexão do servidor.",
+          hint: "Verifica a tua ligação à internet e tenta novamente.",
+        });
+        setSessionState("error");
+      }
+    }
+
+    void loadAndPrepare();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // 2. Countdown de 5 segundos para dar tempo ao utilizador de dar Alt-Tab
+  useEffect(() => {
+    if (sessionState !== "countdown") return;
+
+    if (countdown > 0) {
+      const timer = setTimeout(() => {
+        setCountdown((c) => c - 1);
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+
+    // Quando o countdown atinge 0, inicia o bot
+    void launchBotProcess();
+  }, [sessionState, countdown]);
+
+  // 3. Atualizador de cronómetro enquanto ativo
+  useEffect(() => {
+    if (sessionState !== "running" || startedAt === null) return;
+    const interval = setInterval(() => {
+      setElapsed(Date.now() - startedAt);
+    }, 250);
+    return () => clearInterval(interval);
+  }, [sessionState, startedAt]);
+
+  // 4. Lançar o processo do bot com a janela alvo
+  async function launchBotProcess() {
+    try {
+      setErrorInfo(null);
+      const licenseKey = await getClientLicenseKey();
+      if (!licenseKey) {
+        setErrorInfo({
+          title: "Sessão Expirada",
+          message: "Não foi encontrada uma licença válida no teu dispositivo.",
+          hint: "Termina sessão e volta a entrar na tua conta.",
+        });
+        setSessionState("error");
+        return;
+      }
+
+      let accessToken = getClientAccessToken();
+      if (!accessToken) {
+        accessToken = await refreshClientAccessToken().catch(() => "");
+      }
+
+      // Foca a janela antes de iniciar se disponível
+      if (targetHwnd > 0) {
+        void FocusWindow(targetHwnd);
+      }
+
+      await StartWithWindow(licenseKey, API_URL, accessToken, targetHwnd);
+
+      const hwid = await getDesktopInstallationId();
+      await clienteSessaoIniciar({
+        hwid: hwid,
+        servidor: selectedServer?.name,
+      });
+
+      botRunningRef.current = true;
+      sessionActiveRef.current = true;
+
+      setStartedAt(Date.now());
+      setElapsed(0);
+      setSessionState("running");
+    } catch (err: any) {
+      const errMsg = err?.message || String(err);
+      handleExitFailure(errMsg);
+    }
+  }
+
+  // 5. Parar o bot de forma segura
+  async function handleStopBot() {
+    try {
+      botRunningRef.current = false;
+      await StopBot();
+    } catch (e) {
+      // ignore
+    } finally {
+      try {
+        await CloseOpenSessionBestEffort();
+      } catch (e) {
+        console.error("Erro ao fechar sessão:", e);
+      }
+      setFinalDuration(formatElapsed(elapsed));
+      setSessionState("stopped");
+      sessionActiveRef.current = false;
+    }
+  }
+
+  // 6. Conversor de erros técnicos para mensagens humanas
+  function handleExitFailure(rawError: string, exitCode?: number) {
+    botRunningRef.current = false;
+    sessionActiveRef.current = false;
+    setFinalDuration(formatElapsed(elapsed));
+
+    if (exitCode === 10 || rawError.includes("[SCREEN_ERROR]")) {
+      setErrorInfo({
+        title: "Modo de Ecrã Incorreto no FiveM",
+        message:
+          "O FiveM tem de estar em Ecrã Inteiro Exclusivo para o anti-cheat não bloquear o rato.",
+        hint: "No FiveM vai a: ESC → Definições → Gráficos → Tipo de Ecrã → escolhe 'Ecrã Inteiro' (Fullscreen).",
+      });
+    } else if (exitCode === 6 || rawError.includes("[WINDOW_ERROR]")) {
+      setErrorInfo({
+        title: "Janela do Jogo Não Detetada",
+        message: "O agente não conseguiu ligar-se à janela do jogo.",
+        hint: "Certifica-te de que o FiveM está aberto e visível no teu monitor antes de iniciar.",
+      });
+    } else if (exitCode === 3 || rawError.includes("[MODEL_ERROR]")) {
+      setErrorInfo({
+        title: "Erro no Modelo Neural",
+        message: rawError || "Falha ao carregar ou desencriptar o modelo de visão IA.",
+        hint: "Verifica se o modelo está acessível ou contacta o suporte.",
+      });
+    } else if (rawError.includes("[LICENSE_ERROR]")) {
+      setErrorInfo({
+        title: "Verificação de Licença Rejeitada",
+        message: "A tua chave de acesso não foi autorizada pelo servidor.",
+        hint: "Verifica se a tua licença está ativa ou contacta o suporte.",
+      });
+    } else {
+      setErrorInfo({
+        title: "O Agente Encerrou Inesperadamente",
+        message: rawError ? `Erro: ${rawError}` : "Ocorreu um erro durante a execução da automação.",
+        hint: exitCode !== undefined ? `Código de saída: ${exitCode}` : "Certifica-te de que o FiveM está ativo e tenta novamente.",
+      });
+    }
+
+    setSessionState("error");
+  }
+
+  // 7. Eventos do Wails (escuta erros e saída)
+  useEffect(() => {
+    if (typeof window === "undefined" || !(window as any).runtime) return;
+
+    let lastError = "";
+
+    const offBotErr = EventsOn("bot:error", (payload: any) => {
+      const line =
+        typeof payload === "string" ? payload : JSON.stringify(payload);
+      lastError = line;
+      if (
+        line.includes("[SCREEN_ERROR]") ||
+        line.includes("[WINDOW_ERROR]") ||
+        line.includes("[LICENSE_ERROR]") ||
+        line.includes("[MODEL_ERROR]")
+      ) {
+        handleExitFailure(line);
+      }
+    });
+
+    const offBotExit = EventsOn("bot:exit", (payload: any) => {
+      const ok = !!payload?.ok;
+      const code = payload?.code;
+      const error = payload?.error || lastError || "";
+      const stoppedByUser = !!payload?.stopped_by_user;
+
+      if (ok || code === 0 || stoppedByUser || !botRunningRef.current) {
+        // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
+        botRunningRef.current = false;
+        sessionActiveRef.current = false;
+        setFinalDuration(formatElapsed(elapsed));
+        setSessionState("stopped");
+        void CloseOpenSessionBestEffort();
+      } else {
+        handleExitFailure(error, code);
+      }
+    });
+
+    return () => {
+      if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
+        EventsOff("bot:error");
+        EventsOff("bot:exit");
+      }
+      void offBotErr;
+      void offBotExit;
+    };
+  }, [elapsed]);
+
+  // 8. GARANTIA ABSOLUTA DE PARAGEM: Cleanup ao desmontar a página e ao fechar a janela
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (botRunningRef.current) {
+        void StopBot();
+        void CloseOpenSessionBestEffort();
+      }
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      if (botRunningRef.current) {
+        void StopBot();
+        void CloseOpenSessionBestEffort();
+      }
+    };
+  }, []);
+
+  const handleGoBack = async () => {
+    if (botRunningRef.current) {
+      await handleStopBot();
+    }
+    router.push("/");
+  };
+
+  const handleRestart = () => {
+    setCountdown(5);
+    setErrorInfo(null);
+    setElapsed(0);
+    setStartedAt(null);
+    if (targetHwnd > 0) {
+      void FocusWindow(targetHwnd);
+    }
+    setSessionState("countdown");
+  };
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-[calc(100vh-80px)]">
+      {/* Barra de Topo: Voltar e Badge normal shadcn com Avatar do Servidor */}
+      <div className="w-full max-w-lg flex items-center justify-between mb-8">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={handleGoBack}
+          className="gap-2 text-xs text-muted-foreground hover:text-foreground -ml-2"
+        >
+          <ArrowLeft className="size-3.5" />
+          <span>Voltar ao Centro de Controlo</span>
+        </Button>
+
+        {selectedServer && (
+          <Badge
+            variant="outline"
+            className="gap-2 py-1 px-2.5 text-xs font-medium border-border"
+          >
+            <Avatar className="size-4 shrink-0 border border-border">
+              <AvatarImage
+                src={resolveImageUrl(selectedServer.logo_url)}
+                alt={selectedServer.name}
+                className="object-cover"
+              />
+              <AvatarFallback className="bg-secondary text-[7px] font-bold text-foreground">
+                {selectedServer.name.substring(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <span className="truncate max-w-[150px] text-foreground">
+              {selectedServer.name}
+            </span>
+          </Badge>
+        )}
+      </div>
+
+      <div className="w-full max-w-lg">
+        {/* ESTADO 1: INICIALIZAÇÃO */}
+        {sessionState === "initializing" && (
+          <Card className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4">
+            <Loader2 className="size-8 animate-spin text-primary opacity-80" />
+            <div className="flex flex-col gap-1">
+              <h3 className="text-base font-semibold text-foreground">
+                A preparar agente...
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                A carregar configurações de sessão.
+              </p>
+            </div>
+          </Card>
+        )}
+
+        {/* ESTADO 2: CONTAGEM DECRESCENTE (5 segundos para Alt-Tab) */}
+        {sessionState === "countdown" && (
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
+            <div className="flex items-center justify-center">
+              <AnimatedCircularProgressBar
+                max={5}
+                min={0}
+                value={countdown}
+                gaugePrimaryColor="hsl(var(--primary))"
+                gaugeSecondaryColor="hsl(var(--muted))"
+                className="size-24 text-3xl font-bold font-mono text-primary"
+              >
+                <span>{countdown}</span>
+              </AnimatedCircularProgressBar>
+            </div>
+
+            <div className="flex flex-col gap-1.5 max-w-sm">
+              <h3 className="text-lg font-semibold tracking-tight text-foreground">
+                Dá Alt+Tab para o FiveM agora
+              </h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Muda para a janela do jogo. A automação vai assumir o controlo
+                em{" "}
+                <span className="font-bold text-foreground">
+                  <NumberTicker value={countdown} className="font-bold text-foreground inline-block" />s
+                </span>.
+              </p>
+              {targetWindowTitle && (
+                <div className="flex items-center justify-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
+                  <Monitor className="size-3" />
+                  <span className="truncate max-w-[250px]">
+                    {targetWindowTitle}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleGoBack}
+              className="text-xs h-8 px-4 text-muted-foreground"
+            >
+              Cancelar
+            </Button>
+          </Card>
+        )}
+
+        {/* ESTADO 3: ATIVO E A CORRER (Design limpo, calmo e direto) */}
+        {sessionState === "running" && (
+          <Card className="rounded-2xl border border-border bg-card p-8 sm:p-10 shadow-xs">
+            <div className="flex flex-col items-center text-center gap-6">
+              {/* Ícone fixo limpo - sem pulsações irritantes */}
+              <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
+                <Bot className="size-7" />
+              </div>
+
+              {/* Título de Estado Humano */}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-center gap-2">
+                  <span className="size-2 rounded-full bg-emerald-500" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-emerald-500">
+                    Sessão em Andamento
+                  </span>
+                </div>
+                <h3 className="text-xl font-bold tracking-tight text-foreground mt-0.5">
+                  Agente Ativo e a Varrer
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  A recolher pontos e a executar trabalho no servidor.
+                </p>
+              </div>
+
+              {/* Contador de Tempo Direto em Tipografia - SEM CARD */}
+              <div className="flex flex-col items-center justify-center my-1">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Tempo Decorrido
+                </span>
+                <span className="font-mono text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                  {formatElapsed(elapsed)}
+                </span>
+              </div>
+
+              {/* Instrução Simples */}
+              <p className="text-xs text-muted-foreground">
+                Pressiona{" "}
+                <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
+                  Q
+                </kbd>{" "}
+                no FiveM para parar a qualquer momento.
+              </p>
+
+              {/* Botão de Paragem Proeminente */}
+              <Button
+                variant="destructive"
+                size="lg"
+                onClick={handleStopBot}
+                className="w-full sm:w-auto h-10 px-7 gap-2 text-xs font-semibold cursor-pointer"
+              >
+                <Square className="size-3.5 fill-current" />
+                <span>Parar Agente</span>
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        {/* ESTADO 4: SESSÃO TERMINADA NORMALMENTE */}
+        {sessionState === "stopped" && (
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
+            <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/20">
+              <CheckCircle2 className="size-7" />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <h3 className="text-xl font-bold text-foreground">
+                Sessão Concluída
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                O trabalho foi interrompido com sucesso.
+              </p>
+            </div>
+
+            {/* Duração Direta em Tipografia - SEM CARD */}
+            <div className="flex flex-col items-center justify-center">
+              <span className="text-[11px] uppercase font-medium text-muted-foreground">
+                Duração Total
+              </span>
+              <span className="font-mono text-4xl font-bold text-foreground tabular-nums mt-1">
+                {finalDuration}
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
+              <Button
+                variant="outline"
+                size="default"
+                onClick={handleGoBack}
+                className="w-full sm:w-auto text-xs h-10 px-5"
+              >
+                Voltar ao Centro de Controlo
+              </Button>
+
+              <Button
+                size="default"
+                onClick={handleRestart}
+                className="w-full sm:w-auto text-xs h-10 px-5 gap-2 font-semibold"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Iniciar Nova Sessão</span>
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        {/* ESTADO 5: CARTÃO DE ERRO CLARO E ACIONÁVEL */}
+        {sessionState === "error" && errorInfo && (
+          <Card className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 sm:p-10 shadow-xs flex flex-col items-center text-center gap-5">
+            <div className="flex flex-col gap-1 max-w-md">
+              <h3 className="text-lg font-bold text-foreground">
+                {errorInfo.title}
+              </h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {errorInfo.message}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
+              <Button
+                variant="outline"
+                size="default"
+                onClick={handleGoBack}
+                className="w-full sm:w-auto text-xs h-10 px-5"
+              >
+                Voltar
+              </Button>
+
+              <Button
+                size="default"
+                onClick={handleRestart}
+                className="w-full sm:w-auto text-xs h-10 px-5 font-semibold"
+              >
+                <RotateCcw className="size-3.5" />
+              </Button>
+            </div>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}

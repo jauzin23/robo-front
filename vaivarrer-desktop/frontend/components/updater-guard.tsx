@@ -31,6 +31,14 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let isMounted = true;
 
+    if (
+      typeof window === "undefined" ||
+      !(window as any).runtime ||
+      !(window as any).go?.updater?.Service
+    ) {
+      return;
+    }
+
     async function checkForUpdates() {
       try {
         const localVersion = await GetAppVersion().catch(() => "v1.0.0");
@@ -53,12 +61,14 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
             setLatestVersion(info.version);
 
             // Escutar progresso de download
-            const off = EventsOn("app:update:progress", (data: any) => {
-              if (!isMounted) return;
-              if (data && typeof data.progress === "number") {
-                setProgress(data.progress);
-              }
-            });
+            if ((window as any).runtime?.EventsOn) {
+              EventsOn("app:update:progress", (data: any) => {
+                if (!isMounted) return;
+                if (data && typeof data.progress === "number") {
+                  setProgress(data.progress);
+                }
+              });
+            }
 
             // Descarregar
             const destPath = await DownloadAppUpdate(API_URL, token, info);
@@ -79,7 +89,9 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
 
     return () => {
       isMounted = false;
-      EventsOff("app:update:progress");
+      if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
+        EventsOff("app:update:progress");
+      }
     };
   }, []);
 

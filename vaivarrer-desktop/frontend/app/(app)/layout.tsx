@@ -8,6 +8,7 @@ import { restoreSession, clienteMe, clearClientTokens } from "@/lib/api";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [allowed, setAllowed] = useState(false);
   const [checked, setChecked] = useState(false);
 
@@ -43,20 +44,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const isSessionPage = pathname === "/session";
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       <AppHeader />
       <div className="flex-1 overflow-y-auto">
         <main className="flex min-h-full flex-col">
           <div className="flex-1">{children}</div>
-          <footer className="mt-auto border-t border-border/60 bg-muted/20">
-            <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-2 px-6 py-3 text-xs text-muted-foreground sm:flex-row">
-              <p className="font-mono text-[11px]">
-                © {new Date().getFullYear()} · VaiVarrer
-              </p>
-              <p className="font-mono text-[11px]">by jauzin23</p>
-            </div>
-          </footer>
+          {!isSessionPage && (
+            <footer className="mt-auto border-t border-border/60 bg-muted/20">
+              <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-2 px-6 py-3 text-xs text-muted-foreground sm:flex-row">
+                <p className="font-mono text-[11px]">
+                  © {new Date().getFullYear()} · VaiVarrer
+                </p>
+                <p className="font-mono text-[11px]">by jauzin23</p>
+              </div>
+            </footer>
+          )}
         </main>
       </div>
     </div>

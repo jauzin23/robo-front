@@ -66,7 +66,10 @@ export function WindowControls({ className }: { className?: string }) {
   };
 
   return (
-    <div className={cn("flex items-center no-drag h-full select-none", className)}>
+    <div
+      className={cn("flex items-center no-drag h-full select-none", className)}
+      style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
+    >
       {/* Minimize Button */}
       <button
         type="button"

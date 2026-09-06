@@ -245,7 +245,7 @@ export default function DashboardPage() {
               <CardTitle className="flex items-center justify-between text-base font-semibold">
                 <span className="flex items-center gap-2">
                   <ServerIcon className="size-4.5 text-primary" />
-                  Servidores & Modelos
+                  Servidores e Modelos
                 </span>
                 <Link
                   href="/servidores"

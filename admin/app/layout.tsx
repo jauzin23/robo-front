@@ -13,8 +13,9 @@ const fontMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VaiVarrer — Admin Console",
-  description: "Painel de Administração e Gestão de Licenças, Servidores e Sessões",
+  title: "VaiVarrer Admin Console",
+  description:
+    "Painel de Administração e Gestão de Licenças, Servidores e Sessões",
 };
 
 export default function RootLayout({
@@ -30,7 +31,7 @@ export default function RootLayout({
         "antialiased",
         fontMono.variable,
         "font-sans",
-        inter.variable
+        inter.variable,
       )}
     >
       <body className="min-h-screen bg-background text-foreground">

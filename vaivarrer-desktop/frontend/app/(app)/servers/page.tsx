@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Layers, Loader2, RefreshCw, Server } from "lucide-react";
 import { toast } from "sonner";
+import { NumberTicker } from "@/components/ui/number-ticker";
 import { cn } from "@/lib/utils";
 
 export default function ServersPage() {
@@ -46,8 +47,18 @@ export default function ServersPage() {
           <h1 className="text-lg font-semibold tracking-tight text-foreground">
             Servidores GTA
           </h1>
-          <p className="text-xs text-muted-foreground">
-            Servidores suportados e versões de modelos neurais disponíveis.
+          <p className="text-xs text-muted-foreground flex items-center gap-1">
+            {!loading && servers.length > 0 && (
+              <>
+                <span className="font-semibold text-foreground">
+                  <NumberTicker
+                    value={servers.length}
+                    className="text-foreground font-semibold inline-block"
+                  />{" "}
+                  disponíveis
+                </span>
+              </>
+            )}
           </p>
         </div>
         <Button

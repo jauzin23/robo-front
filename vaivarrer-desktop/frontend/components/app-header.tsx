@@ -61,12 +61,18 @@ export function AppHeader() {
   useEffect(() => {
     fetchProfile();
 
+    if (typeof window === "undefined" || !(window as any).runtime?.EventsOn) {
+      return;
+    }
+
     const off = EventsOn("profile-updated", () => {
       fetchProfile();
     });
 
     return () => {
-      EventsOff("profile-updated");
+      if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
+        EventsOff("profile-updated");
+      }
       void off;
     };
   }, []);
@@ -106,33 +112,51 @@ export function AppHeader() {
             </span>
           </Link>
 
-          <Separator
-            orientation="vertical"
-            className="h-3.5 w-px bg-border hidden sm:block"
-          />
+          {pathname === "/session" ? (
+            <div className="flex items-center gap-2">
+              <Separator
+                orientation="vertical"
+                className="h-3.5 w-px bg-border hidden sm:block"
+              />
+              <Badge
+                variant="outline"
+                className="font-mono text-[10px] uppercase gap-1.5 border-emerald-500/30 text-emerald-500 bg-emerald-500/10 font-medium h-5"
+              >
+                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Sessão em Andamento
+              </Badge>
+            </div>
+          ) : (
+            <>
+              <Separator
+                orientation="vertical"
+                className="h-3.5 w-px bg-border hidden sm:block"
+              />
 
-          <nav className="hidden items-center gap-1 sm:flex no-drag">
-            {NAV.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "rounded-md px-3 py-1 text-xs font-medium transition-colors",
-                    active
-                      ? "bg-secondary text-foreground font-semibold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/50",
-                  )}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+              <nav className="hidden items-center gap-1 sm:flex no-drag">
+                {NAV.map((item) => {
+                  const active =
+                    item.href === "/"
+                      ? pathname === "/"
+                      : pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={cn(
+                        "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-secondary text-foreground font-semibold shadow-xs"
+                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/50",
+                      )}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </nav>
+            </>
+          )}
         </div>
 
         {/* Right: User Profile + Window Controls */}

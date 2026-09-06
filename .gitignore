@@ -59,7 +59,7 @@ desktop.ini
 vaivarrer-desktop/python/best.pt
 vaivarrer-desktop/python/yolov8n.pt
 
-# === AI TREINO — outputs temporários ===
+# === AI TREINO - outputs temporários ===
 ai-trainer/runs/
 
 # === DOCKER ===

@@ -33,7 +33,7 @@ const routeConfig: Record<
     icon: <KeyRoundIcon className="size-4 text-muted-foreground" />,
   },
   "/servidores": {
-    title: "Servidores GTA & Modelos AI",
+    title: "Servidores GTA e Modelos AI",
     subtitle: "Gestão de servidores e upload de pesos .pt encriptados",
     icon: <ServerIcon className="size-4 text-muted-foreground" />,
   },

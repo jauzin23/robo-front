@@ -1,11 +1,11 @@
 """
-VaiVarrer Bot — Agente de Automação Universal (Produção)
+VaiVarrer Bot - Agente de Automação Universal (Produção)
 =======================================================================================
 Compilado com Nuitka para C nativo (100% SendInput Nativo | Sem Driver Externo).
 
 Segurança:
 - Recebe credenciais de sessão e modelo encriptado via stdin (AES-256-GCM one-time key).
-- O modelo .pt NUNCA é gravado em disco — desencriptado 100% em RAM.
+- O modelo .pt NUNCA é gravado em disco - desencriptado 100% em RAM.
 - Validação contínua de HWID e Heartbeat de sessão a cada 300s.
 - Zero credenciais ou tokens em argumentos de linha de comando (Anti-Process Inspection).
 
@@ -18,6 +18,22 @@ Performance & Controlo:
 
 import sys
 import os
+
+# Desativar auto-update e auto-install do Ultralytics que travam no PyInstaller
+os.environ["ULTRALYTICS_AUTOINSTALL"] = "False"
+os.environ["YOLO_VERBOSE"] = "False"
+
+if sys.stdout:
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+if sys.stderr:
+    try:
+        sys.stderr.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+
 import io
 import gc
 import json
@@ -46,33 +62,52 @@ import torch
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from ultralytics import YOLO
 
-# ─── MODO DE DESENVOLVIMENTO ──────────────────────────────────────────────────
+# ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
 DEV_MODEL_PATH = "best.pt"
+CONFIDENCE_THRESHOLD = 0.50   # Confiança mínima para aceitar uma deteção YOLO
+YOLO_IMG_SIZE = 640           # Resolução de inferência YOLO
+YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
+FRAME_SCALE = 0.5             # Fator de redimensionamento antes da inferência (50%)
 
-# ─── Configurações de Calibração & Controlo ────────────────────────────────────
-YAW_COUNTS_PER_DEGREE = 7.0
-BASE_FOV_16_9 = 75.0
-CONFIDENCE_THRESHOLD = 0.50
-AIM_TOLERANCE_DEG = 1.2
-SPRINT_CONE_DEG = 6.0
+# ─── 2. DEADZONES DE MIRA & CONE DE MOVIMENTO ─────────────────────────────────
+# Ângulo abaixo do qual o rato não mexe - centro considerado "bom o suficiente"
+AIM_TOLERANCE_DEG = 2.5       # era 1.2° - elimina micro-tremores e hesitações
 
-# Passos Angulares Relativos em Graus (Leque Expansivo)
-SEARCH_PATTERN_STEPS = [-60.0, 60.0, 60.0, -120.0, -60.0, 240.0, 60.0, 180.0]
-SCAN_CONFIRMATION_FRAMES = 6
-COAST_DURATION = 0.35
+# Cone angular para ATIVAR corrida (W + Shift) - alargado para não congelar no sítio
+SPRINT_CONE_DEG = 12.0        # era 6.0° - bot agora corre enquanto alinha suavemente
 
-# Taxas de Captura & Prazos de Validade
+# Cone para DESATIVAR corrida (histerese - previne ligar/desligar brusco)
+SPRINT_RELEASE_CONE_DEG = 16.0
+
+# ─── 3. CALIBRAÇÃO DE CÂMARA & AIMBOT ─────────────────────────────────────────
+YAW_COUNTS_PER_DEGREE = 7.0   # Counts de rato por grau de yaw (calibrar por DPI/sens)
+BASE_FOV_16_9 = 75.0          # FOV horizontal base para ecrã 16:9
+MAX_AIM_STEP = 85             # Máximo de mickeys por ciclo de aimbot (anti-flick)
+
+# ─── 4. VARRIMENTO 360° (SWEEPING SEM PAUSA NO CENTRO) ────────────────────────
+# Padrão otimizado: cobre 360° completos sem parar no centro (0°) durante a transição
+# Esq(-60) → Dta(+120, sem parar a 0°) → Trás-Esq(-180) → Trás-Dta(+240) → Trás(+60) → Frente(+180)
+# Soma total: -60 + 120 - 180 + 240 + 60 + 180 = 360° ≡ 0° (regressa à orientação inicial)
+SEARCH_PATTERN_STEPS = [-60.0, 120.0, -180.0, 240.0, 60.0, 180.0]
+SCAN_CONFIRMATION_FRAMES = 4  # Frames limpos antes de avançar para o próximo setor
+COAST_DURATION = 0.35         # Segundos a manter avanço após perder o alvo de vista
+SWEEP_STEPS = 6               # Divisões por movimento de sweeping (suavidade)
+SWEEP_STEP_DELAY = 0.009      # Atraso (s) entre cada subdivição do sweeping
+
+# ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
 CAPTURE_FPS = 30
 CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
-FRAME_STALE_SEC = 0.25
-RESULT_STALE_SEC = 0.35
+FRAME_STALE_SEC = 0.25        # Frame descartado se mais antigo que este threshold
+RESULT_STALE_SEC = 0.35       # Resultado descartado se mais antigo que este threshold
 
-# DirectInput Scan Codes
+# ─── 6. DIRECTINPUT SCANCODES & AUTOMAÇÃO ─────────────────────────────────────
 SCANCODE_W = 0x11
 SCANCODE_E = 0x12
 SCANCODE_SPACE = 0x39
 SCANCODE_LSHIFT = 0x2A
+SPAM_E_INTERVAL = 0.05        # Intervalo (s) entre cada toque de E (interação)
+SPAM_SPACE_INTERVAL = 2.2     # Intervalo (s) entre cada salto (Space)
 
 # ─── Registo / Logging Estruturado para o Wails ────────────────────────────────
 logging.basicConfig(
@@ -227,10 +262,8 @@ def calculate_aimbot_turn(
     else:
         raw_mickeys = sign * (abs_angle * yaw_counts_per_deg)
 
-    MAX_AIM_STEP = 85
     mickeys = int(round(raw_mickeys))
     return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, mickeys))
-
 
 # ─── Tracker de Alvos com Histerese (Sticky Target) ───────────────────────────
 
@@ -293,7 +326,6 @@ class TargetTracker:
 
         return best_target
 
-
 # ─── Estruturas de Comunicação das Filas ──────────────────────────────────────
 
 @dataclass
@@ -345,7 +377,6 @@ class LatestQueue:
 capture_queue = LatestQueue()
 result_queue = LatestQueue()
 move_queue = queue.Queue(maxsize=4)
-
 
 # ─── Desencriptação do Modelo 100% em RAM & Handshake Seguro ───────────────────
 
@@ -406,14 +437,27 @@ def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
 
 
 def load_model_dev() -> Tuple[YOLO, Dict[str, Any]]:
-    model_path = os.path.join(os.path.dirname(__file__), DEV_MODEL_PATH)
-    if not os.path.exists(model_path):
-        sys.stderr.write(f"[MODEL_ERROR] [DEV] Modelo '{DEV_MODEL_PATH}' não encontrado na pasta python/\n")
+    candidates = [
+        getattr(sys, "_MEIPASS", "") and os.path.join(sys._MEIPASS, DEV_MODEL_PATH),
+        os.path.join(os.path.dirname(__file__), DEV_MODEL_PATH),
+        os.path.join(os.path.dirname(sys.executable), DEV_MODEL_PATH),
+        os.path.join(os.path.expandvars(r"%LOCALAPPDATA%\VaiVarrer\bin"), DEV_MODEL_PATH),
+        os.path.join(os.getcwd(), DEV_MODEL_PATH),
+        os.path.join(os.getcwd(), "vaivarrer-desktop", "python", DEV_MODEL_PATH),
+        os.path.join(r"C:\PROGRAMATION\robo-front\vaivarrer-desktop\python", DEV_MODEL_PATH),
+    ]
+    model_path = None
+    for c in candidates:
+        if c and os.path.exists(c):
+            model_path = c
+            break
+
+    if not model_path:
+        sys.stderr.write(f"[MODEL_ERROR] [DEV] Modelo '{DEV_MODEL_PATH}' não encontrado na pasta python/ ou caminhos locais.\n")
         sys.exit(3)
     log.info("[DEV] A carregar modelo local: %s", model_path)
     model = YOLO(model_path)
     return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev"}
-
 
 # ─── Validação de HWID, Licença & Heartbeat ───────────────────────────────────
 
@@ -499,9 +543,9 @@ def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_toke
                 sys.stderr.write("[LICENSE_ERROR] Licença expirada ou inválida no servidor.\n")
                 shutdown_event.set()
                 return
-            log.warning("[AVISO] [HEARTBEAT] Erro HTTP %d na verificação de sessão — nova tentativa em %ds.", e.code, INTERVAL)
+            log.warning("[AVISO] [HEARTBEAT] Erro HTTP %d na verificação de sessão - nova tentativa em %ds.", e.code, INTERVAL)
         except Exception:
-            log.warning("[AVISO] [HEARTBEAT] Falha na verificação de sessão — nova tentativa em %ds.", INTERVAL)
+            log.warning("[AVISO] [HEARTBEAT] Falha na verificação de sessão - nova tentativa em %ds.", INTERVAL)
 
 
 # ─── Janela de Jogo & Verificação de Ecrã Inteiro Exclusivo ────────────────────
@@ -573,19 +617,17 @@ def check_fivem_screen_type() -> Tuple[bool, str]:
 # ─── Worker Threads ───────────────────────────────────────────────────────────
 
 def spam_e_key():
-    INTERVAL = 0.05
     while not shutdown_event.is_set():
         if bot_active.wait(timeout=0.1):
             tap_key(SCANCODE_E, duration=0.015)
-            time.sleep(INTERVAL)
+            time.sleep(SPAM_E_INTERVAL)
 
 
 def spam_space_key():
-    INTERVAL = 2.2
     while not shutdown_event.is_set():
         if bot_active.wait(timeout=0.1):
             tap_key(SCANCODE_SPACE, duration=0.03)
-            time.sleep(INTERVAL)
+            time.sleep(SPAM_SPACE_INTERVAL)
 
 
 def mouse_move_thread():
@@ -597,7 +639,7 @@ def mouse_move_thread():
 
             if cmd.is_sweep:
                 is_moving_camera.set()
-                smooth_mouse_turn(cmd.delta_mickeys, steps=5, delay_per_step=0.009)
+                smooth_mouse_turn(cmd.delta_mickeys, steps=SWEEP_STEPS, delay_per_step=SWEEP_STEP_DELAY)
                 time.sleep(0.04)
                 is_moving_camera.clear()
             else:
@@ -605,31 +647,40 @@ def mouse_move_thread():
 
         except queue.Empty:
             continue
+        except Exception as e:
+            log.error("[MOUSE_ERROR] %s", e)
 
 
 def capture_thread(region_func):
     frame_counter = 0
-    with mss.mss() as sct:
-        while not shutdown_event.is_set():
-            t_start = time.perf_counter()
+    try:
+        with mss.mss() as sct:
+            while not shutdown_event.is_set():
+                try:
+                    t_start = time.perf_counter()
 
-            region = region_func()
-            if not region or region["width"] <= 100 or region["height"] <= 100:
-                time.sleep(0.05)
-                continue
+                    region = region_func()
+                    if not region or region["width"] <= 100 or region["height"] <= 100:
+                        time.sleep(0.05)
+                        continue
 
-            img = sct.grab(region)
-            frame = np.array(img)
-            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-            frame_counter += 1
+                    img = sct.grab(region)
+                    frame = np.array(img)
+                    frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+                    frame_counter += 1
 
-            capture_queue.put(
-                FrameData(frame=frame, frame_id=frame_counter, timestamp=time.perf_counter())
-            )
+                    capture_queue.put(
+                        FrameData(frame=frame, frame_id=frame_counter, timestamp=time.perf_counter())
+                    )
 
-            elapsed = time.perf_counter() - t_start
-            if elapsed < CAPTURE_INTERVAL:
-                time.sleep(CAPTURE_INTERVAL - elapsed)
+                    elapsed = time.perf_counter() - t_start
+                    if elapsed < CAPTURE_INTERVAL:
+                        time.sleep(CAPTURE_INTERVAL - elapsed)
+                except Exception as e:
+                    log.error("[CAPTURE_ERROR] Erro na captura de frame: %s", e)
+                    time.sleep(0.1)
+    except Exception as e:
+        log.exception("[FATAL_CAPTURE_ERROR] Falha ao inicializar mss: %s", e)
 
 
 def inference_thread(model):
@@ -644,15 +695,15 @@ def inference_thread(model):
             if time.perf_counter() - data.timestamp > FRAME_STALE_SEC:
                 continue
 
-            scale = 0.5
+            scale = FRAME_SCALE
             small_frame = cv2.resize(data.frame, (0, 0), fx=scale, fy=scale)
             orig_h, orig_w = data.frame.shape[:2]
 
             results = model(
                 small_frame,
                 conf=CONFIDENCE_THRESHOLD,
-                iou=0.45,
-                imgsz=640,
+                iou=YOLO_IOU,
+                imgsz=YOLO_IMG_SIZE,
                 verbose=False,
             )
 
@@ -687,6 +738,9 @@ def inference_thread(model):
 
         except queue.Empty:
             continue
+        except Exception as e:
+            log.error("[INFERENCE_ERROR] Erro na inferência YOLO: %s", e)
+            time.sleep(0.05)
 
 
 def control_thread():
@@ -726,7 +780,7 @@ def control_thread():
                 if state != "TRACKING":
                     state = "TRACKING"
                     log.info(
-                        "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) — A iniciar aproximação...",
+                        "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) - A iniciar aproximação...",
                         target.confidence,
                         target.yaw_angle_deg,
                     )
@@ -744,9 +798,13 @@ def control_thread():
                     except queue.Full:
                         pass
 
+                # Gating de movimento com histerese:
+                # Se desvio <= SPRINT_CONE_DEG (12.0°), ativa corrida W + Shift.
+                # Só desativa se afastar para além de SPRINT_RELEASE_CONE_DEG (16.0°),
+                # eliminando paragens bruscas e hesitações contínuas quando o alvo está quase alinhado.
                 if abs(target.yaw_angle_deg) <= SPRINT_CONE_DEG:
                     set_sprint(True)
-                else:
+                elif abs(target.yaw_angle_deg) > SPRINT_RELEASE_CONE_DEG:
                     set_sprint(False)
 
             else:
@@ -762,7 +820,7 @@ def control_thread():
                         bot_active.clear()
                         clean_frames_count = 0
                         search_step_index = 0
-                        log.info("[INFO] A iniciar varrimento em leque expansivo...")
+                        log.info("[INFO] A iniciar varrimento 360° em leque...")
 
                 if state == "SEARCHING":
                     if is_moving_camera.is_set():
@@ -795,6 +853,9 @@ def control_thread():
 
         except queue.Empty:
             continue
+        except Exception as e:
+            log.error("[CONTROL_ERROR] Erro na thread de controlo: %s", e)
+            time.sleep(0.05)
 
 
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
@@ -802,9 +863,10 @@ def control_thread():
 def main():
     set_dpi_awareness()
 
-    parser = argparse.ArgumentParser(description="VaiVarrer Bot — Produção")
+    parser = argparse.ArgumentParser(description="VaiVarrer Bot - Produção")
     parser.add_argument("--dev", action="store_true", help="Ativar modo de desenvolvimento local")
     parser.add_argument("--debug", action="store_true", help="Ativar logging de depuração")
+    parser.add_argument("--hwnd", type=int, default=0, help="HWND da janela alvo")
     args = parser.parse_args()
 
     if args.debug:
@@ -812,34 +874,47 @@ def main():
 
     is_dev = DEV_MODE or args.dev
 
-    # 1. Carregar Modelo & Dados de Sessão
+    # 1. Carregar Modelo IA & Dados de Sessão
     if is_dev:
         model, session_data = load_model_dev()
     else:
         model, session_data = load_session_and_model_from_stdin()
         verify_license_or_exit(session_data.get("license_key", ""), session_data.get("api_url", ""))
 
-    # 2. Localizar Janela do Jogo
-    log.info("[INFO] A procurar a janela do FiveM / GTA V...")
-    target_window = find_game_window()
+    # 2. Localizar Janela do Jogo (prioridade: janela selecionada pelo utilizador no Wails)
+    target_hwnd = args.hwnd or session_data.get("target_hwnd")
+    if target_hwnd and win32gui.IsWindow(int(target_hwnd)):
+        target_window = int(target_hwnd)
+        window_title = win32gui.GetWindowText(target_window)
+        log.info("[INFO] Janela de jogo ligada (selecionada no Wails): HWND=%d (%s)", target_window, window_title)
+    else:
+        log.info("[INFO] A procurar a janela do FiveM / GTA V...")
+        target_window = find_game_window()
 
-    if not target_window:
-        log.warning("[AVISO] Janela do FiveM não encontrada de imediato. A tentar janela ativa em 3s...")
-        time.sleep(3)
-        target_window = win32gui.GetForegroundWindow()
+        if not target_window:
+            log.warning("[AVISO] Janela do FiveM não encontrada de imediato. A tentar janela ativa...")
+            time.sleep(1)
+            target_window = win32gui.GetForegroundWindow()
 
-    if not target_window:
-        sys.stderr.write("[WINDOW_ERROR] Nenhuma janela do FiveM / GTA V encontrada aberta.\n")
-        sys.exit(6)
+        if not target_window:
+            if is_dev:
+                log.warning("[DEV] Nenhuma janela de jogo encontrada. A usar janela do ecrã principal para teste dev.")
+                target_window = win32gui.GetDesktopWindow()
+            else:
+                sys.stderr.write("[WINDOW_ERROR] Nenhuma janela do FiveM / GTA V encontrada aberta.\n")
+                sys.exit(6)
 
-    window_title = win32gui.GetWindowText(target_window)
-    log.info("[INFO] Janela de jogo ligada: HWND=%d (%s)", target_window, window_title)
+        window_title = win32gui.GetWindowText(target_window) if target_window else "Desktop"
+        log.info("[INFO] Janela de jogo ligada: HWND=%d (%s)", target_window, window_title)
 
     # 3. Verificação de Ecrã Inteiro Exclusivo (Windowed=0)
     is_screen_ok, screen_msg = check_fivem_screen_type()
     if not is_screen_ok:
-        sys.stderr.write(f"[SCREEN_ERROR] {screen_msg}\n")
-        sys.exit(10)
+        if is_dev:
+            log.warning("[DEV] [SCREEN_WARNING] %s (ignorado em modo dev)", screen_msg)
+        else:
+            sys.stderr.write(f"[SCREEN_ERROR] {screen_msg}\n")
+            sys.exit(10)
 
     log.info("[SUCESSO] Modo de ecrã verificado: %s", screen_msg)
 
@@ -850,7 +925,7 @@ def main():
         except Exception:
             return None
 
-    # 4. Iniciar Threads
+    # 4. Iniciar Threads de Operação
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
@@ -885,7 +960,7 @@ def main():
     try:
         while not shutdown_event.is_set():
             if keyboard.is_pressed("q"):
-                log.info("[INFO] Tecla Q premida — a encerrar bot...")
+                log.info("[INFO] Tecla Q premida - a encerrar bot...")
                 shutdown_event.set()
                 break
             time.sleep(0.05)
@@ -899,4 +974,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()

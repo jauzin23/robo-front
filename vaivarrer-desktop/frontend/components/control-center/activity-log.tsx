@@ -2,24 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw, History } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import { clienteSessoes, type ClienteSessao } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { NumberTicker } from "@/components/ui/number-ticker";
 import { cn } from "@/lib/utils";
 
 function formatDuration(totalSeconds: number) {
@@ -65,24 +58,52 @@ export function ActivityLog() {
   const [sessions, setSessions] = useState<ClienteSessao[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [page, setPage] = useState(1);
-  const limit = 8;
+  const limit = 20;
 
   useEffect(() => {
-    void loadSessions();
+    let active = true;
+
+    async function fetchData() {
+      setLoading(true);
+      try {
+        const data = await clienteSessoes(limit, (page - 1) * limit);
+        if (!active) return;
+
+        if (Array.isArray(data)) {
+          setSessions(data);
+          setTotal(data.length);
+        } else {
+          setSessions(data?.rows || []);
+          setTotal(data?.total || 0);
+        }
+      } catch (err) {
+        if (!active) return;
+        console.error("Failed to load sessions:", err);
+        setSessions([]);
+        setTotal(0);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void fetchData();
+
+    return () => {
+      active = false;
+    };
   }, [page]);
 
-  async function loadSessions() {
-    setLoading(true);
+  async function handleRefresh() {
+    setIsRefreshing(true);
     try {
       const data = await clienteSessoes(limit, (page - 1) * limit);
 
       if (Array.isArray(data)) {
-        // Legacy array format
         setSessions(data);
         setTotal(data.length);
       } else {
-        // New paginated object format
         setSessions(data?.rows || []);
         setTotal(data?.total || 0);
       }
@@ -91,9 +112,14 @@ export function ActivityLog() {
       setSessions([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      // Breve pausa para transição suave de rotação/estado
+      setTimeout(() => {
+        setIsRefreshing(false);
+      }, 350);
     }
   }
+
+  const totalPages = Math.ceil(total / limit) || 1;
 
   return (
     <Card className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -103,87 +129,122 @@ export function ActivityLog() {
             <History className="size-4 text-primary" />
             Histórico de Sessões
           </CardTitle>
-          <CardDescription className="text-xs">
-            {loading
-              ? "A carregar registos..."
-              : total > 0
-              ? `${total} sessões registadas`
-              : "Sem sessões registadas ainda."}
-          </CardDescription>
+          <div className="text-xs text-muted-foreground min-h-[1.25rem] flex items-center">
+            <AnimatePresence mode="wait">
+              {loading ? (
+                <motion.span
+                  key="loading"
+                  initial={{ opacity: 0, y: -2 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 2 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  A carregar registos...
+                </motion.span>
+              ) : isRefreshing ? (
+                <motion.span
+                  key="refreshing"
+                  initial={{ opacity: 0, y: -2 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 2 }}
+                  transition={{ duration: 0.2 }}
+                  className="text-primary font-medium flex items-center gap-1.5"
+                >
+                  <RefreshCw className="size-3 animate-spin" />
+                  A sincronizar registos...
+                </motion.span>
+              ) : (
+                <motion.span
+                  key={`loaded-${total}`}
+                  initial={{ opacity: 0, y: -2 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 2 }}
+                  transition={{ duration: 0.2 }}
+                  className="flex items-center gap-1"
+                >
+                  {total > 0 ? (
+                    <>
+                      <NumberTicker value={total} className="font-semibold text-foreground" />{" "}
+                      <span>{total === 1 ? "sessão registada" : "sessões registadas"}</span>
+                    </>
+                  ) : (
+                    "Sem sessões registadas ainda."
+                  )}
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
         <Button
           variant="outline"
           size="sm"
-          className="h-8 text-xs gap-1.5"
-          onClick={() => void loadSessions()}
-          disabled={loading}
+          className="h-8 text-xs gap-1.5 transition-all"
+          onClick={() => void handleRefresh()}
+          disabled={loading || isRefreshing}
         >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          Atualizar
+          <RefreshCw className={cn("size-3.5 transition-transform", (loading || isRefreshing) && "animate-spin text-primary")} />
+          <span>Atualizar</span>
         </Button>
       </CardHeader>
+
       <CardContent className="p-0">
-        <div className="max-h-[300px] overflow-y-auto">
-          <Table>
-            <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-xs">
-              <TableRow className="border-b border-border">
-                <TableHead className="pl-5 text-xs font-medium text-muted-foreground">
-                  Servidor
-                </TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground">
-                  Início
-                </TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground">
-                  Duração
-                </TableHead>
-                <TableHead className="pr-5 text-right text-xs font-medium text-muted-foreground">
-                  Estado
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!sessions || sessions.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={4}
-                    className="px-5 py-8 text-center text-xs text-muted-foreground"
-                  >
-                    {loading ? "A carregar histórico..." : "Sem sessões registadas ainda."}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                sessions.map((s) => (
-                  <TableRow key={s.id} className="transition-colors hover:bg-muted/30 border-b border-border/40">
-                    <TableCell className="pl-5 font-semibold text-foreground text-xs">
-                      {s.servidor || "N/A"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground font-mono text-xs">
-                      {formatDateTime(s.inicio_em)}
-                    </TableCell>
-                    <TableCell className="text-foreground font-mono text-xs tabular-nums">
-                      {formatDuration(s.duracao_segundos)}
-                    </TableCell>
-                    <TableCell className="pr-5 text-right">
-                      <OutcomeBadge value={s.estado} />
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+        {/* HEADER DA TABELA - FIXO FORA DO SCROLL CONTAINER */}
+        <div className="grid grid-cols-12 gap-3 px-5 py-3 border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground select-none">
+          <div className="col-span-4">Servidor</div>
+          <div className="col-span-4">Início</div>
+          <div className="col-span-2">Duração</div>
+          <div className="col-span-2 text-right">Estado</div>
+        </div>
+
+        {/* CONTAINER DO SCROLL */}
+        <div className="relative">
+          <div className="max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-border/40">
+            {loading ? (
+              <div className="px-5 py-10 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                <RefreshCw className="size-4 animate-spin text-primary" />
+                A carregar histórico...
+              </div>
+            ) : !sessions || sessions.length === 0 ? (
+              <div className="px-5 py-10 text-center text-xs text-muted-foreground">
+                Sem sessões registadas ainda.
+              </div>
+            ) : (
+              sessions.map((s) => (
+                <div
+                  key={s.id}
+                  className="grid grid-cols-12 gap-3 px-5 py-3.5 items-center hover:bg-muted/30 transition-colors text-xs"
+                >
+                  <div className="col-span-4 font-semibold text-foreground truncate">
+                    {s.servidor || "N/A"}
+                  </div>
+                  <div className="col-span-4 text-muted-foreground font-mono">
+                    {formatDateTime(s.inicio_em)}
+                  </div>
+                  <div className="col-span-2 text-foreground font-mono tabular-nums">
+                    {formatDuration(s.duracao_segundos)}
+                  </div>
+                  <div className="col-span-2 flex justify-end">
+                    <OutcomeBadge value={s.estado} />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </CardContent>
+
       {total > limit && (
         <div className="border-t border-border px-4 py-2.5 flex items-center justify-between bg-muted/20 text-xs">
-          <div className="text-[11px] text-muted-foreground font-mono">
-            Página {page} de {Math.ceil(total / limit)}
+          <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1">
+            Página <NumberTicker value={page} className="text-foreground font-semibold" /> de{" "}
+            <NumberTicker value={totalPages} className="text-foreground font-semibold" />
           </div>
           <div className="flex items-center gap-1.5">
             <Button
               variant="outline"
               size="sm"
               className="h-7 px-2.5 text-xs"
-              disabled={page === 1 || loading}
+              disabled={page === 1 || loading || isRefreshing}
               onClick={() => setPage((p) => p - 1)}
             >
               Anterior
@@ -192,7 +253,7 @@ export function ActivityLog() {
               variant="outline"
               size="sm"
               className="h-7 px-2.5 text-xs"
-              disabled={page >= Math.ceil(total / limit) || loading}
+              disabled={page >= totalPages || loading || isRefreshing}
               onClick={() => setPage((p) => p + 1)}
             >
               Próxima

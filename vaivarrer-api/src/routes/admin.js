@@ -9,7 +9,11 @@ import { createWriteStream } from "node:fs";
 // TODO: Adicionar requireRole("admin") quando auth for implementada.
 
 const MODELS_DIR = process.env.MODELS_DIR ?? "/data/models";
-const UPLOADS_DIR = process.env.UPLOADS_DIR ?? (process.env.DATA_DIR ? join(process.env.DATA_DIR, "uploads") : join(process.cwd(), "uploads"));
+const UPLOADS_DIR =
+  process.env.UPLOADS_DIR ??
+  (process.env.DATA_DIR
+    ? join(process.env.DATA_DIR, "uploads")
+    : join(process.cwd(), "uploads"));
 
 // ─── Encripta buffer com AES-256-GCM usando chave derivada da env ─────────────
 // Esta chave é a "chave mestra" que encripta os modelos em disco.
@@ -18,12 +22,12 @@ function encryptForStorage(plainBuffer) {
   const masterKey = Buffer.from(
     createHash("sha256")
       .update(process.env.JWT_SECRET ?? "change-me")
-      .digest()
+      .digest(),
   ); // 32 bytes
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", masterKey, nonce);
   const encrypted = Buffer.concat([cipher.update(plainBuffer), cipher.final()]);
-  const authTag   = cipher.getAuthTag();
+  const authTag = cipher.getAuthTag();
   return Buffer.concat([nonce, encrypted, authTag]);
 }
 
@@ -34,7 +38,7 @@ export function adminRoutes({ db }) {
   // LICENÇAS
   // ══════════════════════════════════════════════════════════════════════════
 
-  // GET /admin/licencas — Listar todas as licenças
+  // GET /admin/licencas - Listar todas as licenças
   router.get("/licencas", async (req, res) => {
     const { limit = 50, offset = 0, q } = req.query;
     const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
@@ -56,24 +60,28 @@ export function adminRoutes({ db }) {
        ${where}
        ORDER BY u.criado_em DESC
        LIMIT $1 OFFSET $2`,
-      params
+      params,
     );
 
     const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
-    return res.json({ rows: r.rows.map(({ total: _t, ...rest }) => rest), total });
+    return res.json({
+      rows: r.rows.map(({ total: _t, ...rest }) => rest),
+      total,
+    });
   });
 
-  // POST /admin/licencas — Criar licença manual (sem Discord)
+  // POST /admin/licencas - Criar licença manual (sem Discord)
   router.post("/licencas", async (req, res) => {
     const { nome_utilizador, tipo = "vitalicio", discord_id } = req.body;
-    if (!nome_utilizador) return res.status(400).json({ error: "nome_utilizador obrigatório" });
+    if (!nome_utilizador)
+      return res.status(400).json({ error: "nome_utilizador obrigatório" });
 
     const { randomBytes: rb } = await import("node:crypto");
     const chave = rb(24).toString("base64url");
 
     let expira_em = null;
-    if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7  * 86400000);
-    if (tipo === "um_mes")    expira_em = new Date(Date.now() + 30 * 86400000);
+    if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7 * 86400000);
+    if (tipo === "um_mes") expira_em = new Date(Date.now() + 30 * 86400000);
 
     const id = discord_id ?? `manual-${Date.now()}`;
 
@@ -81,42 +89,45 @@ export function adminRoutes({ db }) {
       await db.query(
         `INSERT INTO usuarios (id, nome_utilizador, chave, chave_tipo, chave_expira_em)
          VALUES ($1, $2, $3, $4, $5)`,
-        [id, nome_utilizador, chave, tipo, expira_em]
+        [id, nome_utilizador, chave, tipo, expira_em],
       );
       return res.status(201).json({ id, chave, tipo, expira_em });
     } catch (err) {
-      if (err.code === "23505") return res.status(409).json({ error: "ID já existe" });
+      if (err.code === "23505")
+        return res.status(409).json({ error: "ID já existe" });
       return res.status(500).json({ error: "Erro interno" });
     }
   });
 
-  // DELETE /admin/licencas/:id — Revogar licença (apaga HWID e expira agora)
+  // DELETE /admin/licencas/:id - Revogar licença (apaga HWID e expira agora)
   router.delete("/licencas/:id", async (req, res) => {
     await db.query(
       `UPDATE usuarios
        SET hwid = NULL, chave_expira_em = now() - interval '1 second'
        WHERE id = $1`,
-      [req.params.id]
+      [req.params.id],
     );
     return res.json({ ok: true });
   });
 
-  // PATCH /admin/licencas/:id/reset-hwid — Remove HWID (permite mudar de PC)
+  // PATCH /admin/licencas/:id/reset-hwid - Remove HWID (permite mudar de PC)
   router.patch("/licencas/:id/reset-hwid", async (req, res) => {
-    await db.query(`UPDATE usuarios SET hwid = NULL WHERE id = $1`, [req.params.id]);
+    await db.query(`UPDATE usuarios SET hwid = NULL WHERE id = $1`, [
+      req.params.id,
+    ]);
     return res.json({ ok: true });
   });
 
-  // PATCH /admin/licencas/:id/renovar — Renovar licença
+  // PATCH /admin/licencas/:id/renovar - Renovar licença
   router.patch("/licencas/:id/renovar", async (req, res) => {
     const { tipo = "um_mes" } = req.body;
     let expira_em = null;
-    if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7  * 86400000);
-    if (tipo === "um_mes")    expira_em = new Date(Date.now() + 30 * 86400000);
+    if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7 * 86400000);
+    if (tipo === "um_mes") expira_em = new Date(Date.now() + 30 * 86400000);
 
     await db.query(
       `UPDATE usuarios SET chave_tipo = $1, chave_expira_em = $2 WHERE id = $3`,
-      [tipo, expira_em, req.params.id]
+      [tipo, expira_em, req.params.id],
     );
     return res.json({ ok: true, expira_em });
   });
@@ -125,7 +136,7 @@ export function adminRoutes({ db }) {
   // SERVIDORES GTA
   // ══════════════════════════════════════════════════════════════════════════
 
-  // GET /admin/servidores — Listar servidores com modelos
+  // GET /admin/servidores - Listar servidores com modelos
   router.get("/servidores", async (req, res) => {
     const r = await db.query(`
       SELECT s.id, s.name, s.logo_url, s.ativo, s.criado_em,
@@ -148,11 +159,14 @@ export function adminRoutes({ db }) {
     return res.json(r.rows);
   });
 
-  // POST /admin/upload/logo — Upload direto de imagem para logótipo do servidor
+  // POST /admin/upload/logo - Upload direto de imagem para logótipo do servidor
   router.post("/upload/logo", async (req, res) => {
     try {
       const { data, filename } = req.body;
-      if (!data) return res.status(400).json({ error: "Campo 'data' (base64) é obrigatório" });
+      if (!data)
+        return res
+          .status(400)
+          .json({ error: "Campo 'data' (base64) é obrigatório" });
 
       const logosDir = join(UPLOADS_DIR, "logos");
       mkdirSync(logosDir, { recursive: true });
@@ -187,31 +201,53 @@ export function adminRoutes({ db }) {
       writeFileSync(filePath, buffer);
 
       const publicUrl = `/uploads/logos/${safeFilename}`;
-      return res.status(201).json({ url: publicUrl, filename: safeFilename, size_bytes: buffer.length });
+      return res
+        .status(201)
+        .json({
+          url: publicUrl,
+          filename: safeFilename,
+          size_bytes: buffer.length,
+        });
     } catch (err) {
       console.error("Logo upload error:", err);
-      return res.status(500).json({ error: "Falha ao gravar ficheiro de logótipo" });
+      return res
+        .status(500)
+        .json({ error: "Falha ao gravar ficheiro de logótipo" });
     }
   });
 
-  // POST /admin/servidores — Criar servidor
+  // POST /admin/servidores - Criar servidor
   router.post("/servidores", async (req, res) => {
     const { id, name, logo_url, ativo = true } = req.body;
-    if (!id || !name) return res.status(400).json({ error: "id e name são obrigatórios" });
+    if (!id || !name)
+      return res.status(400).json({ error: "id e name são obrigatórios" });
 
     try {
       await db.query(
         `INSERT INTO gta_servers (id, name, logo_url, ativo) VALUES ($1, $2, $3, $4)`,
-        [id.toLowerCase().trim(), name.trim(), logo_url ?? null, Boolean(ativo)]
+        [
+          id.toLowerCase().trim(),
+          name.trim(),
+          logo_url ?? null,
+          Boolean(ativo),
+        ],
       );
-      return res.status(201).json({ id: id.toLowerCase().trim(), name: name.trim(), logo_url, ativo: Boolean(ativo) });
+      return res
+        .status(201)
+        .json({
+          id: id.toLowerCase().trim(),
+          name: name.trim(),
+          logo_url,
+          ativo: Boolean(ativo),
+        });
     } catch (err) {
-      if (err.code === "23505") return res.status(409).json({ error: "Servidor já existe" });
+      if (err.code === "23505")
+        return res.status(409).json({ error: "Servidor já existe" });
       return res.status(500).json({ error: "Erro interno" });
     }
   });
 
-  // PATCH /admin/servidores/:id — Atualizar dados do servidor (nome, logo, estado)
+  // PATCH /admin/servidores/:id - Atualizar dados do servidor (nome, logo, estado)
   router.patch("/servidores/:id", async (req, res) => {
     const { id } = req.params;
     const { name, logo_url, ativo } = req.body;
@@ -233,30 +269,38 @@ export function adminRoutes({ db }) {
     }
 
     if (updates.length === 0) {
-      return res.status(400).json({ error: "Nenhum campo fornecido para atualização" });
+      return res
+        .status(400)
+        .json({ error: "Nenhum campo fornecido para atualização" });
     }
 
     try {
       const r = await db.query(
         `UPDATE gta_servers SET ${updates.join(", ")} WHERE id = $1 RETURNING id, name, logo_url, ativo`,
-        params
+        params,
       );
-      if (r.rowCount === 0) return res.status(404).json({ error: "Servidor não encontrado" });
+      if (r.rowCount === 0)
+        return res.status(404).json({ error: "Servidor não encontrado" });
       return res.json(r.rows[0]);
     } catch (err) {
       console.error("Server patch error:", err);
-      return res.status(500).json({ error: "Erro interno ao atualizar servidor" });
+      return res
+        .status(500)
+        .json({ error: "Erro interno ao atualizar servidor" });
     }
   });
 
-  // DELETE /admin/servidores/:id — Desativar ou eliminar permanentemente servidor
+  // DELETE /admin/servidores/:id - Desativar ou eliminar permanentemente servidor
   router.delete("/servidores/:id", async (req, res) => {
     const { id } = req.params;
     const { permanent } = req.query;
 
     try {
       if (permanent === "true") {
-        const bots = await db.query(`SELECT filename FROM server_bots WHERE server_id = $1`, [id]);
+        const bots = await db.query(
+          `SELECT filename FROM server_bots WHERE server_id = $1`,
+          [id],
+        );
         for (const b of bots.rows) {
           try {
             unlinkSync(join(MODELS_DIR, id, b.filename));
@@ -265,7 +309,9 @@ export function adminRoutes({ db }) {
         await db.query(`DELETE FROM gta_servers WHERE id = $1`, [id]);
         return res.json({ ok: true, permanent: true });
       } else {
-        await db.query(`UPDATE gta_servers SET ativo = FALSE WHERE id = $1`, [id]);
+        await db.query(`UPDATE gta_servers SET ativo = FALSE WHERE id = $1`, [
+          id,
+        ]);
         return res.json({ ok: true, ativo: false });
       }
     } catch (err) {
@@ -281,13 +327,15 @@ export function adminRoutes({ db }) {
   // Recebe o ficheiro .pt em raw body, encripta e guarda no volume.
   router.post("/servidores/:serverId/modelos/upload", async (req, res) => {
     const { serverId } = req.params;
-    const { version }  = req.query;
+    const { version } = req.query;
 
-    if (!version) return res.status(400).json({ error: "?version= é obrigatório" });
+    if (!version)
+      return res.status(400).json({ error: "?version= é obrigatório" });
 
     // Validar servidor existe
     const srvRes = await db.query(
-      `SELECT id FROM gta_servers WHERE id = $1 LIMIT 1`, [serverId]
+      `SELECT id FROM gta_servers WHERE id = $1 LIMIT 1`,
+      [serverId],
     );
     if (srvRes.rowCount === 0)
       return res.status(404).json({ error: "Servidor não encontrado" });
@@ -322,22 +370,25 @@ export function adminRoutes({ db }) {
       const filePath = join(serverDir, filename);
       writeFileSync(filePath, encryptedBuffer);
 
-      // Actualizar DB — remover is_latest de versões anteriores
-      await db.query(`UPDATE server_bots SET is_latest = FALSE WHERE server_id = $1`, [serverId]);
+      // Actualizar DB - remover is_latest de versões anteriores
+      await db.query(
+        `UPDATE server_bots SET is_latest = FALSE WHERE server_id = $1`,
+        [serverId],
+      );
       const r = await db.query(
         `INSERT INTO server_bots (server_id, version, filename, sha256, size_bytes, is_latest)
          VALUES ($1, $2, $3, $4, $5, TRUE)
          RETURNING id`,
-        [serverId, version, filename, sha256, encryptedBuffer.length]
+        [serverId, version, filename, sha256, encryptedBuffer.length],
       );
 
       return res.status(201).json({
-        id:       r.rows[0].id,
+        id: r.rows[0].id,
         version,
         filename,
         sha256,
         size_bytes: encryptedBuffer.length,
-        is_latest:  true,
+        is_latest: true,
       });
     } catch (err) {
       console.error("Model upload error:", err);
@@ -345,17 +396,22 @@ export function adminRoutes({ db }) {
     }
   });
 
-  // DELETE /admin/servidores/:serverId/modelos/:modelId — Apagar modelo
+  // DELETE /admin/servidores/:serverId/modelos/:modelId - Apagar modelo
   router.delete("/servidores/:serverId/modelos/:modelId", async (req, res) => {
     const r = await db.query(
       `DELETE FROM server_bots WHERE id = $1 AND server_id = $2 RETURNING filename`,
-      [req.params.modelId, req.params.serverId]
+      [req.params.modelId, req.params.serverId],
     );
-    if (r.rowCount === 0) return res.status(404).json({ error: "Modelo não encontrado" });
+    if (r.rowCount === 0)
+      return res.status(404).json({ error: "Modelo não encontrado" });
 
     const filename = r.rows[0].filename;
     const filePath = join(MODELS_DIR, req.params.serverId, filename);
-    try { unlinkSync(filePath); } catch (_) { /* ignora se ficheiro já não existe */ }
+    try {
+      unlinkSync(filePath);
+    } catch (_) {
+      /* ignora se ficheiro já não existe */
+    }
 
     return res.json({ ok: true });
   });
@@ -382,11 +438,14 @@ export function adminRoutes({ db }) {
        ${where}
        ORDER BY s.inicio_em DESC
        LIMIT $1 OFFSET $2`,
-      [lim, off]
+      [lim, off],
     );
 
     const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
-    return res.json({ rows: r.rows.map(({ total: _t, ...rest }) => rest), total });
+    return res.json({
+      rows: r.rows.map(({ total: _t, ...rest }) => rest),
+      total,
+    });
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -405,11 +464,14 @@ export function adminRoutes({ db }) {
        FROM logs_auditoria la
        ORDER BY la.criado_em DESC
        LIMIT $1 OFFSET $2`,
-      [lim, off]
+      [lim, off],
     );
 
     const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
-    return res.json({ rows: r.rows.map(({ total: _t, ...rest }) => rest), total });
+    return res.json({
+      rows: r.rows.map(({ total: _t, ...rest }) => rest),
+      total,
+    });
   });
 
   return router;

@@ -162,7 +162,7 @@ export default function SessoesPage() {
       },
       {
         accessorKey: "hwid",
-        header: "HWID & Janela",
+        header: "HWID e Janela",
         cell: ({ row }) => (
           <div className="flex flex-col font-mono text-xs">
             <span className="text-foreground">

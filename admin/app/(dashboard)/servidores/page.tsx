@@ -550,7 +550,7 @@ export default function ServidoresPage() {
             </div>
             <div>
               <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                Servidores GTA & Modelos AI
+                Servidores GTA e Modelos AI
               </h2>
               <p className="text-xs text-muted-foreground sm:text-sm">
                 Configuração de servidores, upload de ícones e pesos neurais
@@ -1469,7 +1469,7 @@ export default function ServidoresPage() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PencilIcon className="size-5 text-primary" />
-            Editar Servidor — {editServer?.name}
+            Editar Servidor - {editServer?.name}
           </DialogTitle>
           <DialogDescription>
             Atualize o nome de exibição, a imagem do logótipo ou o estado de

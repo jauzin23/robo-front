@@ -45,19 +45,43 @@ func AppHomeDir() string {
 	return dir
 }
 
-// BotExecutablePath returns the path to the universal Python bot (compiled with Nuitka).
+// BotExecutablePath returns the path to the universal Python bot.
 func BotExecutablePath() string {
+	candidates := []string{}
+
 	if exe, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "vaivarrer-bot.exe")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
-		}
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "vaivarrer-bot.exe"),
+			filepath.Join(exeDir, "bin", "vaivarrer-bot.exe"),
+			filepath.Join(exeDir, "..", "backend", "bot", "bin", "vaivarrer-bot.exe"),
+			filepath.Join(exeDir, "..", "..", "backend", "bot", "bin", "vaivarrer-bot.exe"),
+		)
 	}
+
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(wd, "backend", "bot", "bin", "vaivarrer-bot.exe"),
+			filepath.Join(wd, "..", "backend", "bot", "bin", "vaivarrer-bot.exe"),
+			filepath.Join(wd, "vaivarrer-bot.exe"),
+		)
+	}
+
+	candidates = append(candidates,
+		filepath.Join(AppHomeDir(), "bin", "vaivarrer-bot.exe"),
+		filepath.Join(AppHomeDir(), "bin", "vaivarrer-core.exe"),
+	)
+
 	if bd, err := FindBundleDir(); err == nil {
-		candidate := filepath.Join(bd, "bot", "vaivarrer-bot.exe")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
+		candidates = append(candidates, filepath.Join(bd, "bot", "vaivarrer-bot.exe"))
+	}
+
+	for _, c := range candidates {
+		if fi, err := os.Stat(c); err == nil && fi.Size() > 0 {
+			return c
 		}
 	}
+
 	return "vaivarrer-bot.exe"
 }
+

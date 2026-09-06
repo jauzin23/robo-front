@@ -1,39 +1,32 @@
-import type { Metadata } from "next"
-import { Geist, Geist_Mono } from "next/font/google"
-import { Analytics } from "@vercel/analytics/next"
-import { Toaster } from "@/components/ui/sonner"
-import { UpdaterGuard } from "@/components/updater-guard"
-import "./globals.css"
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { Toaster } from "@/components/ui/sonner";
+import { UpdaterGuard } from "@/components/updater-guard";
+import "./globals.css";
 
-const geistSans = Geist({
+const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-geist-sans",
-})
-
-const geistMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-geist-mono",
-})
+  variable: "--font-sans",
+});
 
 export const metadata: Metadata = {
   title: "VaiVarrer",
-  description: "Agente local de automação — captura, identifica e executa.",
-}
+  description: "Agente local de automação - captura, identifica e executa.",
+};
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode
+  children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-PT" className={`dark ${geistSans.variable} ${geistMono.variable} bg-background`}>
+    <html lang="pt-PT" className={`dark ${inter.variable} bg-background`}>
       <body className="font-sans antialiased">
-        <UpdaterGuard>
-          {children}
-        </UpdaterGuard>
+        <UpdaterGuard>{children}</UpdaterGuard>
         <Toaster position="top-right" />
         {process.env.NODE_ENV === "production" && <Analytics />}
       </body>
     </html>
-  )
+  );
 }

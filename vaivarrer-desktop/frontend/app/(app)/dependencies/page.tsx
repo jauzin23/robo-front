@@ -18,7 +18,7 @@ export default function DependenciesPage() {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-lg font-semibold tracking-tight text-foreground">
-          Compatibilidade &amp; Sistema
+          Compatibilidade e Sistema
         </h1>
         <p className="text-xs text-muted-foreground">
           O VaiVarrer opera 100% nativo no Windows, sem necessidade de drivers adicionais.
@@ -28,34 +28,34 @@ export default function DependenciesPage() {
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="border border-border bg-card shadow-xs rounded-xl">
           <CardHeader className="flex flex-row items-center justify-between p-5 pb-2">
-            <CardTitle className="text-sm font-semibold">Injeção Nativa</CardTitle>
+            <CardTitle className="text-sm font-semibold">Operação Autónoma</CardTitle>
             <ShieldCheck className="size-4 text-emerald-500" />
           </CardHeader>
           <CardContent className="flex flex-col gap-2 p-5 pt-0">
             <div>
               <Badge variant="default" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-transparent text-[10px] uppercase font-mono font-medium">
-                Ativo &amp; Pronto
+                Ativo e Pronto
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Win32 SendInput nativo com scancodes DirectInput (zero drivers de terceiros).
+              Execução direta e independente, sem instalação de controladores ou utilitários externos.
             </p>
           </CardContent>
         </Card>
 
         <Card className="border border-border bg-card shadow-xs rounded-xl">
           <CardHeader className="flex flex-row items-center justify-between p-5 pb-2">
-            <CardTitle className="text-sm font-semibold">Motor Neural</CardTitle>
+            <CardTitle className="text-sm font-semibold">Processamento Local</CardTitle>
             <Cpu className="size-4 text-emerald-500" />
           </CardHeader>
           <CardContent className="flex flex-col gap-2 p-5 pt-0">
             <div>
               <Badge variant="default" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-transparent text-[10px] uppercase font-mono font-medium">
-                100% em RAM
+                Em Tempo Real
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Desencriptação AES-256-GCM em memória sem qualquer gravação no disco.
+              Processamento instantâneo no teu computador, assegurando resposta imediata e privacidade.
             </p>
           </CardContent>
         </Card>
@@ -68,11 +68,11 @@ export default function DependenciesPage() {
           <CardContent className="flex flex-col gap-2 p-5 pt-0">
             <div>
               <Badge variant="outline" className="text-[10px] uppercase font-mono font-medium">
-                Ecrã Inteiro Exclusivo
+                Ecrã Inteiro
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Configura o FiveM em Ecrã Inteiro para evitar interferência do anti-cheat.
+              Configura o FiveM em Ecrã Inteiro para assegurar o controlo estável da câmara e do rato.
             </p>
           </CardContent>
         </Card>

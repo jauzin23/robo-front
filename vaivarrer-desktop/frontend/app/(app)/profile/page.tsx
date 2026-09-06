@@ -82,17 +82,18 @@ export default function ProfilePage() {
       const info = await CheckForAppUpdate(API_URL, token, appVersion);
       if (info && info.version && info.version !== appVersion) {
         setUpdateAvailable(info);
-        toast.info(`Nova versao ${info.version} disponivel!`, {
-          description: info.name || "Podes descarregar e aplicar a atualizacao agora.",
+        toast.info(`Nova versão ${info.version} disponivel!`, {
+          description:
+            info.name || "Podes descarregar e aplicar a atualização agora.",
         });
       } else {
         setUpdateAvailable(null);
-        toast.success("Aplicacao atualizada", {
-          description: `Ja estas a utilizar a versao mais recente (${appVersion}).`,
+        toast.success("Nenhuma atualização disponível", {
+          description: `Já estás a utilizar a versão mais recente (${appVersion}).`,
         });
       }
     } catch {
-      toast.info("A tua aplicacao ja se encontra na versao estavel mais recente.");
+      toast.info("A tua aplicação já se encontra na versão mais recente.");
     } finally {
       setCheckingUpdate(false);
     }
@@ -102,11 +103,15 @@ export default function ProfilePage() {
     if (!updateAvailable) return;
     setDownloadingUpdate(true);
     try {
-      toast.loading("A descarregar instalador de atualizacao...", { id: "update-toast" });
+      toast.loading("A descarregar a atualização...", {
+        id: "update-toast",
+      });
       const token = getClientAccessToken();
       const destPath = await DownloadAppUpdate(API_URL, token, updateAvailable);
       if (destPath) {
-        toast.success("Atualizacao pronta. A reiniciar aplicacao...", { id: "update-toast" });
+        toast.success("Atualização pronta. A reiniciar aplicação...", {
+          id: "update-toast",
+        });
         await InstallAppUpdate(destPath);
       }
     } catch (err: any) {
@@ -135,9 +140,16 @@ export default function ProfilePage() {
     }
     setSaving(true);
     try {
-      const updated = await clienteAtualizarPerfil({ nome_utilizador: username.trim() });
+      const updated = await clienteAtualizarPerfil({
+        nome_utilizador: username.trim(),
+      });
       setPerfil((prev) => ({ ...(prev ?? updated), ...updated }));
-      EventsEmit("profile-updated");
+      if (
+        typeof window !== "undefined" &&
+        (window as any).runtime?.EventsEmit
+      ) {
+        EventsEmit("profile-updated");
+      }
       toast.success("Perfil atualizado com sucesso!");
     } catch (err: any) {
       toast.error(err.message || "Falha ao guardar alteracoes");
@@ -158,19 +170,19 @@ export default function ProfilePage() {
     perfil?.chave_tipo === "vitalicio"
       ? "Vitalicio"
       : perfil?.chave_tipo === "um_mes"
-      ? "1 Mes"
-      : perfil?.chave_tipo === "uma_semana"
-      ? "1 Semana"
-      : perfil?.chave_tipo ?? null;
+        ? "1 Mes"
+        : perfil?.chave_tipo === "uma_semana"
+          ? "1 Semana"
+          : (perfil?.chave_tipo ?? null);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-lg font-semibold tracking-tight text-foreground">
-          Conta &amp; Licença
+          Conta e licença
         </h1>
         <p className="text-xs text-muted-foreground">
-          Dados de acesso e estado da tua licença de software.
+          Dados e estado da tua licença.
         </p>
       </div>
 
@@ -204,7 +216,10 @@ export default function ProfilePage() {
             {loading ? (
               <Skeleton className="h-3 w-20 inline-block" />
             ) : perfil?.criado_em ? (
-              <span>Membro desde {new Date(perfil.criado_em).toLocaleDateString("pt-PT")}</span>
+              <span>
+                Membro desde{" "}
+                {new Date(perfil.criado_em).toLocaleDateString("pt-PT")}
+              </span>
             ) : null}
           </div>
         </div>
@@ -215,7 +230,9 @@ export default function ProfilePage() {
         <CardHeader className="border-b border-border p-4 sm:p-5">
           <div className="flex items-center gap-2">
             <User className="size-4 text-primary shrink-0" />
-            <CardTitle className="text-sm font-semibold">Dados do Perfil</CardTitle>
+            <CardTitle className="text-sm font-semibold">
+              Dados do Perfil
+            </CardTitle>
           </div>
           <CardDescription className="text-xs">
             Nome visível na aplicação.
@@ -223,7 +240,10 @@ export default function ProfilePage() {
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="profile-username" className="text-xs font-medium text-foreground">
+            <label
+              htmlFor="profile-username"
+              className="text-xs font-medium text-foreground"
+            >
               Nome de Utilizador
             </label>
             <Input
@@ -258,7 +278,9 @@ export default function ProfilePage() {
         <CardHeader className="border-b border-border p-4 sm:p-5">
           <div className="flex items-center gap-2">
             <KeyRound className="size-4 text-primary shrink-0" />
-            <CardTitle className="text-sm font-semibold">Chave de Licença</CardTitle>
+            <CardTitle className="text-sm font-semibold">
+              Chave de Licença
+            </CardTitle>
           </div>
           <CardDescription className="text-xs">
             Chave criptográfica vinculada a este computador.
@@ -315,7 +337,7 @@ export default function ProfilePage() {
         <CardHeader className="border-b border-border p-4 sm:p-5">
           <div className="flex items-center gap-2">
             <Laptop className="size-4 text-primary shrink-0" />
-            <CardTitle className="text-sm font-semibold">Aplicação &amp; Versão</CardTitle>
+            <CardTitle className="text-sm font-semibold">Aplicação</CardTitle>
           </div>
           <CardDescription className="text-xs">
             Versão instalada e verificação de atualizações.
@@ -324,12 +346,13 @@ export default function ProfilePage() {
         <CardContent className="p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary font-bold text-xs">
-                VV
-              </div>
               <div className="flex flex-col gap-0.5">
-                <p className="text-xs font-semibold text-foreground">VaiVarrer Desktop</p>
-                <p className="text-[11px] text-muted-foreground font-mono">{appVersion}</p>
+                <p className="text-xs font-semibold text-foreground">
+                  VaiVarrer Desktop
+                </p>
+                <p className="text-[11px] text-muted-foreground font-mono">
+                  {appVersion}
+                </p>
               </div>
             </div>
             {updateAvailable ? (
@@ -344,7 +367,9 @@ export default function ProfilePage() {
                 ) : (
                   <Download className="size-3.5" />
                 )}
-                {downloadingUpdate ? "A atualizar..." : `Atualizar para ${updateAvailable.version}`}
+                {downloadingUpdate
+                  ? "A atualizar..."
+                  : `Atualizar para ${updateAvailable.version}`}
               </Button>
             ) : (
               <Button
@@ -354,14 +379,20 @@ export default function ProfilePage() {
                 disabled={checkingUpdate}
                 className="gap-1.5 text-xs h-8"
               >
-                <RefreshCw className={cn("size-3.5", checkingUpdate && "animate-spin")} />
+                <RefreshCw
+                  className={cn("size-3.5", checkingUpdate && "animate-spin")}
+                />
                 {checkingUpdate ? "A verificar..." : "Verificar"}
               </Button>
             )}
           </div>
           {updateAvailable && (
             <p className="text-xs text-muted-foreground mt-3">
-              Nova versão <span className="font-semibold text-foreground">{updateAvailable.version}</span> disponível para instalação.
+              Nova versão{" "}
+              <span className="font-semibold text-foreground">
+                {updateAvailable.version}
+              </span>{" "}
+              disponível para instalação.
             </p>
           )}
         </CardContent>

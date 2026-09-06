@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -24,8 +25,9 @@ type Service struct {
 	ctx    context.Context
 	config *config.Service
 
-	mu  sync.Mutex
-	cmd *exec.Cmd
+	mu             sync.Mutex
+	cmd            *exec.Cmd
+	stoppingByUser bool
 
 	OnExit func()
 }
@@ -46,6 +48,10 @@ func (s *Service) Startup(ctx context.Context) {
 //  3. Envia o payload encriptado e as credenciais de sessão via stdin (pipe privado do SO).
 //  4. Faz streaming de stdout/stderr para o frontend via Wails events.
 func (s *Service) Start(licenseKey, apiURL, accessToken string) error {
+	return s.StartWithWindow(licenseKey, apiURL, accessToken, 0)
+}
+
+func (s *Service) StartWithWindow(licenseKey, apiURL, accessToken string, targetHwnd uintptr) error {
 	if s.ctx == nil {
 		return fmt.Errorf("app não pronto")
 	}
@@ -55,6 +61,7 @@ func (s *Service) Start(licenseKey, apiURL, accessToken string) error {
 	if s.cmd != nil {
 		return fmt.Errorf("bot já está a correr")
 	}
+	s.stoppingByUser = false
 
 	cfg := s.config.GetConfig()
 	if cfg.SelectedServerId == "" {
@@ -74,16 +81,22 @@ func (s *Service) Start(licenseKey, apiURL, accessToken string) error {
 	modelPayload["access_token"] = accessToken
 	modelPayload["license_key"] = licenseKey
 	modelPayload["server_id"] = serverId
+	if targetHwnd != 0 {
+		modelPayload["target_hwnd"] = targetHwnd
+	}
 
-	// 2. Localizar executável do bot (universal)
-	botExe := paths.BotExecutablePath()
-	if _, err := os.Stat(botExe); err != nil {
-		return fmt.Errorf("executável do bot não encontrado em %s", botExe)
+	// 2. Localizar ou extrair executável do bot (embedded ou externo)
+	botExe, err := s.ensureExecutable()
+	if err != nil {
+		return fmt.Errorf("executável do bot não encontrado: %w", err)
 	}
 
 	// 3. Lançar o subprocess sem expor credenciais na CLI
 	cmd := exec.Command(botExe)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -118,11 +131,22 @@ func (s *Service) Start(licenseKey, apiURL, accessToken string) error {
 
 		s.mu.Lock()
 		s.cmd = nil
+		wasStoppedByUser := s.stoppingByUser
+		s.stoppingByUser = false
 		onExit := s.OnExit
 		s.mu.Unlock()
 
 		if onExit != nil {
 			onExit()
+		}
+
+		if wasStoppedByUser {
+			runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{
+				"ok":              true,
+				"code":            0,
+				"stopped_by_user": true,
+			})
+			return
 		}
 
 		if err != nil {
@@ -180,9 +204,9 @@ func (s *Service) Stop() error {
 	if s.cmd == nil || s.cmd.Process == nil {
 		return nil
 	}
+	s.stoppingByUser = true
 	runtime.EventsEmit(s.ctx, "bot:log", "[INFO] A parar bot…")
 	err := s.cmd.Process.Kill()
-	s.cmd = nil
 	return err
 }
 
@@ -202,3 +226,35 @@ func (s *Service) stream(event string, r io.ReadCloser) {
 		runtime.EventsEmit(s.ctx, event, sc.Text())
 	}
 }
+
+// ensureExecutable devolve o caminho para o executável do bot.
+// Se existir uma versão embedded compilada no binário Go (> 0 bytes), extrai-a silenciosamente para %LOCALAPPDATA%\VaiVarrer\bin.
+// Caso contrário, procura um executável externo (modo dev).
+func (s *Service) ensureExecutable() (string, error) {
+	// 1. Prioridade: Se houver binário embedded embutido no Go (> 1024 bytes, ignorando placeholder dummy)
+	if len(embeddedBot) > 1024 {
+		targetDir := filepath.Join(paths.AppHomeDir(), "bin")
+		_ = os.MkdirAll(targetDir, 0755)
+		targetPath := filepath.Join(targetDir, "vaivarrer-core.exe")
+
+		// Reutilizar se já existir com o mesmo tamanho exato
+		if fi, err := os.Stat(targetPath); err == nil && fi.Size() == int64(len(embeddedBot)) {
+			return targetPath, nil
+		}
+
+		// Extrair silenciosamente para a pasta privada
+		if err := os.WriteFile(targetPath, embeddedBot, 0755); err != nil {
+			return "", fmt.Errorf("falha ao extrair motor embedded: %w", err)
+		}
+		return targetPath, nil
+	}
+
+	// 2. Fallback: Procurar executável externo para desenvolvimento local
+	candidate := paths.BotExecutablePath()
+	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 0 {
+		return candidate, nil
+	}
+
+	return "", fmt.Errorf("nenhum executável do bot disponível (nem embedded nem externo em %s)", candidate)
+}
+
