@@ -195,29 +195,27 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 	return destPath, nil
 }
 
-// InstallAppUpdate executa o instalador em segundo plano e encerra o Wails de forma limpa.
+// InstallAppUpdate executa o instalador em segundo plano com elevação e encerra o Wails de forma limpa.
 func (s *Service) InstallAppUpdate(installerPath string) error {
 	if _, err := os.Stat(installerPath); err != nil {
 		return fmt.Errorf("instalador não encontrado em: %s", installerPath)
 	}
 
-	// Lançar Inno Setup em processo independente
-	cmd := exec.Command(installerPath, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
-	}
-
-	if err := cmd.Start(); err != nil {
-		// Fallback de execução padrão
-		cmdFallback := exec.Command(installerPath)
-		if errFb := cmdFallback.Start(); errFb != nil {
-			return fmt.Errorf("falha ao executar instalador: %v", errFb)
+	// 1. Tentar execução com elevação UAC via ShellExecute (runas)
+	if err := launchInstaller(installerPath); err != nil {
+		// Fallback para execução direta via exec.Command
+		cmd := exec.Command(installerPath, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS")
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
+		}
+		if errFb := cmd.Start(); errFb != nil {
+			return fmt.Errorf("falha ao executar instalador: %v (ShellExecute: %w)", errFb, err)
 		}
 	}
 
 	// Encerrar a aplicação após curto delay para libertar os ficheiros
 	go func() {
-		time.Sleep(600 * time.Millisecond)
+		time.Sleep(800 * time.Millisecond)
 		if s.ctx != nil {
 			runtime.Quit(s.ctx)
 		} else {
@@ -226,6 +224,104 @@ func (s *Service) InstallAppUpdate(installerPath string) error {
 	}()
 
 	return nil
+}
+
+// StartAutoUpdateCheck inicia a verificação de atualizações em segundo plano após o arranque da app.
+// Se uma nova versão for detetada, apresenta uma caixa de diálogo nativa do Windows (MessageDialog)
+// a perguntar se o utilizador deseja atualizar.
+func (s *Service) StartAutoUpdateCheck(apiURL string) {
+	if apiURL == "" {
+		apiURL = "https://vaivarrer.jauzin23.com"
+	}
+
+	go func() {
+		// Aguardar 3 segundos para que a janela Wails carregue completamente
+		time.Sleep(3 * time.Second)
+
+		info, err := s.CheckForAppUpdate(apiURL, "", s.GetAppVersion())
+		if err != nil || info == nil || info.Version == "" {
+			return
+		}
+
+		// Se a versão remota não for mais recente, não fazer nada
+		if !isNewerVersion(info.Version, s.GetAppVersion()) {
+			return
+		}
+
+		// Confirmar se existe instalador .exe nos assets
+		hasExe := false
+		for _, a := range info.Assets {
+			if strings.HasSuffix(strings.ToLower(a.Name), ".exe") {
+				hasExe = true
+				break
+			}
+		}
+		if !hasExe {
+			return
+		}
+
+		// Popup nativo do Windows (fora do React)
+		if s.ctx == nil {
+			return
+		}
+
+		escolha, err := runtime.MessageDialog(s.ctx, runtime.MessageDialogOptions{
+			Type:          runtime.QuestionDialog,
+			Title:         "Atualização do VaiVarrer",
+			Message:       fmt.Sprintf("Foi detetada uma nova versão da aplicação (%s).\n\nA tua versão atual é a %s.\n\nDesejas atualizar a aplicação agora?", info.Version, s.GetAppVersion()),
+			Buttons:       []string{"Atualizar Agora", "Mais Tarde"},
+			DefaultButton: "Atualizar Agora",
+			CancelButton:  "Mais Tarde",
+		})
+		if err != nil || escolha != "Atualizar Agora" {
+			return
+		}
+
+		runtime.EventsEmit(s.ctx, "app:update:started", map[string]any{
+			"version": info.Version,
+		})
+
+		destPath, err := s.DownloadAppUpdate(apiURL, "", info)
+		if err != nil {
+			runtime.EventsEmit(s.ctx, "app:update:error", err.Error())
+			return
+		}
+
+		_ = s.InstallAppUpdate(destPath)
+	}()
+}
+
+// isNewerVersion compara semanticamente duas versões (ex: "v0.1.2" e "v0.1.1").
+func isNewerVersion(remote, local string) bool {
+	remote = strings.TrimPrefix(strings.TrimSpace(remote), "v")
+	local = strings.TrimPrefix(strings.TrimSpace(local), "v")
+	if remote == "" || remote == local {
+		return false
+	}
+
+	rParts := strings.Split(remote, ".")
+	lParts := strings.Split(local, ".")
+	maxLen := len(rParts)
+	if len(lParts) > maxLen {
+		maxLen = len(lParts)
+	}
+
+	for i := 0; i < maxLen; i++ {
+		var rNum, lNum int
+		if i < len(rParts) {
+			_, _ = fmt.Sscanf(rParts[i], "%d", &rNum)
+		}
+		if i < len(lParts) {
+			_, _ = fmt.Sscanf(lParts[i], "%d", &lNum)
+		}
+		if rNum > lNum {
+			return true
+		}
+		if rNum < lNum {
+			return false
+		}
+	}
+	return false
 }
 
 // CheckStatus verifica se o servidor está configurado e disponível.

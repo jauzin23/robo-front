@@ -90,7 +90,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background overflow-hidden">
+    <div className="relative flex h-full w-full flex-col bg-background overflow-y-auto">
       <header
         className="absolute top-0 z-50 flex h-10 w-full items-center justify-end pr-1 pt-1 select-none"
         style={{ "--wails-draggable": "drag" } as any}
@@ -161,10 +161,6 @@ export default function LoginPage() {
                 </AvatarGroup>
               </div>
             )}
-          </div>
-
-          <div className="relative z-10 flex items-center gap-4 font-mono text-[11px] text-zinc-500">
-            <span>by jauzin23</span>
           </div>
         </aside>
 

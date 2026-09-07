@@ -3,6 +3,7 @@ const fs = require('fs');
 
 const rootDir = path.resolve(__dirname, '..');
 const desktopDir = path.join(rootDir, 'vaivarrer-desktop');
+const installerDir = path.join(desktopDir, 'installer');
 
 const cleanupTargets = [
   path.join(desktopDir, 'python', 'build_pyi'),
@@ -11,9 +12,12 @@ const cleanupTargets = [
   path.join(desktopDir, 'python', 'main.dist'),
   path.join(desktopDir, 'python', 'main.onefile-build'),
   path.join(desktopDir, 'python', '__pycache__'),
+  path.join(desktopDir, 'python', 'vaivarrer-bot.spec'),
   path.join(desktopDir, 'backend', 'bot', 'bin', 'main.build'),
   path.join(desktopDir, 'backend', 'bot', 'bin', 'main.dist'),
-  path.join(desktopDir, 'backend', 'bot', 'bin', 'main.onefile-build')
+  path.join(desktopDir, 'backend', 'bot', 'bin', 'main.onefile-build'),
+  path.join(installerDir, 'Output'),
+  path.join(desktopDir, 'build', 'bin')
 ];
 
 console.log('🧹 Cleaning intermediate build artifacts...');

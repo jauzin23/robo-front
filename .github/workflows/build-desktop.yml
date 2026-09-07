@@ -90,7 +90,12 @@ jobs:
       - name: Build Wails desktop app
         working-directory: vaivarrer-desktop
         run: |
+          $cfg = Get-Content wails.json -Raw | ConvertFrom-Json
+          if (-not $cfg.info) { $cfg | Add-Member -MemberType NoteProperty -Name "info" -Value ([PSCustomObject]@{}) }
+          $cfg.info.productVersion = "${{ steps.get_version.outputs.version }}"
+          $cfg | ConvertTo-Json -Depth 10 | Set-Content wails.json
           wails build -platform windows/amd64 -ldflags "-X main.Version=v${{ steps.get_version.outputs.version }}"
+        shell: pwsh
 
       # ─── 11. Install Inno Setup ─────────────────────────────────────────────
       - name: Install Inno Setup

@@ -29,7 +29,11 @@ function getISCCExe() {
 }
 
 const isccExe = getISCCExe();
-const version = process.argv[2] || process.env.APP_VERSION || "0.1.1";
+const packageJson = fs.existsSync(path.join(rootDir, "package.json"))
+  ? require(path.join(rootDir, "package.json"))
+  : {};
+const version =
+  process.argv[2] || process.env.APP_VERSION || packageJson.version || "0.1.1";
 const cleanVersion = version.replace(/^v/, "");
 
 console.log(`[1/2] Using Inno Setup Compiler: ${isccExe}`);

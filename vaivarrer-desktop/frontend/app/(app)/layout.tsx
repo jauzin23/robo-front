@@ -44,26 +44,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const isSessionPage = pathname === "/session";
-
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-background">
       <AppHeader />
-      <div className="flex-1 overflow-y-auto">
-        <main className="flex min-h-full flex-col">
-          <div className="flex-1">{children}</div>
-          {!isSessionPage && (
-            <footer className="mt-auto border-t border-border/60 bg-muted/20">
-              <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-2 px-6 py-3 text-xs text-muted-foreground sm:flex-row">
-                <p className="font-mono text-[11px]">
-                  © {new Date().getFullYear()}
-                </p>
-                <p className="font-mono text-[11px]">by jauzin23</p>
-              </div>
-            </footer>
-          )}
-        </main>
-      </div>
+      <main className="flex-1 min-h-0 w-full overflow-y-auto">
+        {children}
+      </main>
     </div>
   );
 }

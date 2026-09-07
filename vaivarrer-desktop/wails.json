@@ -9,5 +9,12 @@
   "author": {
     "name": "jauzin23",
     "email": "jaam.joao.monteiro.2008@gmail.com"
+  },
+  "info": {
+    "companyName": "VaiVarrer",
+    "productName": "VaiVarrer",
+    "productVersion": "0.1.1",
+    "copyright": "Copyright © 2026 VaiVarrer",
+    "comments": "VaiVarrer Desktop Application"
   }
 }

@@ -89,7 +89,7 @@ export default function ProfilePage() {
       } else {
         setUpdateAvailable(null);
         toast.success("Nenhuma atualização disponível", {
-          description: `Já estás a utilizar a versão mais recente (${appVersion}).`,
+          description: `Já estás a utilizar a versão mais recente.`,
         });
       }
     } catch {
@@ -176,12 +176,12 @@ export default function ProfilePage() {
           : (perfil?.chave_tipo ?? null);
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">
+    <div className="mx-auto flex w-full max-w-3xl xl:max-w-4xl flex-1 flex-col gap-6 px-6 sm:px-8 py-6">
+      <div className="flex flex-col gap-1.5 pt-1">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
           Conta e licença
         </h1>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs sm:text-sm text-muted-foreground">
           Dados e estado da tua licença.
         </p>
       </div>

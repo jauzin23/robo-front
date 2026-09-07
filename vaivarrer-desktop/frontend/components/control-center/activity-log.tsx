@@ -189,7 +189,7 @@ export function ActivityLog() {
       </CardHeader>
 
       <CardContent className="p-0">
-        <ScrollArea className="h-[300px] w-full">
+        <ScrollArea className="h-[calc(100vh-320px)] min-h-[300px] max-h-[640px] w-full">
           <table className="w-full text-xs">
             <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-xs border-b border-border text-muted-foreground select-none">
               <tr className="border-b border-border/60">
@@ -221,7 +221,7 @@ export function ActivityLog() {
                     key={s.id}
                     className="hover:bg-muted/30 transition-colors"
                   >
-                    <td className="px-5 py-3.5 font-semibold text-foreground truncate max-w-[180px]">
+                    <td className="px-5 py-3.5 font-semibold text-foreground truncate max-w-[240px] xl:max-w-[400px]">
                       {s.servidor || "N/A"}
                     </td>
                     <td className="px-4 py-3.5 text-muted-foreground font-mono">

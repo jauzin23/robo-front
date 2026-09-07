@@ -29,6 +29,14 @@ if (!fs.existsSync(botBinDir)) {
   fs.mkdirSync(botBinDir, { recursive: true });
 }
 
+// Em checkouts limpos de CI (onde python/best.pt está no .gitignore mas bot/bin/best.pt está no git)
+const modelInBotBin = path.join(botBinDir, 'best.pt');
+const modelInPython = path.join(pythonDir, 'best.pt');
+if (!fs.existsSync(modelInPython) && fs.existsSync(modelInBotBin)) {
+  fs.copyFileSync(modelInBotBin, modelInPython);
+  console.log(`📦 Modelo dev sincronizado para o diretório Python: ${modelInPython}`);
+}
+
 console.log('\n[2/2] Packaging directly with PyInstaller (without PyArmor, console enabled for testing)...');
 const pyinstallerArgs = [
   '-m', 'PyInstaller',

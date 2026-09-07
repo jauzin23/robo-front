@@ -51,6 +51,9 @@ func (a *App) startup(ctx context.Context) {
 	a.Bot.OnExit = func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()
 	}
+
+	// Verificação automática de atualizações com popup nativo do Windows
+	a.Updater.StartAutoUpdateCheck("https://vaivarrer.jauzin23.com")
 }
 
 func (a *App) shutdown(ctx context.Context) {

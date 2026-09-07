@@ -23,7 +23,7 @@ export default function ControlCenterPage() {
   }, []);
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
+    <div className="mx-auto flex w-full max-w-6xl xl:max-w-7xl flex-1 flex-col gap-6 px-6 sm:px-8 py-6">
       <div className="flex flex-col gap-1.5 pt-1">
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex flex-wrap items-baseline gap-2">
           Bem-vindo,{" "}

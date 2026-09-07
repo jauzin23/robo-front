@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
-import { EventsOn, EventsOff } from "@/wailsjs/runtime/runtime";
+import { EventsOn, EventsOff, WindowToggleMaximise } from "@/wailsjs/runtime/runtime";
 import { WindowControls } from "@/components/window-controls";
 
 const NAV = [
@@ -95,12 +95,22 @@ export function AppHeader() {
         ? new Date(profile.expira_em).toLocaleDateString("pt-PT")
         : (profile?.chave_tipo ?? null);
 
+  const handleHeaderDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest(".no-drag, button, a, input, select")) {
+      return;
+    }
+    try {
+      WindowToggleMaximise();
+    } catch {}
+  };
+
   return (
     <header
-      className="sticky top-0 z-40 w-full border-b border-border bg-background/95 backdrop-blur-sm select-none"
+      className="sticky top-0 z-40 w-full shrink-0 border-b border-border bg-background/95 backdrop-blur-sm select-none"
       style={{ "--wails-draggable": "drag" } as any}
+      onDoubleClick={handleHeaderDoubleClick}
     >
-      <div className="flex h-11 items-center justify-between pl-4 pr-1">
+      <div className="flex h-11 w-full items-center justify-between px-3 sm:px-4">
         {/* Left: Brand + Navigation */}
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -119,10 +129,10 @@ export function AppHeader() {
             <>
               <Separator
                 orientation="vertical"
-                className="h-3.5 w-px bg-border hidden sm:block"
+                className="h-3.5 w-px bg-border"
               />
 
-              <nav className="hidden items-center gap-1 sm:flex no-drag">
+              <nav className="flex items-center gap-1 no-drag">
                 {NAV.map((item) => {
                   const active =
                     item.href === "/"
@@ -150,7 +160,7 @@ export function AppHeader() {
                           }}
                         />
                       )}
-                      <span className="relative z-10">{item.label}</span>
+                      <span className="relative z-10 text-xs font-medium">{item.label}</span>
                     </Link>
                   );
                 })}

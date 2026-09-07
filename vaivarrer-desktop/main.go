@@ -6,6 +6,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
 
 //go:embed all:frontend/out
@@ -23,8 +24,8 @@ func main() {
 		Title:         "VaiVarrer",
 		Width:         1024,
 		Height:        768,
-		MinWidth:      960,
-		MinHeight:     640,
+		MinWidth:      720,
+		MinHeight:     480,
 		DisableResize: false,
 		Fullscreen:    false,
 		Frameless:     true,
@@ -34,6 +35,12 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
+		Windows: &windows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:   false,
+			DisableWindowIcon:     false,
+			ResizeDebounceMS:      10,
+		},
 		Bind: []interface{}{
 			app.App,
 			app.Deps,

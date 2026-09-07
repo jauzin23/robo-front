@@ -30,9 +30,11 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 MinVersion=10.0.15063
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=force
-RestartApplications=no
+RestartApplications=yes
+VersionInfoProductVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
 
 [Languages]
 Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
@@ -49,12 +51,13 @@ Source: "..\build\bin\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Type: filesandordirs; Name: "{localappdata}\VaiVarrer\bin"
 Type: filesandordirs; Name: "{localappdata}\VaiVarrer\updates"
 
-
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-; Lançar a app no final do setup
+; Lançamento interativo ao terminar o assistente manual
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; Lançamento automático em atualizações silenciosas (/SILENT)
+Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: WizardSilent

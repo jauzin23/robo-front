@@ -372,7 +372,7 @@ export default function SessionPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-[calc(100vh-80px)]">
+    <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-full">
       {/* Barra de Topo: Voltar e Badge normal shadcn com Avatar do Servidor */}
       <div className="w-full max-w-lg flex items-center justify-between mb-8">
         <Button

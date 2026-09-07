@@ -31,6 +31,19 @@ if (botRes.status !== 0) {
 
 // 2. Build Desktop App with Wails
 console.log("\n─── STEP 2: Building Desktop App (Wails) ───");
+const wailsJsonPath = path.join(desktopDir, "wails.json");
+if (fs.existsSync(wailsJsonPath)) {
+  try {
+    const wailsCfg = JSON.parse(fs.readFileSync(wailsJsonPath, "utf8"));
+    if (!wailsCfg.info) wailsCfg.info = {};
+    wailsCfg.info.productVersion = cleanVersion;
+    fs.writeFileSync(wailsJsonPath, JSON.stringify(wailsCfg, null, 2) + "\n", "utf8");
+    console.log(`📌 wails.json sincronizado com a versão: ${cleanVersion}`);
+  } catch (err) {
+    console.warn(`[AVISO] Falha ao atualizar wails.json: ${err.message}`);
+  }
+}
+
 try {
   execSync(
     `wails build -platform windows/amd64 -ldflags "-X main.Version=v${cleanVersion}"`,

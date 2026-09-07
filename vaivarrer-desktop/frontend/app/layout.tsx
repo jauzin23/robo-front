@@ -21,8 +21,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-PT" className={`dark ${inter.variable} bg-background`}>
-      <body className="font-sans antialiased">
+    <html lang="pt-PT" className={`dark ${inter.variable} bg-background h-full overflow-hidden`}>
+      <body className="font-sans antialiased h-full overflow-hidden">
         <UpdaterGuard>{children}</UpdaterGuard>
         <Toaster position="top-right" />
         {process.env.NODE_ENV === "production" && <Analytics />}
