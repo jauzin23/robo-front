@@ -62,10 +62,12 @@ export default function DashboardPage() {
   const [servidores, setServidores] = React.useState<ServidorSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
+  const [chartRefreshKey, setChartRefreshKey] = React.useState(0);
 
   const loadDashboardData = React.useCallback(async (showToast = false) => {
     try {
       setLoading(true);
+      setChartRefreshKey((prev) => prev + 1);
       const [licRes, sessRes, ativasRes, servRes] = await Promise.all([
         apiGet("/admin/licencas?limit=1"),
         apiGet("/admin/sessoes?limit=5"),
@@ -136,14 +138,13 @@ export default function DashboardPage() {
       <SectionCards stats={stats} loading={loading} />
 
       {/* Interactive Activity Chart */}
-      <ChartAreaInteractive />
+      <ChartAreaInteractive refreshKey={chartRefreshKey} />
 
       {/* Two Column Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Left Column: Sessões Recentes / Ativas */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardDescription>Execuções e Clientes Conectados</CardDescription>
             <CardTitle className="flex items-center justify-between text-base font-semibold">
               <span className="flex items-center gap-2">
                 <ActivityIcon className="size-4.5 text-primary" />
@@ -182,9 +183,6 @@ export default function DashboardPage() {
                       <div>
                         <div className="font-semibold text-sm text-foreground">
                           {s.nome_utilizador}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground font-mono">
-                          HWID: {s.hwid ? `${s.hwid.slice(0, 10)}...` : "N/A"}
                         </div>
                       </div>
                     </div>
@@ -241,7 +239,6 @@ export default function DashboardPage() {
         <div className="flex flex-col gap-4">
           <Card>
             <CardHeader>
-              <CardDescription>Perfis de Servidores</CardDescription>
               <CardTitle className="flex items-center justify-between text-base font-semibold">
                 <span className="flex items-center gap-2">
                   <ServerIcon className="size-4.5 text-primary" />
@@ -304,7 +301,6 @@ export default function DashboardPage() {
                             variant="outline"
                             className="font-mono text-[10px] gap-1 border-primary/30 text-primary"
                           >
-                            <CpuIcon className="size-2.5" /> v
                             {latestModel.version}
                           </Badge>
                         ) : (

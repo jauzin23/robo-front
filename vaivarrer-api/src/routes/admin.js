@@ -450,6 +450,89 @@ export function adminRoutes({ db }) {
     });
   });
 
+  // GET /admin/sessoes/atividade - Dados agregados históricos para o gráfico de atividade
+  router.get(["/sessoes/atividade", "/atividade"], async (req, res) => {
+    const range = req.query.range === "30d" ? "30d" : req.query.range === "7d" ? "7d" : "24h";
+
+    let truncUnit = "hour";
+    let stepInterval = "1 hour";
+    let startInterval = "23 hours";
+    let dateFormat = "HH24:00";
+
+    if (range === "7d") {
+      truncUnit = "day";
+      stepInterval = "1 day";
+      startInterval = "6 days";
+      dateFormat = "DD/MM";
+    } else if (range === "30d") {
+      truncUnit = "day";
+      stepInterval = "1 day";
+      startInterval = "29 days";
+      dateFormat = "DD/MM";
+    }
+
+    try {
+      const q = `
+        WITH time_buckets AS (
+          SELECT generate_series(
+            date_trunc('${truncUnit}', NOW() - INTERVAL '${startInterval}'),
+            date_trunc('${truncUnit}', NOW()),
+            INTERVAL '${stepInterval}'
+          ) AS bucket
+        )
+        SELECT
+          to_char(b.bucket, '${dateFormat}') AS date,
+          COUNT(s.id)::int AS sessoes,
+          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL)::int AS concluidas,
+          COUNT(s.id) FILTER (WHERE s.fim_em IS NULL)::int AS ativas
+        FROM time_buckets b
+        LEFT JOIN sessoes s ON date_trunc('${truncUnit}', s.inicio_em) = b.bucket
+        GROUP BY b.bucket
+        ORDER BY b.bucket ASC
+      `;
+      const r = await db.query(q);
+      const rows = r.rows.map((row) => ({
+        date: row.date,
+        sessoes: row.sessoes,
+        concluidas: row.concluidas,
+        conexoes: row.concluidas,
+        ativas: row.ativas,
+      }));
+      return res.json(rows);
+    } catch (err) {
+      console.error("Erro ao obter atividade de sessoes:", err);
+      return res.status(500).json({ error: "Erro ao obter atividade de sessões" });
+    }
+  });
+
+  // DELETE /admin/sessoes/:id - Apagar registo de uma sessão individual
+  router.delete("/sessoes/:id", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const r = await db.query(`DELETE FROM sessoes WHERE id = $1 RETURNING id`, [id]);
+      if (r.rowCount === 0) {
+        return res.status(404).json({ error: "Sessão não encontrada" });
+      }
+      return res.json({ ok: true, id });
+    } catch (err) {
+      console.error("Erro ao apagar sessao:", err);
+      return res.status(500).json({ error: "Erro ao apagar sessão" });
+    }
+  });
+
+  // DELETE /admin/sessoes - Apagar múltiplas sessões (ex: todas as concluídas ou todas)
+  router.delete("/sessoes", async (req, res) => {
+    const { apenas_concluidas } = req.query;
+    try {
+      const where = apenas_concluidas === "true" ? "WHERE fim_em IS NOT NULL" : "";
+      const r = await db.query(`DELETE FROM sessoes ${where}`);
+      return res.json({ ok: true, deleted: r.rowCount });
+    } catch (err) {
+      console.error("Erro ao limpar sessoes:", err);
+      return res.status(500).json({ error: "Erro ao limpar sessões" });
+    }
+  });
+
   // ══════════════════════════════════════════════════════════════════════════
   // AUDITORIA
   // ══════════════════════════════════════════════════════════════════════════

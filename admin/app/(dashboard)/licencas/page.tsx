@@ -32,7 +32,13 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
 import {
   KeyRoundIcon,
   PlusIcon,
@@ -146,7 +152,9 @@ export default function LicencasPage() {
     if (!renewingId) return;
     try {
       setRenewing(true);
-      await apiPatch(`/admin/licencas/${renewingId}/renovar`, { tipo: renewTipo });
+      await apiPatch(`/admin/licencas/${renewingId}/renovar`, {
+        tipo: renewTipo,
+      });
       toast.success("Licença renovada com sucesso!");
       setRenewingId(null);
       loadLicencas();
@@ -162,7 +170,9 @@ export default function LicencasPage() {
     try {
       setResettingId(id);
       await apiPatch(`/admin/licencas/${id}/reset-hwid`);
-      toast.success("HWID libertado com sucesso! O utilizador pode vincular um novo PC.");
+      toast.success(
+        "HWID libertado com sucesso! O utilizador pode vincular um novo PC.",
+      );
       loadLicencas();
     } catch (err: any) {
       toast.error(err.message || "Erro ao resetar HWID");
@@ -195,7 +205,9 @@ export default function LicencasPage() {
       toast.success("Chave de licença copiada para a área de transferência!");
       setTimeout(() => setCopiedKey(null), 2500);
     } else {
-      toast.error("Não foi possível copiar automaticamente. Selecione a chave para copiar.");
+      toast.error(
+        "Não foi possível copiar automaticamente. Selecione a chave para copiar.",
+      );
     }
   }
 
@@ -296,7 +308,10 @@ export default function LicencasPage() {
               </Button>
             </div>
           ) : (
-            <Badge variant="outline" className="font-mono text-[11px] text-muted-foreground gap-1 border-dashed">
+            <Badge
+              variant="outline"
+              className="font-mono text-[11px] text-muted-foreground gap-1 border-dashed"
+            >
               <UnlockIcon className="size-2.5" />
               Livre para vincular
             </Badge>
@@ -325,8 +340,7 @@ export default function LicencasPage() {
                 variant="outline"
                 className="gap-1 border-blue-500/30 text-blue-600 bg-blue-500/10 dark:text-blue-400 font-medium"
               >
-                <CalendarIcon className="size-3" />
-                1 Mês
+                <CalendarIcon className="size-3" />1 Mês
               </Badge>
             );
           }
@@ -343,14 +357,24 @@ export default function LicencasPage() {
         cell: ({ row }) => {
           const exp = row.original.expira_em;
           if (!exp) {
-            return <span className="font-mono text-xs text-muted-foreground">Sem Expiração</span>;
+            return (
+              <span className="font-mono text-xs text-muted-foreground">
+                Sem Expiração
+              </span>
+            );
           }
           const expDate = new Date(exp);
           const isExpired = expDate.getTime() < Date.now();
 
           return (
             <div className="flex flex-col text-xs font-mono">
-              <span className={isExpired ? "text-destructive font-semibold line-through" : "text-foreground"}>
+              <span
+                className={
+                  isExpired
+                    ? "text-destructive font-semibold line-through"
+                    : "text-foreground"
+                }
+              >
                 {expDate.toLocaleDateString("pt-PT")}
               </span>
               {isExpired && (
@@ -394,11 +418,13 @@ export default function LicencasPage() {
         },
       },
     ],
-    [copiedKey, resettingId]
+    [copiedKey, resettingId],
   );
 
   const [sorting, setSorting] = React.useState<SortingState>([]);
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
+  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
+    [],
+  );
 
   const table = useReactTable({
     data: filteredData,
@@ -420,9 +446,6 @@ export default function LicencasPage() {
           <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
             Gestão de Licenças
           </h2>
-          <p className="text-sm text-muted-foreground">
-            Emita novas chaves criptográficas e controle os HWIDs associados.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -475,10 +498,10 @@ export default function LicencasPage() {
               {t === "todos"
                 ? "Todos"
                 : t === "vitalicio"
-                ? "Vitalício"
-                : t === "um_mes"
-                ? "1 Mês"
-                : "1 Semana"}
+                  ? "Vitalício"
+                  : t === "um_mes"
+                    ? "1 Mês"
+                    : "1 Semana"}
             </button>
           ))}
         </div>
@@ -494,7 +517,10 @@ export default function LicencasPage() {
                   <TableHead key={header.id}>
                     {header.isPlaceholder
                       ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
+                      : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
                   </TableHead>
                 ))}
               </TableRow>
@@ -503,7 +529,10 @@ export default function LicencasPage() {
           <TableBody>
             {loading && filteredData.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-32 text-center text-muted-foreground text-xs"
+                >
                   A carregar licenças...
                 </TableCell>
               </TableRow>
@@ -512,14 +541,20 @@ export default function LicencasPage() {
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
                     </TableCell>
                   ))}
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-32 text-center text-muted-foreground text-xs"
+                >
                   Nenhuma licença encontrada com os filtros selecionados.
                 </TableCell>
               </TableRow>
@@ -531,7 +566,8 @@ export default function LicencasPage() {
       {/* Pagination Footer */}
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <div>
-          Total de <strong>{filteredData.length}</strong> licença(s) registada(s).
+          Total de <strong>{filteredData.length}</strong> licença(s)
+          registada(s).
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -562,7 +598,8 @@ export default function LicencasPage() {
         <DialogHeader>
           <DialogTitle>Criar Nova Licença</DialogTitle>
           <DialogDescription>
-            Gere uma chave criptográfica segura para um utilizador aceder ao bot VaiVarrer.
+            Gere uma chave criptográfica segura para um utilizador aceder ao bot
+            VaiVarrer.
           </DialogDescription>
         </DialogHeader>
 
@@ -632,7 +669,10 @@ export default function LicencasPage() {
       </Dialog>
 
       {/* Modal: Renovar Licença */}
-      <Dialog isOpen={!!renewingId} onOpenChange={(open) => !open && setRenewingId(null)}>
+      <Dialog
+        isOpen={!!renewingId}
+        onOpenChange={(open) => !open && setRenewingId(null)}
+      >
         <DialogHeader>
           <DialogTitle>Renovar Licença</DialogTitle>
           <DialogDescription>
@@ -642,7 +682,9 @@ export default function LicencasPage() {
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Período de Renovação</label>
+            <label className="text-xs font-medium text-foreground">
+              Período de Renovação
+            </label>
             <select
               value={renewTipo}
               onChange={(e) => setRenewTipo(e.target.value)}
@@ -675,14 +717,18 @@ export default function LicencasPage() {
       </Dialog>
 
       {/* Modal: Confirmar Revogação */}
-      <Dialog isOpen={!!revokingId} onOpenChange={(open) => !open && setRevokingId(null)}>
+      <Dialog
+        isOpen={!!revokingId}
+        onOpenChange={(open) => !open && setRevokingId(null)}
+      >
         <DialogHeader>
           <DialogTitle className="text-destructive flex items-center gap-2">
             <ShieldAlertIcon className="size-5" />
             Revogar Licença
           </DialogTitle>
           <DialogDescription>
-            Tem a certeza que deseja revogar esta licença? O utilizador perderá o acesso imediato ao bot e o HWID será desvinculado.
+            Tem a certeza que deseja revogar esta licença? O utilizador perderá
+            o acesso imediato ao bot e o HWID será desvinculado.
           </DialogDescription>
         </DialogHeader>
 

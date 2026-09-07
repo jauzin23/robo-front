@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiDelete } from "@/lib/api";
 import {
   flexRender,
   getCoreRowModel,
@@ -25,6 +25,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   ActivityIcon,
   RotateCwIcon,
   ClockIcon,
@@ -35,6 +42,7 @@ import {
   LaptopIcon,
   RadioIcon,
   CheckCircle2Icon,
+  Trash2Icon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -56,6 +64,10 @@ export default function SessoesPage() {
   const [loading, setLoading] = React.useState(true);
   const [ativasOnly, setAtivasOnly] = React.useState(false);
   const [globalFilter, setGlobalFilter] = React.useState("");
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+  const [showClearModal, setShowClearModal] = React.useState(false);
+  const [clearing, setClearing] = React.useState(false);
 
   const loadSessoes = React.useCallback(
     async (showToast = false) => {
@@ -71,12 +83,43 @@ export default function SessoesPage() {
         setLoading(false);
       }
     },
-    [ativasOnly]
+    [ativasOnly],
   );
 
   React.useEffect(() => {
     loadSessoes();
   }, [loadSessoes]);
+
+  async function handleDeleteSubmit() {
+    if (!deletingId) return;
+    try {
+      setDeleting(true);
+      await apiDelete(`/admin/sessoes/${deletingId}`);
+      toast.success("Sessão eliminada com sucesso!");
+      setDeletingId(null);
+      loadSessoes();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao eliminar sessão");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function handleClearConcluidas() {
+    try {
+      setClearing(true);
+      const res = await apiDelete("/admin/sessoes?apenas_concluidas=true");
+      toast.success(
+        `${res.deleted ?? 0} sessão(ões) concluída(s) eliminada(s)!`,
+      );
+      setShowClearModal(false);
+      loadSessoes();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao limpar sessões concluídas");
+    } finally {
+      setClearing(false);
+    }
+  }
 
   function formatDuracao(segundos: number) {
     const mins = Math.floor(segundos / 60);
@@ -95,7 +138,7 @@ export default function SessoesPage() {
         s.servidor?.toLowerCase().includes(q) ||
         s.hwid?.toLowerCase().includes(q) ||
         s.id?.toLowerCase().includes(q) ||
-        (s.janela_processo && s.janela_processo.toLowerCase().includes(q))
+        (s.janela_processo && s.janela_processo.toLowerCase().includes(q)),
     );
   }, [sessoes, globalFilter]);
 
@@ -123,7 +166,7 @@ export default function SessoesPage() {
       },
       {
         accessorKey: "servidor",
-        header: "Servidor GTA",
+        header: "Servidor",
         cell: ({ row }) => (
           <div className="flex items-center gap-1.5 font-mono text-xs">
             <ServerIcon className="size-3.5 text-muted-foreground" />
@@ -166,7 +209,9 @@ export default function SessoesPage() {
         cell: ({ row }) => (
           <div className="flex flex-col font-mono text-xs">
             <span className="text-foreground">
-              {row.original.hwid ? `${row.original.hwid.slice(0, 10)}...` : "N/A"}
+              {row.original.hwid
+                ? `${row.original.hwid.slice(0, 10)}...`
+                : "N/A"}
             </span>
             {row.original.janela_processo && (
               <span className="text-[10px] text-muted-foreground truncate max-w-[140px]">
@@ -200,12 +245,31 @@ export default function SessoesPage() {
           );
         },
       },
+      {
+        id: "acoes",
+        header: () => <div className="text-right">Ações</div>,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+              onPress={() => setDeletingId(row.original.id)}
+              title="Apagar sessão"
+            >
+              <Trash2Icon className="size-3.5" />
+            </Button>
+          </div>
+        ),
+      },
     ],
-    []
+    [],
   );
 
   const [sorting, setSorting] = React.useState<SortingState>([]);
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
+  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
+    [],
+  );
 
   const table = useReactTable({
     data: filteredData,
@@ -228,11 +292,21 @@ export default function SessoesPage() {
             Sessões e Execuções
           </h2>
           <p className="text-sm text-muted-foreground">
-            Acompanhe em tempo real os clientes ativos e o histórico de execuções.
+            Acompanhe em tempo real os clientes ativos e o histórico de
+            execuções.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setShowClearModal(true)}
+            className="gap-1.5 text-xs text-muted-foreground hover:text-destructive border-border/80"
+          >
+            <Trash2Icon className="size-3.5" />
+            Limpar Concluídas
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -279,10 +353,6 @@ export default function SessoesPage() {
                 : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
-            <span className="relative flex size-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
-            </span>
             Apenas Ativas
           </button>
         </div>
@@ -298,7 +368,10 @@ export default function SessoesPage() {
                   <TableHead key={header.id}>
                     {header.isPlaceholder
                       ? null
-                      : flexRender(header.column.columnDef.header, header.getContext())}
+                      : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
                   </TableHead>
                 ))}
               </TableRow>
@@ -307,7 +380,10 @@ export default function SessoesPage() {
           <TableBody>
             {loading && filteredData.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-32 text-center text-muted-foreground text-xs"
+                >
                   A carregar sessões...
                 </TableCell>
               </TableRow>
@@ -316,14 +392,20 @@ export default function SessoesPage() {
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
                     </TableCell>
                   ))}
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-32 text-center text-muted-foreground text-xs"
+                >
                   Nenhuma sessão registada com os filtros selecionados.
                 </TableCell>
               </TableRow>
@@ -335,7 +417,8 @@ export default function SessoesPage() {
       {/* Pagination Footer */}
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <div>
-          Total de <strong>{filteredData.length}</strong> sessão(ões) registada(s).
+          Total de <strong>{filteredData.length}</strong> sessão(ões)
+          registada(s).
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -360,6 +443,78 @@ export default function SessoesPage() {
           </Button>
         </div>
       </div>
+
+      {/* Modal: Confirmar Eliminação Individual */}
+      <Dialog
+        isOpen={!!deletingId}
+        onOpenChange={(open) => !open && setDeletingId(null)}
+      >
+        <DialogHeader>
+          <DialogTitle className="text-destructive flex items-center gap-2">
+            <Trash2Icon className="size-5" />
+            Apagar Sessão
+          </DialogTitle>
+          <DialogDescription>
+            Tem a certeza que deseja eliminar o registo desta sessão? Esta ação
+            não pode ser revertida.
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setDeletingId(null)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={deleting}
+            onPress={handleDeleteSubmit}
+            className="font-semibold"
+          >
+            {deleting ? "A apagar..." : "Sim, Apagar"}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Modal: Confirmar Limpeza de Concluídas */}
+      <Dialog
+        isOpen={showClearModal}
+        onOpenChange={(open) => !open && setShowClearModal(false)}
+      >
+        <DialogHeader>
+          <DialogTitle className="text-destructive flex items-center gap-2">
+            <Trash2Icon className="size-5" />
+            Limpar Sessões Concluídas
+          </DialogTitle>
+          <DialogDescription>
+            Tem a certeza que deseja apagar todas as sessões concluídas do
+            histórico? As sessões em execução no momento não serão afetadas.
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setShowClearModal(false)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={clearing}
+            onPress={handleClearConcluidas}
+            className="font-semibold"
+          >
+            {clearing ? "A limpar..." : "Sim, Limpar Tudo"}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }

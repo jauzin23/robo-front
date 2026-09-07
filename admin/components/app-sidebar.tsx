@@ -78,9 +78,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <span className="truncate font-semibold tracking-tight">
                   VaiVarrer
                 </span>
-                <span className="truncate text-xs text-muted-foreground font-mono">
-                  Admin Console v2.0
-                </span>
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -90,20 +87,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavMain items={navData.navMain} />
         <NavSecondary items={navData.navSecondary} className="mt-auto" />
       </SidebarContent>
-      <SidebarFooter className="border-t p-3">
-        <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex size-2 rounded-full bg-emerald-500"></span>
-            </span>
-            <span className="font-mono text-[11px] text-muted-foreground">API Node:3001</span>
-          </div>
-          <span className="rounded bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground border">
-            MVP
-          </span>
-        </div>
-      </SidebarFooter>
     </Sidebar>
   );
 }

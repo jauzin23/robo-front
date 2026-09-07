@@ -47,9 +47,13 @@ export default function ConfiguracoesPage() {
     try {
       setPingStatus("testing");
       const url = (urlToTest || getApiUrl()).replace(/\/$/, "");
-      const res = await fetch(`${url}/health`, { cache: "no-store" }).catch(async () => {
-        return await fetch(`${url}/admin/licencas?limit=1`, { cache: "no-store" });
-      });
+      const res = await fetch(`${url}/health`, { cache: "no-store" }).catch(
+        async () => {
+          return await fetch(`${url}/admin/licencas?limit=1`, {
+            cache: "no-store",
+          });
+        },
+      );
       if (res.ok) {
         setPingStatus("online");
         toast.success("Conexão com a API estabelecida com sucesso!");
@@ -187,8 +191,9 @@ export default function ConfiguracoesPage() {
             </div>
 
             <p className="text-muted-foreground text-[11px] leading-relaxed">
-              Todas as requisições administrativas e ficheiros estáticos (incluindo logótipos de servidores)
-              são resolvidos através deste endpoint.
+              Todas as requisições administrativas e ficheiros estáticos
+              (incluindo logótipos de servidores) são resolvidos através deste
+              endpoint.
             </p>
           </CardContent>
           <CardFooter className="border-t py-3">
@@ -206,47 +211,6 @@ export default function ConfiguracoesPage() {
                 ? "A testar conexão..."
                 : "Testar Conexão"}
             </Button>
-          </CardFooter>
-        </Card>
-
-        {/* Card 2: Security & Encryption Engine */}
-        <Card>
-          <CardHeader>
-            <CardDescription>Criptografia de Modelos</CardDescription>
-            <CardTitle className="flex items-center gap-2 text-base font-semibold">
-              <ShieldCheckIcon className="size-4.5 text-emerald-500" />
-              Engine de Segurança
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs text-muted-foreground">
-            <div className="flex items-start gap-2.5">
-              <LockIcon className="size-4 text-primary shrink-0 mt-0.5" />
-              <div>
-                <strong className="text-foreground">
-                  AES-256-GCM em Repouso:
-                </strong>
-                <p className="text-[11px] mt-0.5">
-                  Os ficheiros .pt são encriptados com a chave derivada do
-                  JWT_SECRET antes de serem persistidos no volume Docker.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <CpuIcon className="size-4 text-primary shrink-0 mt-0.5" />
-              <div>
-                <strong className="text-foreground">
-                  Chave One-Time por Sessão:
-                </strong>
-                <p className="text-[11px] mt-0.5">
-                  Cada inicialização do bot no PC do cliente recebe uma chave de
-                  sessão efêmera e o payload é desencriptado diretamente em RAM.
-                </p>
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="border-t py-3 text-xs text-muted-foreground font-mono text-[11px]">
-            Status: Blindagem Ativa
           </CardFooter>
         </Card>
       </div>

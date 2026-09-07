@@ -550,11 +550,10 @@ export default function ServidoresPage() {
             </div>
             <div>
               <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                Servidores GTA e Modelos AI
+                Servidores e Modelos
               </h2>
               <p className="text-xs text-muted-foreground sm:text-sm">
-                Configuração de servidores, upload de ícones e pesos neurais
-                encriptados (.pt).
+                Configuração de servidores, upload de ícones e modelos.
               </p>
             </div>
           </div>
@@ -748,7 +747,6 @@ export default function ServidoresPage() {
                           </CardTitle>
                         </div>
                         <CardDescription className="font-mono text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                          <span>slug:</span>
                           <span className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground font-mono text-[11px] border">
                             {srv.id}
                           </span>

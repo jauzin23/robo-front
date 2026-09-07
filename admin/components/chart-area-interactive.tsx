@@ -1,8 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Area, AreaChart, CartesianGrid, XAxis, ResponsiveContainer } from "recharts";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  XAxis,
+  ResponsiveContainer,
+} from "recharts";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { apiGet } from "@/lib/api";
 import {
   Card,
   CardAction,
@@ -24,38 +31,41 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
-import { ActivityIcon } from "lucide-react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ActivityIcon, Loader2Icon } from "lucide-react";
 
 export interface ActivityDataPoint {
   date: string;
   sessoes: number;
-  conexoes: number;
+  concluidas?: number;
+  conexoes?: number;
+  ativas?: number;
 }
 
 const chartConfig = {
   sessoes: {
-    label: "Sessões Ativas",
+    label: "Total de Execuções",
     color: "var(--primary)",
   },
-  conexoes: {
-    label: "Verificações de Licença",
+  concluidas: {
+    label: "Sessões Concluídas",
     color: "var(--chart-2)",
   },
 } satisfies ChartConfig;
 
 interface ChartAreaInteractiveProps {
   data?: ActivityDataPoint[];
+  refreshKey?: number;
 }
 
 export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
   data,
+  refreshKey,
 }: ChartAreaInteractiveProps) {
   const isMobile = useIsMobile();
   const [timeRange, setTimeRange] = React.useState("24h");
+  const [apiData, setApiData] = React.useState<ActivityDataPoint[] | null>(null);
+  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
     if (isMobile) {
@@ -63,9 +73,42 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
     }
   }, [isMobile]);
 
-  // Baseline data generation if real historical aggregated data is empty
+  // Fetch real historical activity from the API
+  React.useEffect(() => {
+    if (data && data.length > 0) return;
+
+    let isMounted = true;
+    setLoading(true);
+    apiGet(`/admin/sessoes/atividade?range=${timeRange}`)
+      .then((res) => {
+        if (isMounted && Array.isArray(res)) {
+          setApiData(res);
+        }
+      })
+      .catch((err) => {
+        console.error("Falha ao carregar atividade de sessões:", err);
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [timeRange, data, refreshKey]);
+
+  // Real chart data with clean zero-baseline when no activity exists yet
   const chartData = React.useMemo(() => {
-    if (data && data.length > 0) return data;
+    const sourceData = data && data.length > 0 ? data : apiData;
+
+    if (sourceData && sourceData.length > 0) {
+      return sourceData.map((d) => ({
+        date: d.date,
+        sessoes: Number(d.sessoes) || 0,
+        concluidas: Number(d.concluidas ?? d.conexoes) || 0,
+        ativas: Number(d.ativas) || 0,
+      }));
+    }
 
     const baseline: ActivityDataPoint[] = [];
     const count = timeRange === "30d" ? 30 : timeRange === "7d" ? 7 : 24;
@@ -77,30 +120,51 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
         const hourStr = `${d.getHours().toString().padStart(2, "0")}:00`;
         baseline.push({
           date: hourStr,
-          sessoes: Math.max(0, Math.floor(Math.sin(i / 3) * 3 + 4 + Math.random() * 2)),
-          conexoes: Math.max(0, Math.floor(Math.cos(i / 2) * 5 + 8 + Math.random() * 4)),
+          sessoes: 0,
+          concluidas: 0,
+          conexoes: 0,
+          ativas: 0,
         });
       } else {
         const d = new Date(now.getTime() - i * 86400 * 1000);
         const dayStr = `${d.getDate().toString().padStart(2, "0")}/${(d.getMonth() + 1).toString().padStart(2, "0")}`;
         baseline.push({
           date: dayStr,
-          sessoes: Math.max(1, Math.floor(Math.random() * 8 + 5)),
-          conexoes: Math.max(3, Math.floor(Math.random() * 20 + 15)),
+          sessoes: 0,
+          concluidas: 0,
+          conexoes: 0,
+          ativas: 0,
         });
       }
     }
     return baseline;
-  }, [data, timeRange]);
+  }, [data, apiData, timeRange]);
+
+  const totalPeriodExecucoes = React.useMemo(() => {
+    return chartData.reduce((acc, curr) => acc + (curr.sessoes || 0), 0);
+  }, [chartData]);
+
+  const totalPeriodConcluidas = React.useMemo(() => {
+    return chartData.reduce((acc, curr) => acc + (Number(curr.concluidas) || 0), 0);
+  }, [chartData]);
 
   return (
     <Card className="@container/card">
       <CardHeader>
-        <CardDescription>Fluxo de Operação e Carga</CardDescription>
-        <CardTitle className="flex items-center gap-2 text-lg sm:text-xl font-semibold">
-          <ActivityIcon className="size-5 text-primary" />
-          Atividade de Sessões e Execuções
-        </CardTitle>
+        <div>
+          <CardTitle className="flex items-center gap-2 text-lg sm:text-xl font-semibold">
+            <ActivityIcon className="size-5 text-primary" />
+            Atividade de Sessões e Execuções
+            {loading && (
+              <Loader2Icon className="size-4 animate-spin text-muted-foreground ml-1" />
+            )}
+          </CardTitle>
+          <CardDescription>
+            {totalPeriodExecucoes === 0
+              ? "Sem execuções registadas no período"
+              : `${totalPeriodExecucoes} ${totalPeriodExecucoes === 1 ? "execução" : "execuções"} (${totalPeriodConcluidas} ${totalPeriodConcluidas === 1 ? "concluída" : "concluídas"})`}
+          </CardDescription>
+        </div>
         <CardAction>
           <ToggleGroup
             selectionMode="single"
@@ -147,7 +211,8 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
       <CardContent className="px-2 pt-4 sm:px-6 sm:pt-6">
         <ChartContainer
           config={chartConfig}
-          className="aspect-auto h-[260px] w-full"
+          className="aspect-auto h-[260px] w-full transition-opacity duration-200"
+          style={{ opacity: loading ? 0.6 : 1 }}
         >
           <AreaChart data={chartData}>
             <defs>
@@ -163,7 +228,7 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
                   stopOpacity={0.05}
                 />
               </linearGradient>
-              <linearGradient id="fillConexoes" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id="fillConcluidas" x1="0" y1="0" x2="0" y2="1">
                 <stop
                   offset="5%"
                   stopColor="var(--chart-2)"
@@ -176,7 +241,11 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
                 />
               </linearGradient>
             </defs>
-            <CartesianGrid vertical={false} strokeDasharray="3 3" opacity={0.25} />
+            <CartesianGrid
+              vertical={false}
+              strokeDasharray="3 3"
+              opacity={0.25}
+            />
             <XAxis
               dataKey="date"
               tickLine={false}
@@ -201,9 +270,9 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
               strokeWidth={2}
             />
             <Area
-              dataKey="conexoes"
+              dataKey="concluidas"
               type="monotone"
-              fill="url(#fillConexoes)"
+              fill="url(#fillConcluidas)"
               stroke="var(--chart-2)"
               strokeWidth={2}
             />
