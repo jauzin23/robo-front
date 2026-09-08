@@ -4,9 +4,9 @@ import { mkdirSync, existsSync } from "node:fs";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import rateLimit from "express-rate-limit";
 import { getEnv } from "./env.js";
 import { createPool } from "./db.js";
+import { rateLimiters } from "./middleware/rateLimiters.js";
 import { authRoutes } from "./routes/auth.js";
 import { clienteRoutes } from "./routes/cliente.js";
 import { clienteSessoesRoutes } from "./routes/cliente-sessoes.js";
@@ -104,22 +104,17 @@ export function buildServer() {
   app.use(cookieParser());
   app.use("/uploads", express.static(UPLOADS_DIR));
 
-  // ── Rate limiting ───────────────────────────────────────────────────────────
-  const limiterAuth   = rateLimit({ windowMs: 60_000, limit: 15,  standardHeaders: "draft-8", legacyHeaders: false });
-  const limiterPublic = rateLimit({ windowMs: 60_000, limit: 30,  standardHeaders: "draft-8", legacyHeaders: false });
-  const limiterVerify = rateLimit({ windowMs: 60_000, limit: 10,  standardHeaders: "draft-8", legacyHeaders: false });
-
   // ── Health ──────────────────────────────────────────────────────────────────
   app.get("/health", (_req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
 
   // ── Routes ──────────────────────────────────────────────────────────────────
-  app.use("/auth",            authRoutes({ db, isProd, limiterAuth, limiterVerify }));
+  app.use("/auth",            authRoutes({ db, isProd }));
   app.use("/cliente/sessoes", clienteSessoesRoutes({ db }));
-  app.use("/cliente",         clienteRoutes({ db }));
+  app.use("/cliente",         rateLimiters.cliente, clienteRoutes({ db }));
   app.use("/models",          modelsRoutes({ db }));
   app.use("/updates",         updatesRoutes({ db }));
-  app.use("/admin",           adminRoutes({ db }));
-  app.use("/public",          limiterPublic, publicRoutes({ db }));
+  app.use("/admin",           rateLimiters.admin, adminRoutes({ db }));
+  app.use("/public",          rateLimiters.public, publicRoutes({ db }));
 
   // ── Global error handler ────────────────────────────────────────────────────
   app.use((err, _req, res, _next) => {

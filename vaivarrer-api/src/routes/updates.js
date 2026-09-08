@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimiters } from "../middleware/rateLimiters.js";
 
 export function updatesRoutes({ db }) {
   const router = Router();
@@ -9,7 +10,7 @@ export function updatesRoutes({ db }) {
 
   // ── GET /updates/check ──────────────────────────────────────────────────────
   // O desktop Wails chama este endpoint no arranque para verificar se há nova versão.
-  router.get("/check", async (req, res) => {
+  router.get("/check", rateLimiters.updatesCheck, async (req, res) => {
     try {
       if (!GITHUB_PAT) {
         return res.status(503).json({ error: "GITHUB_PAT não configurado no servidor" });
@@ -82,7 +83,7 @@ export function updatesRoutes({ db }) {
 
   // ── GET /updates/download ────────────────────────────────────────────────────
   // Proxy seguro do download do asset no GitHub Release.
-  router.get("/download", async (req, res) => {
+  router.get("/download", rateLimiters.updatesDownload, async (req, res) => {
     const { asset_id, asset_url } = req.query;
 
     let downloadUrl = "";

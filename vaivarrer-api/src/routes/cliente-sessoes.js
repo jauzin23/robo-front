@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireRole } from "../middleware/auth.js";
 import { requireActiveLicense } from "../middleware/requireLicense.js";
+import { rateLimiters } from "../middleware/rateLimiters.js";
 
 function parseUuid(val, label = "id") {
   if (typeof val !== "string" || !/^[0-9a-f-]{36}$/.test(val))
@@ -31,7 +32,7 @@ export function clienteSessoesRoutes({ db }) {
     return res.json({ rows: r.rows, total });
   });
 
-  router.post("/iniciar", async (req, res) => {
+  router.post("/iniciar", rateLimiters.sessoes, async (req, res) => {
     const hwid = req.body?.hwid;
     if (typeof hwid !== "string" || hwid.length < 1)
       return res.status(400).json({ error: "hwid is required" });
@@ -62,7 +63,7 @@ export function clienteSessoesRoutes({ db }) {
     }
   });
 
-  router.post("/terminar", async (req, res) => {
+  router.post("/terminar", rateLimiters.sessoes, async (req, res) => {
     const sessionId = parseUuid(req.body?.sessionId, "sessionId");
     const r = await db.query(
       `UPDATE sessoes SET fim_em = now() WHERE id = $1 AND id_utilizador = $2 AND fim_em IS NULL RETURNING id`,
@@ -73,7 +74,7 @@ export function clienteSessoesRoutes({ db }) {
     return res.json({ success: true });
   });
 
-  router.post("/fechar-aberta", async (req, res) => {
+  router.post("/fechar-aberta", rateLimiters.sessoes, async (req, res) => {
     await db.query(
       `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
       [req.auth.sub],
@@ -82,7 +83,7 @@ export function clienteSessoesRoutes({ db }) {
   });
 
   // POST /cliente/sessoes/:id/events - Registo em tempo real de eventos da sessão
-  router.post("/:id/events", async (req, res) => {
+  router.post("/:id/events", rateLimiters.sessaoEvents, async (req, res) => {
     let sessionId;
     try {
       sessionId = parseUuid(req.params.id, "id");

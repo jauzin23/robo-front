@@ -4,6 +4,7 @@ import { createReadStream, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { requireRole } from "../middleware/auth.js";
 import { requireActiveLicense } from "../middleware/requireLicense.js";
+import { rateLimiters } from "../middleware/rateLimiters.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { getEnv } from "../env.js";
 
@@ -62,7 +63,7 @@ export function modelsRoutes({ db }) {
 
   // ── GET /models  ────────────────────────────────────────────────────────────
   // Lista servidores + bot mais recente de cada um (autenticado - clientes)
-  router.get("/", requireRole("cliente"), requireActiveLicense({ db }), async (req, res) => {
+  router.get("/", rateLimiters.modelsList, requireRole("cliente"), requireActiveLicense({ db }), async (req, res) => {
     try {
       const result = await db.query(`
         SELECT
@@ -103,6 +104,7 @@ export function modelsRoutes({ db }) {
   // O bot Python recebe a chave + payload via stdin (nunca via disco).
   router.post(
     "/:serverId/session-payload",
+    rateLimiters.modelPayload,
     requireRole("cliente"),
     async (req, res) => {
       const { serverId } = req.params;
@@ -183,9 +185,8 @@ export function modelsRoutes({ db }) {
   );
 
   // ── POST /models/:serverId/heartbeat  ───────────────────────────────────────
-  // O bot Python chama este endpoint a cada 5 minutos para confirmar licença ativa.
-  // Suporta verificação contínua via chave+hwid (para nunca expirar a meio do bot) ou via JWT.
-  router.post("/:serverId/heartbeat", async (req, res) => {
+  // Suporta verificação contínua via chave+hwid ou via JWT.
+  router.post("/:serverId/heartbeat", rateLimiters.heartbeat, async (req, res) => {
     let userId = null;
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {

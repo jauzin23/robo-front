@@ -6,7 +6,7 @@ Compilado com Nuitka para C nativo (100% SendInput Nativo | Sem Driver Externo).
 Segurança:
 - Recebe credenciais de sessão e modelo encriptado via stdin (AES-256-GCM one-time key).
 - O modelo .pt NUNCA é gravado em disco - desencriptado 100% em RAM.
-- Validação contínua de HWID e Heartbeat de sessão a cada 300s.
+- Validação contínua de HWID e Heartbeat de sessão a cada 60s.
 - Zero credenciais ou tokens em argumentos de linha de comando (Anti-Process Inspection).
 
 Performance & Controlo:
@@ -583,7 +583,7 @@ def verify_license_or_exit(license_key: str, api_url: str):
 def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_token: str):
     if not api_url or not server_id or not license_key:
         return
-    INTERVAL = 300
+    INTERVAL = 60
     endpoint = f"{api_url.rstrip('/')}/models/{server_id}/heartbeat"
     hwid = get_hwid()
     payload = json.dumps({"chave": license_key, "hwid": hwid}).encode()

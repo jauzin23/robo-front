@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../auth/jwt.js";
 import { isRefreshTokenValid, revokeRefreshToken, storeRefreshToken } from "../auth/refresh-store.js";
 import { sendAdminAlert } from "../bot/index.js";
+import { rateLimiters } from "../middleware/rateLimiters.js";
 
 function parseClienteBody(body) {
   const chave = body?.chave;
@@ -12,8 +13,11 @@ function parseClienteBody(body) {
   return { chave, hwid };
 }
 
-export function authRoutes({ db, isProd, limiterAuth }) {
+export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiterVerify: customLimiterVerify }) {
   const router = Router();
+  const limiterAuth = customLimiterAuth ?? rateLimiters.auth;
+  const limiterVerify = customLimiterVerify ?? rateLimiters.verify;
+  const limiterRefresh = rateLimiters.refresh;
 
   router.post("/cliente/login", limiterAuth, async (req, res) => {
     let body;
@@ -64,7 +68,7 @@ export function authRoutes({ db, isProd, limiterAuth }) {
     return res.json({ accessToken });
   });
 
-  router.post("/license/verify", async (req, res) => {
+  router.post("/license/verify", limiterVerify, async (req, res) => {
     const { chave, hwid } = req.body;
     if (typeof chave !== "string" || chave.length < 8)
       return res.status(400).json({ allowed: false, reason: "invalid_request" });
@@ -101,7 +105,7 @@ export function authRoutes({ db, isProd, limiterAuth }) {
     return res.json({ allowed: true });
   });
 
-  router.post("/refresh", async (req, res) => {
+  router.post("/refresh", limiterRefresh, async (req, res) => {
     const bearer = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
     const token =
       req.cookies?.refresh_token ||
