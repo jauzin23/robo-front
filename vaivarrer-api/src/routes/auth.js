@@ -47,7 +47,10 @@ export function authRoutes({ db, isProd, limiterAuth }) {
       }
     }
     if (row.expira_em && new Date(row.expira_em).getTime() <= Date.now())
-      return res.status(403).json({ error: "A tua licença expirou. Por favor, renova a subscrição." });
+      return res.status(403).json({
+        error: "A tua licença expirou. Por favor, renova a subscrição.",
+        code: "LICENSE_EXPIRED",
+      });
 
     const accessToken = signAccessToken({ sub: row.id, role: "cliente" });
     const jti = crypto.randomUUID();
@@ -111,6 +114,47 @@ export function authRoutes({ db, isProd, limiterAuth }) {
 
     const valid = await isRefreshTokenValid({ db, jti: parsed.jti, token, tipo: parsed.role, idSujeito: parsed.sub });
     if (!valid) return res.status(401).json({ error: "Refresh inválido" });
+
+    // Se for cliente, validar se a licença continua ativa e não expirou/foi revogada
+    if (parsed.role === "cliente") {
+      const userRes = await db.query(
+        `SELECT id, chave_tipo, chave_expira_em AS expira_em, bloqueado
+         FROM usuarios WHERE id = $1 LIMIT 1`,
+        [parsed.sub],
+      );
+      if (userRes.rowCount !== 1) {
+        await revokeRefreshToken({ db, jti: parsed.jti });
+        return res.status(401).json({ error: "Utilizador não encontrado", code: "USER_NOT_FOUND" });
+      }
+
+      const user = userRes.rows[0];
+
+      if (user.bloqueado) {
+        await revokeRefreshToken({ db, jti: parsed.jti });
+        res.clearCookie("refresh_token", { path: "/" });
+        return res.status(403).json({
+          error: "A tua conta/licença foi suspensa pelo administrador.",
+          code: "ACCOUNT_SUSPENDED",
+        });
+      }
+
+      if (user.chave_tipo !== "vitalicio" && user.expira_em && new Date(user.expira_em).getTime() <= Date.now()) {
+        // Licença expirada: revogar todos os refresh tokens deste utilizador e fechar sessões
+        await db.query(
+          `UPDATE tokens_refresh SET revogado_em = now() WHERE id_sujeito = $1 AND revogado_em IS NULL`,
+          [parsed.sub],
+        );
+        await db.query(
+          `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
+          [parsed.sub],
+        );
+        res.clearCookie("refresh_token", { path: "/" });
+        return res.status(403).json({
+          error: "A tua licença expirou. Por favor, renova a subscrição.",
+          code: "LICENSE_EXPIRED",
+        });
+      }
+    }
 
     await revokeRefreshToken({ db, jti: parsed.jti });
     const newJti = crypto.randomUUID();

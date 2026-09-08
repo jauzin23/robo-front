@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireRole } from "../middleware/auth.js";
+import { requireActiveLicense } from "../middleware/requireLicense.js";
 
 function parseUuid(val, label = "id") {
   if (typeof val !== "string" || !/^[0-9a-f-]{36}$/.test(val))
@@ -10,6 +11,7 @@ function parseUuid(val, label = "id") {
 export function clienteSessoesRoutes({ db }) {
   const router = Router();
   router.use(requireRole("cliente"));
+  router.use(requireActiveLicense({ db }));
 
   router.get("/", async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query?.limit ?? "50", 10) || 50, 1), 200);

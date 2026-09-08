@@ -99,6 +99,21 @@ export async function getClientLicenseKey(): Promise<string> {
   return "";
 }
 
+export const LICENSE_EXPIRED_EVENT = "vaivarrer:license_expired";
+
+export function emitLicenseExpired(detail?: { message?: string; reason?: string }) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(LICENSE_EXPIRED_EVENT, {
+        detail: detail || {
+          message: "A tua licença expirou ou foi revogada. Por favor, renova a tua subscrição.",
+          reason: "LICENSE_EXPIRED",
+        },
+      }),
+    );
+  }
+}
+
 export async function refreshClientAccessToken(): Promise<string> {
   try {
     await SetAPIBaseURL(API_URL);
@@ -111,7 +126,14 @@ export async function refreshClientAccessToken(): Promise<string> {
       inMemoryLicenseKey = session.licenseKey;
     }
     return session.accessToken;
-  } catch (err) {
+  } catch (err: any) {
+    const errMsg = err?.message || String(err);
+    if (errMsg.includes("403") || errMsg.includes("expirada")) {
+      emitLicenseExpired({
+        message: "A tua licença expirou. Por favor, renova a tua subscrição.",
+        reason: "LICENSE_EXPIRED",
+      });
+    }
     await clearClientTokens();
     throw err;
   }
@@ -151,11 +173,43 @@ async function withClientAuth(path: string, init: RequestInit = {}) {
       access = await refreshClientAccessToken();
       headers.set("Authorization", `Bearer ${access}`);
       r = await exec();
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.message?.includes("403") || e?.message?.includes("expirada")) {
+        emitLicenseExpired({
+          message: "A tua licença expirou. O teu acesso foi suspenso.",
+          reason: "LICENSE_EXPIRED",
+        });
+      }
       throw new Error("Sessão expirada. Por favor, autentica-te novamente.");
     }
   }
-  if (!r.ok) throw new Error(await r.text());
+
+  if (r.status === 403) {
+    let errorData: any = null;
+    try {
+      errorData = await r.clone().json();
+    } catch (_) {}
+
+    if (errorData?.code === "LICENSE_EXPIRED" || errorData?.code === "ACCOUNT_SUSPENDED") {
+      emitLicenseExpired({
+        message: errorData.error || "A tua licença expirou. O teu acesso foi suspenso.",
+        reason: errorData.code,
+      });
+      await clearClientTokens();
+      throw new Error(errorData.error || "Licença expirada");
+    }
+  }
+
+  if (!r.ok) {
+    let errorText = "";
+    try {
+      const errJson = await r.clone().json();
+      errorText = errJson.error || JSON.stringify(errJson);
+    } catch (_) {
+      errorText = await r.text();
+    }
+    throw new Error(errorText);
+  }
   return r;
 }
 

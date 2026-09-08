@@ -796,7 +796,6 @@ export default function ServidoresPage() {
                   <CardContent className="space-y-3 pt-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider font-mono">
-                        <CpuIcon className="size-3.5 text-primary" />
                         <span>Modelos ({modelos.length})</span>
                       </div>
                       <Button
@@ -831,9 +830,7 @@ export default function ServidoresPage() {
                             className="flex items-center justify-between p-3 text-xs transition-colors hover:bg-muted/40"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                <CpuIcon className="size-3.5" />
-                              </div>
+                              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"></div>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 font-mono">
                                   <span className="font-bold text-foreground">

@@ -31,7 +31,7 @@ const navData = {
       icon: <LayoutDashboardIcon className="size-4" />,
     },
     {
-      title: "Licenças",
+      title: "Licenças & Utilizadores",
       url: "/licencas",
       icon: <KeyRoundIcon className="size-4" />,
     },

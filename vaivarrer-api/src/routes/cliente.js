@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { requireRole } from "../middleware/auth.js";
+import { requireActiveLicense } from "../middleware/requireLicense.js";
 
 export function clienteRoutes({ db }) {
   const router = Router();
   router.use(requireRole("cliente"));
+  router.use(requireActiveLicense({ db }));
 
   router.get("/me", async (req, res) => {
     const r = await db.query(

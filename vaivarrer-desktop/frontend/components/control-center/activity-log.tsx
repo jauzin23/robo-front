@@ -6,12 +6,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { clienteSessoes, type ClienteSessao } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
@@ -151,8 +146,8 @@ export function ActivityLog() {
                   transition={{ duration: 0.2 }}
                   className="text-primary font-medium flex items-center gap-1.5"
                 >
-                  <RefreshCw className="size-3 animate-spin" />
-                  A sincronizar registos...
+                  <RefreshCw className="size-3 animate-spin" />A sincronizar
+                  registos...
                 </motion.span>
               ) : (
                 <motion.span
@@ -165,8 +160,15 @@ export function ActivityLog() {
                 >
                   {total > 0 ? (
                     <>
-                      <NumberTicker value={total} className="font-semibold text-foreground" />{" "}
-                      <span>{total === 1 ? "sessão registada" : "sessões registadas"}</span>
+                      <NumberTicker
+                        value={total}
+                        className="font-semibold text-foreground"
+                      />{" "}
+                      <span>
+                        {total === 1
+                          ? "sessão registada"
+                          : "sessões registadas"}
+                      </span>
                     </>
                   ) : (
                     "Sem sessões registadas ainda."
@@ -183,26 +185,42 @@ export function ActivityLog() {
           onClick={() => void handleRefresh()}
           disabled={loading || isRefreshing}
         >
-          <RefreshCw className={cn("size-3.5 transition-transform", (loading || isRefreshing) && "animate-spin text-primary")} />
+          <RefreshCw
+            className={cn(
+              "size-3.5 transition-transform",
+              (loading || isRefreshing) && "animate-spin text-primary",
+            )}
+          />
           <span>Atualizar</span>
         </Button>
       </CardHeader>
 
       <CardContent className="p-0">
-        <ScrollArea className="h-[calc(100vh-320px)] min-h-[300px] max-h-[640px] w-full">
+        <ScrollArea className="max-h-[640px] w-full">
           <table className="w-full text-xs">
             <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-xs border-b border-border text-muted-foreground select-none">
               <tr className="border-b border-border/60">
-                <th className="h-10 px-5 text-left font-medium w-[35%]">Servidor</th>
-                <th className="h-10 px-4 text-left font-medium w-[30%]">Início</th>
-                <th className="h-10 px-4 text-left font-medium w-[18%]">Duração</th>
-                <th className="h-10 px-5 text-right font-medium w-[17%]">Estado</th>
+                <th className="h-10 px-5 text-left font-medium w-[35%]">
+                  Servidor
+                </th>
+                <th className="h-10 px-4 text-left font-medium w-[30%]">
+                  Início
+                </th>
+                <th className="h-10 px-4 text-left font-medium w-[18%]">
+                  Duração
+                </th>
+                <th className="h-10 px-5 text-right font-medium w-[17%]">
+                  Estado
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-14 text-center text-xs text-muted-foreground">
+                  <td
+                    colSpan={4}
+                    className="py-14 text-center text-xs text-muted-foreground"
+                  >
                     <div className="flex items-center justify-center gap-2">
                       <RefreshCw className="size-4 animate-spin text-primary" />
                       <span>A carregar histórico...</span>
@@ -211,7 +229,10 @@ export function ActivityLog() {
                 </tr>
               ) : !sessions || sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-14 text-center text-xs text-muted-foreground">
+                  <td
+                    colSpan={4}
+                    className="py-14 text-center text-xs text-muted-foreground"
+                  >
                     Sem sessões registadas ainda.
                   </td>
                 </tr>
@@ -246,8 +267,16 @@ export function ActivityLog() {
       {total > limit && (
         <div className="border-t border-border px-4 py-2.5 flex items-center justify-between bg-muted/20 text-xs">
           <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1">
-            Página <NumberTicker value={page} className="text-foreground font-semibold" /> de{" "}
-            <NumberTicker value={totalPages} className="text-foreground font-semibold" />
+            Página{" "}
+            <NumberTicker
+              value={page}
+              className="text-foreground font-semibold"
+            />{" "}
+            de{" "}
+            <NumberTicker
+              value={totalPages}
+              className="text-foreground font-semibold"
+            />
           </div>
           <div className="flex items-center gap-1.5">
             <Button

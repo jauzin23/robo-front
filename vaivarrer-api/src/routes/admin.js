@@ -37,12 +37,32 @@ export function adminRoutes({ db }) {
   const router = Router();
 
   // ══════════════════════════════════════════════════════════════════════════
-  // LICENÇAS
+  // ══════════════════════════════════════════════════════════════════════════
+  // LICENÇAS & UTILIZADORES
   // ══════════════════════════════════════════════════════════════════════════
 
-  // GET /admin/licencas - Listar todas as licenças
+  // GET /admin/licencas/stats - Resumo estatístico geral de licenças
+  router.get("/licencas/stats", async (req, res) => {
+    try {
+      const r = await db.query(`
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE chave_tipo = 'vitalicio' OR (chave_expira_em IS NOT NULL AND chave_expira_em > now()))::int AS ativas,
+          COUNT(*) FILTER (WHERE chave_tipo != 'vitalicio' AND chave_expira_em IS NOT NULL AND chave_expira_em <= now())::int AS expiradas,
+          COUNT(*) FILTER (WHERE chave_tipo = 'vitalicio')::int AS vitalicias,
+          COUNT(*) FILTER (WHERE hwid IS NOT NULL)::int AS com_hwid
+        FROM usuarios
+      `);
+      return res.json(r.rows[0] || { total: 0, ativas: 0, expiradas: 0, vitalicias: 0, com_hwid: 0 });
+    } catch (err) {
+      console.error("Erro ao obter estatísticas de licenças:", err);
+      return res.status(500).json({ error: "Erro interno ao carregar estatísticas de licenças" });
+    }
+  });
+
+  // GET /admin/licencas - Listar todas as licenças com filtros e status computado
   router.get("/licencas", async (req, res) => {
-    const { limit = 50, offset = 0, q } = req.query;
+    const { limit = 50, offset = 0, q, tipo, status } = req.query;
     const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
     const off = Math.max(parseInt(offset, 10) || 0, 0);
 
@@ -51,32 +71,129 @@ export function adminRoutes({ db }) {
 
     if (q) {
       params.push(`%${q}%`);
-      where += ` AND (u.nome_utilizador ILIKE $${params.length} OR u.chave ILIKE $${params.length} OR u.id ILIKE $${params.length})`;
+      where += ` AND (u.nome_utilizador ILIKE $${params.length} OR u.chave ILIKE $${params.length} OR u.id ILIKE $${params.length} OR u.hwid ILIKE $${params.length})`;
     }
 
-    const r = await db.query(
-      `SELECT u.id, u.nome_utilizador, u.hwid, u.chave, u.chave_tipo,
-              u.chave_expira_em AS expira_em, u.role, u.criado_em,
-              COUNT(*) OVER() AS total
-       FROM usuarios u
-       ${where}
-       ORDER BY u.criado_em DESC
-       LIMIT $1 OFFSET $2`,
-      params,
-    );
+    if (tipo && tipo !== "todos") {
+      params.push(tipo);
+      where += ` AND u.chave_tipo = $${params.length}`;
+    }
 
-    const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
-    return res.json({
-      rows: r.rows.map(({ total: _t, ...rest }) => rest),
-      total,
-    });
+    if (status === "expirada") {
+      where += " AND u.chave_tipo != 'vitalicio' AND u.chave_expira_em IS NOT NULL AND u.chave_expira_em <= now()";
+    } else if (status === "ativa") {
+      where += " AND (u.chave_tipo = 'vitalicio' OR (u.chave_expira_em IS NOT NULL AND u.chave_expira_em > now()))";
+    } else if (status === "vitalicio") {
+      where += " AND u.chave_tipo = 'vitalicio'";
+    }
+
+    try {
+      const r = await db.query(
+        `SELECT u.id, u.nome_utilizador, u.hwid, u.chave, u.chave_tipo,
+                u.chave_expira_em AS expira_em, u.role, u.criado_em,
+                CASE
+                  WHEN u.chave_tipo = 'vitalicio' THEN 'vitalicio'
+                  WHEN u.chave_expira_em IS NOT NULL AND u.chave_expira_em <= now() THEN 'expirada'
+                  ELSE 'ativa'
+                END AS status,
+                COUNT(*) OVER() AS total
+         FROM usuarios u
+         ${where}
+         ORDER BY u.criado_em DESC
+         LIMIT $1 OFFSET $2`,
+        params,
+      );
+
+      const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
+      return res.json({
+        rows: r.rows.map(({ total: _t, ...rest }) => rest),
+        total,
+      });
+    } catch (err) {
+      console.error("Erro ao listar licenças:", err);
+      return res.status(500).json({ error: "Erro interno ao listar licenças" });
+    }
+  });
+
+  // GET /admin/licencas/:id - Obter detalhe individual da licença + telemetria agregada
+  router.get("/licencas/:id", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const userRes = await db.query(
+        `SELECT u.id, u.nome_utilizador, u.hwid, u.chave, u.chave_tipo,
+                u.chave_expira_em AS expira_em, u.role, u.criado_em,
+                CASE
+                  WHEN u.chave_tipo = 'vitalicio' THEN 'vitalicio'
+                  WHEN u.chave_expira_em IS NOT NULL AND u.chave_expira_em <= now() THEN 'expirada'
+                  ELSE 'ativa'
+                END AS status
+         FROM usuarios u
+         WHERE u.id = $1
+         LIMIT 1`,
+        [id],
+      );
+
+      if (userRes.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      const user = userRes.rows[0];
+
+      // Métricas de sessões e uso do bot pelo utilizador
+      const statsRes = await db.query(
+        `SELECT
+          COUNT(s.id)::int AS total_sessoes,
+          COUNT(s.id) FILTER (WHERE s.fim_em IS NULL)::int AS sessoes_ativas,
+          MAX(s.inicio_em) AS ultima_sessao_em,
+          COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int), 0)::int AS tempo_total_segundos
+         FROM sessoes s
+         WHERE s.id_utilizador = $1`,
+        [id],
+      );
+
+      const stats = statsRes.rows[0] || {
+        total_sessoes: 0,
+        sessoes_ativas: 0,
+        ultima_sessao_em: null,
+        tempo_total_segundos: 0,
+      };
+
+      return res.json({
+        ...user,
+        stats,
+      });
+    } catch (err) {
+      console.error("Erro ao obter detalhe da licença:", err);
+      return res.status(500).json({ error: "Erro interno ao obter detalhes da licença" });
+    }
+  });
+
+  // GET /admin/licencas/:id/sessoes - Histórico recente de sessões desta licença
+  router.get("/licencas/:id/sessoes", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const r = await db.query(
+        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.janela_processo,
+                EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
+                CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado
+         FROM sessoes s
+         WHERE s.id_utilizador = $1
+         ORDER BY s.inicio_em DESC
+         LIMIT 20`,
+        [id],
+      );
+      return res.json(r.rows);
+    } catch (err) {
+      console.error("Erro ao obter sessões da licença:", err);
+      return res.status(500).json({ error: "Erro interno ao carregar sessões" });
+    }
   });
 
   // POST /admin/licencas - Criar licença manual (sem Discord)
   router.post("/licencas", async (req, res) => {
     const { nome_utilizador, tipo = "vitalicio", discord_id } = req.body;
-    if (!nome_utilizador)
-      return res.status(400).json({ error: "nome_utilizador obrigatório" });
+    if (!nome_utilizador || typeof nome_utilizador !== "string" || !nome_utilizador.trim())
+      return res.status(400).json({ error: "nome_utilizador é obrigatório" });
 
     const { randomBytes: rb } = await import("node:crypto");
     const chave = rb(24).toString("base64url");
@@ -85,53 +202,266 @@ export function adminRoutes({ db }) {
     if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7 * 86400000);
     if (tipo === "um_mes") expira_em = new Date(Date.now() + 30 * 86400000);
 
-    const id = discord_id ?? `manual-${Date.now()}`;
+    const id = discord_id ? discord_id.trim() : `manual-${Date.now()}`;
 
     try {
       await db.query(
         `INSERT INTO usuarios (id, nome_utilizador, chave, chave_tipo, chave_expira_em)
          VALUES ($1, $2, $3, $4, $5)`,
-        [id, nome_utilizador, chave, tipo, expira_em],
+        [id, nome_utilizador.trim(), chave, tipo, expira_em],
       );
-      return res.status(201).json({ id, chave, tipo, expira_em });
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "CRIAR_LICENCA", JSON.stringify({ nome_utilizador, tipo, expira_em })],
+        );
+      } catch (_) {}
+
+      return res.status(201).json({ id, chave, tipo, expira_em, nome_utilizador: nome_utilizador.trim() });
     } catch (err) {
       if (err.code === "23505")
-        return res.status(409).json({ error: "ID já existe" });
-      return res.status(500).json({ error: "Erro interno" });
+        return res.status(409).json({ error: "ID ou chave já existe" });
+      return res.status(500).json({ error: "Erro interno ao criar licença" });
     }
   });
 
-  // DELETE /admin/licencas/:id - Revogar licença (apaga HWID e expira agora)
-  router.delete("/licencas/:id", async (req, res) => {
-    await db.query(
-      `UPDATE usuarios
-       SET hwid = NULL, chave_expira_em = now() - interval '1 second'
-       WHERE id = $1`,
-      [req.params.id],
-    );
-    return res.json({ ok: true });
+  // PATCH /admin/licencas/:id - Atualizar dados da licença (nome de utilizador, plano, data de validade)
+  router.patch("/licencas/:id", async (req, res) => {
+    const { id } = req.params;
+    const { nome_utilizador, chave_tipo, expira_em } = req.body;
+
+    const updates = [];
+    const params = [id];
+
+    if (nome_utilizador !== undefined) {
+      if (typeof nome_utilizador !== "string" || nome_utilizador.trim().length < 2) {
+        return res.status(400).json({ error: "nome_utilizador deve ter pelo menos 2 caracteres" });
+      }
+      params.push(nome_utilizador.trim());
+      updates.push(`nome_utilizador = $${params.length}`);
+    }
+
+    if (chave_tipo !== undefined) {
+      params.push(chave_tipo);
+      updates.push(`chave_tipo = $${params.length}`);
+    }
+
+    if (expira_em !== undefined) {
+      let parsedDate = null;
+      if (expira_em) {
+        parsedDate = new Date(expira_em);
+        if (isNaN(parsedDate.getTime())) {
+          return res.status(400).json({ error: "Data expira_em inválida" });
+        }
+      }
+      params.push(parsedDate);
+      updates.push(`chave_expira_em = $${params.length}`);
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: "Nenhum campo fornecido para atualização" });
+    }
+
+    try {
+      const r = await db.query(
+        `UPDATE usuarios SET ${updates.join(", ")} WHERE id = $1
+         RETURNING id, nome_utilizador, hwid, chave, chave_tipo, chave_expira_em AS expira_em, criado_em`,
+        params,
+      );
+
+      if (r.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "EDITAR_LICENCA", JSON.stringify(req.body)],
+        );
+      } catch (_) {}
+
+      return res.json(r.rows[0]);
+    } catch (err) {
+      console.error("Erro ao atualizar licença:", err);
+      return res.status(500).json({ error: "Erro interno ao atualizar licença" });
+    }
   });
 
-  // PATCH /admin/licencas/:id/reset-hwid - Remove HWID (permite mudar de PC)
-  router.patch("/licencas/:id/reset-hwid", async (req, res) => {
-    await db.query(`UPDATE usuarios SET hwid = NULL WHERE id = $1`, [
-      req.params.id,
-    ]);
-    return res.json({ ok: true });
-  });
-
-  // PATCH /admin/licencas/:id/renovar - Renovar licença
+  // PATCH /admin/licencas/:id/renovar - Renovação inteligente de licença
   router.patch("/licencas/:id/renovar", async (req, res) => {
-    const { tipo = "um_mes" } = req.body;
-    let expira_em = null;
-    if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7 * 86400000);
-    if (tipo === "um_mes") expira_em = new Date(Date.now() + 30 * 86400000);
+    const { id } = req.params;
+    const { tipo = "um_mes", extender = true, expira_em: customExpiraEm } = req.body;
 
-    await db.query(
-      `UPDATE usuarios SET chave_tipo = $1, chave_expira_em = $2 WHERE id = $3`,
-      [tipo, expira_em, req.params.id],
-    );
-    return res.json({ ok: true, expira_em });
+    try {
+      // 1. Procurar licença atual
+      const userRes = await db.query(
+        `SELECT id, chave_tipo, chave_expira_em AS expira_em FROM usuarios WHERE id = $1 LIMIT 1`,
+        [id],
+      );
+      if (userRes.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      const user = userRes.rows[0];
+      let novoExpiraEm = null;
+
+      if (tipo === "vitalicio") {
+        novoExpiraEm = null;
+      } else if (tipo === "custom" && customExpiraEm) {
+        novoExpiraEm = new Date(customExpiraEm);
+        if (isNaN(novoExpiraEm.getTime())) {
+          return res.status(400).json({ error: "Data personalizada inválida" });
+        }
+      } else {
+        const duracaoMs = tipo === "uma_semana" ? 7 * 86400000 : 30 * 86400000;
+        const now = Date.now();
+
+        // Se extender=true e a licença atual ainda for válida no futuro, soma à data restante
+        let baseTime = now;
+        if (extender && user.expira_em) {
+          const currentExp = new Date(user.expira_em).getTime();
+          if (currentExp > now) {
+            baseTime = currentExp;
+          }
+        }
+        novoExpiraEm = new Date(baseTime + duracaoMs);
+      }
+
+      await db.query(
+        `UPDATE usuarios SET chave_tipo = $1, chave_expira_em = $2 WHERE id = $3`,
+        [tipo, novoExpiraEm, id],
+      );
+
+      // Invalida refresh tokens antigos para forçar atualização no próximo refresh/verificação
+      await db.query(
+        `UPDATE tokens_refresh SET revogado_em = now() WHERE id_sujeito = $1 AND revogado_em IS NULL`,
+        [id],
+      );
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "RENOVAR_LICENCA", JSON.stringify({ tipo, expira_em: novoExpiraEm, extender })],
+        );
+      } catch (_) {}
+
+      return res.json({ ok: true, tipo, expira_em: novoExpiraEm });
+    } catch (err) {
+      console.error("Erro ao renovar licença:", err);
+      return res.status(500).json({ error: "Erro interno ao renovar licença" });
+    }
+  });
+
+  // PATCH /admin/licencas/:id/reset-hwid - Remove HWID (permite vincular novo PC)
+  router.patch("/licencas/:id/reset-hwid", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const r = await db.query(`UPDATE usuarios SET hwid = NULL WHERE id = $1 RETURNING id, nome_utilizador`, [id]);
+      if (r.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "RESET_HWID", "{}"],
+        );
+      } catch (_) {}
+
+      return res.json({ ok: true });
+    } catch (err) {
+      console.error("Erro ao resetar HWID:", err);
+      return res.status(500).json({ error: "Erro interno ao resetar HWID" });
+    }
+  });
+
+  // POST /admin/licencas/:id/regenerar-chave - Gera uma nova chave criptográfica segura para o utilizador
+  router.post("/licencas/:id/regenerar-chave", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const { randomBytes: rb } = await import("node:crypto");
+      const novaChave = rb(24).toString("base64url");
+
+      const r = await db.query(
+        `UPDATE usuarios SET chave = $1, hwid = NULL WHERE id = $2 RETURNING id, nome_utilizador, chave`,
+        [novaChave, id],
+      );
+
+      if (r.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      // Revogar tokens e sessões ativas com a chave antiga
+      await db.query(
+        `UPDATE tokens_refresh SET revogado_em = now() WHERE id_sujeito = $1 AND revogado_em IS NULL`,
+        [id],
+      );
+      await db.query(
+        `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
+        [id],
+      );
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "REGENERAR_CHAVE", JSON.stringify({ novaChave: `${novaChave.slice(0, 6)}...` })],
+        );
+      } catch (_) {}
+
+      return res.json({ ok: true, chave: novaChave });
+    } catch (err) {
+      console.error("Erro ao regenerar chave:", err);
+      return res.status(500).json({ error: "Erro interno ao regenerar chave" });
+    }
+  });
+
+  // DELETE /admin/licencas/:id - Revogar licença "bulletproof" (expira agora, anula HWID, revoga tokens, expulsa sessões)
+  router.delete("/licencas/:id", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const r = await db.query(
+        `UPDATE usuarios
+         SET hwid = NULL, chave_expira_em = now() - interval '1 second'
+         WHERE id = $1
+         RETURNING id, nome_utilizador`,
+        [id],
+      );
+
+      if (r.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      // Invalidação imediata de todos os refresh tokens
+      await db.query(
+        `UPDATE tokens_refresh SET revogado_em = now() WHERE id_sujeito = $1 AND revogado_em IS NULL`,
+        [id],
+      );
+
+      // Encerramento imediato de sessões ativas deste utilizador
+      await db.query(
+        `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
+        [id],
+      );
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "REVOGAR_LICENCA", "{}"],
+        );
+      } catch (_) {}
+
+      return res.json({ ok: true, expulso: true });
+    } catch (err) {
+      console.error("Erro ao revogar licença:", err);
+      return res.status(500).json({ error: "Erro interno ao revogar licença" });
+    }
   });
 
   // ══════════════════════════════════════════════════════════════════════════

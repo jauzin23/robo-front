@@ -3,6 +3,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { requireRole } from "../middleware/auth.js";
+import { requireActiveLicense } from "../middleware/requireLicense.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { getEnv } from "../env.js";
 
@@ -61,7 +62,7 @@ export function modelsRoutes({ db }) {
 
   // ── GET /models  ────────────────────────────────────────────────────────────
   // Lista servidores + bot mais recente de cada um (autenticado - clientes)
-  router.get("/", requireRole("cliente"), async (req, res) => {
+  router.get("/", requireRole("cliente"), requireActiveLicense({ db }), async (req, res) => {
     try {
       const result = await db.query(`
         SELECT

@@ -32,6 +32,7 @@ import {
   type ServerInfo,
   API_URL,
   resolveImageUrl,
+  emitLicenseExpired,
 } from "@/lib/api";
 import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
 import { StartWithWindow, StartWithSessionAndWindow, Stop as StopBot } from "@/wailsjs/go/bot/Service";
@@ -259,8 +260,12 @@ export default function SessionPage() {
     } else if (rawError.includes("[LICENSE_ERROR]")) {
       setErrorInfo({
         title: "Verificação de Licença Rejeitada",
-        message: "A tua chave de acesso não foi autorizada pelo servidor.",
+        message: "A tua chave de acesso não foi autorizada pelo servidor ou a licença expirou.",
         hint: "Verifica se a tua licença está ativa ou contacta o suporte.",
+      });
+      emitLicenseExpired({
+        message: "A tua licença expirou ou não foi autorizada pelo servidor.",
+        reason: "LICENSE_EXPIRED",
       });
     } else {
       setErrorInfo({

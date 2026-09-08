@@ -66,6 +66,9 @@ export default function LoginPage() {
       const data = await r.json();
 
       if (!r.ok) {
+        if (data.code === "LICENSE_EXPIRED") {
+          throw new Error("A tua licença expirou. Por favor, renova a subscrição para aceder.");
+        }
         throw new Error(data.error || "login_failed");
       }
 
@@ -75,14 +78,16 @@ export default function LoginPage() {
       router.push("/");
     } catch (err: any) {
       const isKeyError =
-        err.message.includes("Chave") || err.message === "login_failed";
+        err.message.includes("Chave") ||
+        err.message.includes("expirou") ||
+        err.message === "login_failed";
 
       toast.error(isKeyError ? "Erro de Licença" : "Acesso Negado", {
         description:
           err.message === "login_failed"
             ? "Chave de licença inválida ou expirada."
             : err.message,
-        duration: 5000,
+        duration: 6000,
       });
     } finally {
       setLoading(false);
