@@ -176,4 +176,10 @@
   a {
     cursor: pointer;
   }
+
+  /* Ocultar o olho nativo feio do Windows/Edge em inputs password */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
 }

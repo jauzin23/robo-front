@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
 -- Migrações idempotentes de colunas descontinuadas
 ALTER TABLE usuarios DROP COLUMN IF EXISTS pais;
 ALTER TABLE usuarios DROP COLUMN IF EXISTS fuso_horario;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_usuarios_chave ON usuarios (chave);
 CREATE INDEX IF NOT EXISTS idx_usuarios_hwid  ON usuarios (hwid);

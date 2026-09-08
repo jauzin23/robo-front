@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { ArrowRight, Loader2, Target, Zap, Server } from "lucide-react";
+import { ArrowRight, Loader2, Target, Zap, Server, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -35,6 +35,8 @@ import {
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [chave, setChave] = useState("");
   const [servers, setServers] = useState<
     { id: string; name: string; logo_url: string }[]
   >([]);
@@ -50,7 +52,29 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     const form = new FormData(e.currentTarget);
-    const chave = String(form.get("chave_key") ?? form.get("chave") ?? "");
+    const rawKey = String(form.get("chave_key") ?? chave ?? "");
+    const licenseKey = rawKey.trim();
+
+    if (!licenseKey) {
+      toast.error("Chave Necessária", {
+        description: "Por favor, insere a tua chave de licença.",
+      });
+      setLoading(false);
+      return;
+    }
+
+    if (
+      licenseKey.toLowerCase().includes("sessão") ||
+      licenseKey.toLowerCase().includes("expirada") ||
+      licenseKey.toLowerCase().includes("autentica")
+    ) {
+      toast.error("Chave Inválida", {
+        description: "O campo contém uma mensagem de erro em vez de uma chave de licença válida.",
+        duration: 6000,
+      });
+      setLoading(false);
+      return;
+    }
 
     try {
       const hwid = await getDesktopInstallationId();
@@ -60,7 +84,7 @@ export default function LoginPage() {
           "content-type": "application/json",
           "x-refresh-in-body": "1",
         },
-        body: JSON.stringify({ chave, hwid }),
+        body: JSON.stringify({ chave: licenseKey, hwid }),
       });
 
       const data = await r.json();
@@ -72,8 +96,8 @@ export default function LoginPage() {
         throw new Error(data.error || "login_failed");
       }
 
-      setClientLicenseKey(chave);
-      await setClientTokens(data.accessToken, data.refreshToken, chave);
+      setClientLicenseKey(licenseKey);
+      await setClientTokens(data.accessToken, data.refreshToken, licenseKey);
       toast.success("Sessão iniciada", { description: "Bem-vindo de volta." });
       router.push("/");
     } catch (err: any) {
@@ -199,19 +223,40 @@ export default function LoginPage() {
                 <form onSubmit={handleSubmit}>
                   <FieldGroup className="gap-6">
                     <Field>
-                      <div className="flex items-center">
+                      <div className="flex items-center justify-between">
                         <FieldLabel htmlFor="chave_key">
                           Chave de Licença
                         </FieldLabel>
                       </div>
-                      <Input
-                        id="chave_key"
-                        name="chave_key"
-                        type="password"
-                        placeholder="Insere a tua chave"
-                        className="mt-1.5"
-                        required
-                      />
+                      <div className="relative mt-1.5 flex items-center">
+                        <Input
+                          id="chave_key"
+                          name="chave_key"
+                          type={showKey ? "text" : "password"}
+                          value={chave}
+                          onChange={(e) => setChave(e.target.value)}
+                          placeholder="Insere a tua chave"
+                          className="pr-10 font-mono text-sm"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowKey((prev) => !prev)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-md focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          tabIndex={-1}
+                          title={showKey ? "Ocultar chave" : "Mostrar chave"}
+                        >
+                          {showKey ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </Field>
                     <Button
                       type="submit"
