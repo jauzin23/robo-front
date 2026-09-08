@@ -253,9 +253,8 @@ export default function SessionPage() {
     } else if (exitCode === 3 || rawError.includes("[MODEL_ERROR]")) {
       setErrorInfo({
         title: "Erro no Modelo Neural",
-        message:
-          rawError || "Falha ao carregar ou desencriptar o modelo de visão IA.",
-        hint: "Verifica se o modelo está acessível ou contacta o suporte.",
+        message: "Não foi possível carregar os componentes de visão necessários.",
+        hint: "Verifica a tua ligação ou tenta reiniciar o agente.",
       });
     } else if (rawError.includes("[LICENSE_ERROR]")) {
       setErrorInfo({
@@ -269,14 +268,9 @@ export default function SessionPage() {
       });
     } else {
       setErrorInfo({
-        title: "O Agente Encerrou Inesperadamente",
-        message: rawError
-          ? `Erro: ${rawError}`
-          : "Ocorreu um erro durante a execução da automação.",
-        hint:
-          exitCode !== undefined
-            ? `Código de saída: ${exitCode}`
-            : "Certifica-te de que o FiveM está ativo e tenta novamente.",
+        title: "O Agente Encontrou um Erro",
+        message: "Ocorreu uma falha durante a execução da automação. Os registos foram guardados para suporte.",
+        hint: "Reinicia o agente ou verifica se o FiveM está ativo.",
       });
     }
 

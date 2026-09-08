@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -28,6 +29,14 @@ type Service struct {
 	mu             sync.Mutex
 	cmd            *exec.Cmd
 	stoppingByUser bool
+
+	sessionId   string
+	apiURL      string
+	accessToken string
+
+	logMu        sync.Mutex
+	stderrLines  []string
+	combinedLogs []string
 
 	OnExit func()
 }
@@ -61,11 +70,20 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.cmd != nil {
+		s.mu.Unlock()
 		return fmt.Errorf("bot já está a correr")
 	}
 	s.stoppingByUser = false
+	s.sessionId = sessionId
+	s.apiURL = apiURL
+	s.accessToken = accessToken
+	s.mu.Unlock()
+
+	s.logMu.Lock()
+	s.stderrLines = make([]string, 0, 120)
+	s.combinedLogs = make([]string, 0, 250)
+	s.logMu.Unlock()
 
 	cfg := s.config.GetConfig()
 	if cfg.SelectedServerId == "" {
@@ -117,7 +135,10 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		return fmt.Errorf("falha ao iniciar bot: %v", err)
 	}
 
+	s.mu.Lock()
 	s.cmd = cmd
+	s.mu.Unlock()
+
 	runtime.EventsEmit(s.ctx, "bot:log", "[INFO] Bot iniciado.")
 
 	// 4. Enviar payload encriptado e metadados via stdin (100% privado)
@@ -128,9 +149,9 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		}
 	}()
 
-	// 5. Streaming de logs para o frontend
-	go s.stream("bot:log", stdout)
-	go s.stream("bot:error", stderr)
+	// 5. Streaming de logs para o frontend e buffering em memória para diagnóstico de erros/crashes
+	go s.streamWithBuffer("bot:log", stdout, false)
+	go s.streamWithBuffer("bot:error", stderr, true)
 
 	// 6. Goroutine para capturar o término do processo e código de saída
 	go func() {
@@ -141,13 +162,15 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		wasStoppedByUser := s.stoppingByUser
 		s.stoppingByUser = false
 		onExit := s.OnExit
+		curSessionId := s.sessionId
+		curApiURL := s.apiURL
+		curAccessToken := s.accessToken
 		s.mu.Unlock()
 
-		if onExit != nil {
-			onExit()
-		}
-
 		if wasStoppedByUser {
+			if onExit != nil {
+				onExit()
+			}
 			runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{
 				"ok":              true,
 				"code":            0,
@@ -161,12 +184,24 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				exitCode = exitErr.ExitCode()
 			}
+
+			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
+			s.reportCrashToAPI(exitCode, err.Error(), curSessionId, curApiURL, curAccessToken)
+
+			if onExit != nil {
+				onExit()
+			}
+
 			runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{
 				"ok":    false,
 				"error": err.Error(),
 				"code":  exitCode,
 			})
 			return
+		}
+
+		if onExit != nil {
+			onExit()
 		}
 		runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{"ok": true, "code": 0})
 	}()
@@ -223,14 +258,83 @@ func (s *Service) IsRunning() bool {
 	return s.cmd != nil
 }
 
-func (s *Service) stream(event string, r io.ReadCloser) {
+func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 	if r == nil || s.ctx == nil {
 		return
 	}
 	defer r.Close()
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
-		runtime.EventsEmit(s.ctx, event, sc.Text())
+		line := sc.Text()
+		runtime.EventsEmit(s.ctx, event, line)
+
+		s.logMu.Lock()
+		tag := "[OUT]"
+		if isErr {
+			tag = "[ERR]"
+			s.stderrLines = append(s.stderrLines, line)
+			if len(s.stderrLines) > 120 {
+				s.stderrLines = s.stderrLines[len(s.stderrLines)-120:]
+			}
+		}
+		s.combinedLogs = append(s.combinedLogs, fmt.Sprintf("%s %s", tag, line))
+		if len(s.combinedLogs) > 250 {
+			s.combinedLogs = s.combinedLogs[len(s.combinedLogs)-250:]
+		}
+		s.logMu.Unlock()
+	}
+}
+
+// reportCrashToAPI envia um evento BOT_CRASH detalhado diretamente à API backend
+// com as últimas linhas de stderr e contexto de execução para troubleshooting do administrador.
+func (s *Service) reportCrashToAPI(exitCode int, errorMsg, sessionId, apiURL, accessToken string) {
+	if apiURL == "" || sessionId == "" || accessToken == "" {
+		return
+	}
+
+	s.logMu.Lock()
+	stderrCopy := make([]string, len(s.stderrLines))
+	copy(stderrCopy, s.stderrLines)
+	logsCopy := make([]string, len(s.combinedLogs))
+	copy(logsCopy, s.combinedLogs)
+	s.logMu.Unlock()
+
+	stderrTail := strings.Join(stderrCopy, "\n")
+	logsTail := strings.Join(logsCopy, "\n")
+
+	payloadData := map[string]any{
+		"tipo": "BOT_CRASH",
+		"meta": map[string]any{
+			"exit_code":   exitCode,
+			"error":       errorMsg,
+			"stderr_tail": stderrTail,
+			"logs_tail":   logsTail,
+			"detected_by": "go_supervisor",
+			"timestamp":   time.Now().UTC().Format(time.RFC3339),
+		},
+		"ts": time.Now().UTC().Format(time.RFC3339),
+	}
+
+	payloadBytes, err := json.Marshal(payloadData)
+	if err != nil {
+		return
+	}
+
+	endpoint := fmt.Sprintf("%s/cliente/sessoes/%s/events", strings.TrimRight(apiURL, "/"), sessionId)
+	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(payloadBytes))
+	if err != nil {
+		return
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err == nil && resp != nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 	}
 }
 

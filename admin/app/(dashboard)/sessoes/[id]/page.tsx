@@ -23,6 +23,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
   Maximize2Icon,
+  Minimize2Icon,
   SlidersHorizontalIcon,
   LayersIcon,
   InfoIcon,
@@ -30,8 +31,20 @@ import {
   SearchIcon,
   CalendarIcon,
   SparklesIcon,
+  AlertTriangleIcon,
+  ShieldAlertIcon,
+  FileTextIcon,
+  BugIcon,
+  CodeIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 
 // ─── Interfaces ─────────────────────────────────────────────────────────────
 
@@ -58,7 +71,7 @@ interface SessionEvent {
 
 interface TimelineBlock {
   id: string;
-  tipo: "SWEEP" | "TRACKING" | "SPRINT" | "AIM" | "OTHER";
+  tipo: "SWEEP" | "TRACKING" | "SPRINT" | "AIM" | "CRASH" | "ERROR" | "OTHER";
   subtipo: string;
   startSec: number;
   endSec: number;
@@ -88,6 +101,197 @@ function formatRulerTime(sec: number): string {
   return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 }
 
+// ─── Componente de Metadados com Textbox Expansível (Stretch Vertical) ────────
+
+interface TelemetryMetadataCellProps {
+  meta: any;
+  isCrash?: boolean;
+  isError?: boolean;
+  onOpenDiagnostics?: () => void;
+}
+
+const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
+  meta,
+  isCrash,
+  isError,
+  onOpenDiagnostics,
+}: TelemetryMetadataCellProps) {
+  const [isPretty, setIsPretty] = React.useState(true);
+  const [isExpanded, setIsExpanded] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+  const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  // Normaliza o conteúdo dos metadados para visualização
+  const { displayText, isJson, parsedObj } = React.useMemo(() => {
+    if (meta === null || meta === undefined) {
+      return { displayText: "-", isJson: false, parsedObj: null };
+    }
+    let obj = meta;
+    if (typeof meta === "string") {
+      try {
+        obj = JSON.parse(meta);
+      } catch {
+        return { displayText: meta, isJson: false, parsedObj: null };
+      }
+    }
+    if (typeof obj === "object") {
+      try {
+        const text = isPretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj);
+        return { displayText: text, isJson: true, parsedObj: obj };
+      } catch {
+        return { displayText: String(meta), isJson: false, parsedObj: null };
+      }
+    }
+    return { displayText: String(meta), isJson: false, parsedObj: null };
+  }, [meta, isPretty]);
+
+  const handleCopy = React.useCallback(() => {
+    if (!displayText || displayText === "-") return;
+    navigator.clipboard.writeText(displayText);
+    setCopied(true);
+    toast.success("Metadados copiados!");
+    setTimeout(() => setCopied(false), 2000);
+  }, [displayText]);
+
+  const handleToggleExpand = React.useCallback(() => {
+    if (!textareaRef.current) return;
+    if (isExpanded) {
+      textareaRef.current.style.height = "56px";
+      setIsExpanded(false);
+    } else {
+      const targetHeight = Math.min(380, Math.max(120, textareaRef.current.scrollHeight + 12));
+      textareaRef.current.style.height = `${targetHeight}px`;
+      setIsExpanded(true);
+    }
+  }, [isExpanded]);
+
+  if (!meta || displayText === "-") {
+    return <span className="text-muted-foreground/50 italic text-[11px]">-</span>;
+  }
+
+  const errorSummary =
+    parsedObj?.error ||
+    parsedObj?.message ||
+    parsedObj?.reason ||
+    (typeof meta === "string" ? meta : null);
+
+  return (
+    <div className="flex flex-col gap-1.5 py-1 min-w-[340px] max-w-2xl w-full">
+      {/* Barra superior de ações e identificação */}
+      <div className="flex items-center justify-between gap-2 text-[10px]">
+        <div className="flex items-center gap-1.5 overflow-hidden">
+          {isCrash ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-rose-400">
+              <AlertTriangleIcon className="size-3 shrink-0" />
+              <span className="truncate max-w-[240px] font-mono text-[10px]">
+                {errorSummary || "Falha do Bot"}
+              </span>
+            </span>
+          ) : isError ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-amber-400">
+              <AlertTriangleIcon className="size-3 shrink-0" />
+              <span className="truncate max-w-[240px] font-mono text-[10px]">
+                {errorSummary || "Aviso / Erro"}
+              </span>
+            </span>
+          ) : (
+            <span className="text-muted-foreground/60 font-mono text-[10px]">
+              {isJson ? "JSON" : "Texto"} ({displayText.length} carateres)
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {(isCrash || isError) && onOpenDiagnostics && (
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={onOpenDiagnostics}
+              className="h-5 px-1.5 text-[10px] gap-1 rounded border-rose-500/40 hover:bg-rose-500/20 text-rose-300 font-semibold"
+              title="Abrir diagnóstico completo com traceback e logs de erro"
+            >
+              <TerminalIcon className="size-2.5" />
+              <span>Diagnóstico</span>
+            </Button>
+          )}
+
+          {isJson && (
+            <button
+              type="button"
+              onClick={() => setIsPretty((p) => !p)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border/50 bg-muted/40 hover:bg-muted text-[10px] font-mono text-muted-foreground hover:text-foreground transition-colors"
+              title={isPretty ? "Mudar para formato compacto (linha única)" : "Formatar com indentação legível"}
+            >
+              <CodeIcon className="size-2.5" />
+              <span>{isPretty ? "Compactar" : "Formatar"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleToggleExpand}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border/50 bg-muted/40 hover:bg-muted text-[10px] font-mono text-muted-foreground hover:text-foreground transition-colors"
+            title={isExpanded ? "Recolher caixa de texto" : "Expandir para visualizar tudo"}
+          >
+            {isExpanded ? (
+              <>
+                <Minimize2Icon className="size-2.5" />
+                <span>Recolher</span>
+              </>
+            ) : (
+              <>
+                <Maximize2Icon className="size-2.5" />
+                <span>Expandir</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border/50 bg-muted/40 hover:bg-muted text-[10px] font-mono text-muted-foreground hover:text-foreground transition-colors"
+            title="Copiar metadados"
+          >
+            {copied ? (
+              <>
+                <CheckIcon className="size-2.5 text-emerald-400" />
+                <span className="text-emerald-400">Copiado</span>
+              </>
+            ) : (
+              <>
+                <CopyIcon className="size-2.5" />
+                <span>Copiar</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Caixa de Texto com Redimensionamento Vertical Nativo (Stretch para baixo) */}
+      <div className="relative group">
+        <textarea
+          ref={textareaRef}
+          readOnly
+          value={displayText}
+          spellCheck={false}
+          className={`w-full resize-y rounded-lg border font-mono text-[11px] leading-relaxed p-2 select-text cursor-text focus:outline-none focus:ring-1 transition-colors scrollbar-thin h-14 ${
+            isCrash
+              ? "border-rose-500/40 bg-rose-950/20 text-rose-200 focus:ring-rose-500/50"
+              : isError
+              ? "border-amber-500/40 bg-amber-950/20 text-amber-200 focus:ring-amber-500/50"
+              : "border-border/60 bg-muted/30 hover:bg-muted/40 focus:bg-background/80 text-foreground/90 focus:ring-primary/40"
+          }`}
+          style={{ minHeight: "56px" }}
+          placeholder="Metadados do evento..."
+        />
+        <div className="absolute right-2 bottom-1 pointer-events-none opacity-30 group-hover:opacity-80 transition-opacity text-[9px] text-muted-foreground font-sans">
+          Arraste ↘ para esticar
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export default function SessaoTimelinePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -110,6 +314,11 @@ export default function SessaoTimelinePage() {
   const [showTracking, setShowTracking] = React.useState(true);
   const [showSprint, setShowSprint] = React.useState(true);
   const [showAim, setShowAim] = React.useState(true);
+  const [showErrors, setShowErrors] = React.useState(true);
+
+  // Diagnóstico de Erros / Crashes
+  const [selectedErrorEvent, setSelectedErrorEvent] = React.useState<SessionEvent | null>(null);
+  const [eventTypeFilter, setEventTypeFilter] = React.useState<"todos" | "erros" | "acoes">("todos");
 
   const timelineContainerRef = React.useRef<HTMLDivElement>(null);
 
@@ -157,6 +366,9 @@ export default function SessaoTimelinePage() {
           sprintDurationSec: 0,
           aimCorrectionsCount: 0,
           avgConfidence: 0,
+          crashesCount: 0,
+          errorsCount: 0,
+          lastCrashOrError: null as any,
         },
       };
     }
@@ -184,6 +396,9 @@ export default function SessaoTimelinePage() {
     let sprintDurationSec = 0;
     let aimCorrectionsCount = 0;
     let confidencesSum = 0;
+    let crashesCount = 0;
+    let errorsCount = 0;
+    let lastCrashOrError: any = null;
 
     for (let idx = 0; idx < events.length; idx++) {
       const ev = events[idx];
@@ -297,6 +512,39 @@ export default function SessaoTimelinePage() {
           tsRaw: ev.ts,
         });
       }
+
+      // 5. CRASH & ERROS
+      if (tipo.includes("CRASH")) {
+        crashesCount++;
+        const errorDesc = meta.error || meta.error_message || meta.reason || "Falha crítica no executável";
+        lastCrashOrError = { tipo: ev.tipo, message: errorDesc, meta, ts: ev.ts, id: ev.id, session_id: ev.session_id };
+        processedBlocks.push({
+          id: `crash-${idx}`,
+          tipo: "CRASH",
+          subtipo: `CRASH: ${errorDesc}`,
+          startSec: evSec,
+          endSec: evSec + Math.max(1.5, 30 / pixelsPerSec),
+          duracaoSec: 1.5,
+          meta,
+          tsRaw: ev.ts,
+        });
+      } else if (tipo.includes("ERROR") || (tipo.includes("WARNING") && (meta.level === "ERROR" || meta.level === "WARNING"))) {
+        errorsCount++;
+        const errorDesc = meta.message || meta.error || meta.reason || "Erro operacional";
+        if (!lastCrashOrError) {
+          lastCrashOrError = { tipo: ev.tipo, message: errorDesc, meta, ts: ev.ts, id: ev.id, session_id: ev.session_id };
+        }
+        processedBlocks.push({
+          id: `error-${idx}`,
+          tipo: "ERROR",
+          subtipo: `ERRO: ${errorDesc}`,
+          startSec: evSec,
+          endSec: evSec + Math.max(1.0, 20 / pixelsPerSec),
+          duracaoSec: 1.0,
+          meta,
+          tsRaw: ev.ts,
+        });
+      }
     }
 
     // Fechar blocos ainda pendentes no fim da sessão
@@ -356,9 +604,12 @@ export default function SessaoTimelinePage() {
         sprintDurationSec,
         aimCorrectionsCount,
         avgConfidence,
+        crashesCount,
+        errorsCount,
+        lastCrashOrError,
       },
     };
-  }, [sessao, events]);
+  }, [sessao, events, pixelsPerSec]);
 
   // ─── Ajuste de Zoom (Fit to Screen) ─────────────────────────────────────────
   const handleFitToScreen = React.useCallback(() => {
@@ -414,15 +665,32 @@ export default function SessaoTimelinePage() {
 
   // ─── Filtragem para o Log Inspector ─────────────────────────────────────────
   const filteredEvents = React.useMemo(() => {
-    if (!searchFilter.trim()) return events;
+    let result = events;
+    if (eventTypeFilter === "erros") {
+      result = result.filter(
+        (e) =>
+          e.tipo.includes("CRASH") ||
+          e.tipo.includes("ERROR") ||
+          e.tipo.includes("WARNING"),
+      );
+    } else if (eventTypeFilter === "acoes") {
+      result = result.filter(
+        (e) =>
+          !e.tipo.includes("CRASH") &&
+          !e.tipo.includes("ERROR") &&
+          !e.tipo.includes("WARNING"),
+      );
+    }
+
+    if (!searchFilter.trim()) return result;
     const q = searchFilter.toLowerCase();
-    return events.filter(
+    return result.filter(
       (e) =>
         e.tipo.toLowerCase().includes(q) ||
         JSON.stringify(e.meta).toLowerCase().includes(q) ||
         e.ts.includes(q),
     );
-  }, [events, searchFilter]);
+  }, [events, searchFilter, eventTypeFilter]);
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-2 sm:p-4 max-w-[1600px] mx-auto w-full">
@@ -510,8 +778,57 @@ export default function SessaoTimelinePage() {
         </div>
       </div>
 
+      {/* ─── AVISO DE DIAGNÓSTICO DE CRASH / ERROS (Se houver falhas) ─── */}
+      {(stats.crashesCount > 0 || stats.errorsCount > 0) && (
+        <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm animate-in fade-in">
+          <div className="flex items-start gap-3.5">
+            <div className="size-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0 mt-0.5">
+              <AlertTriangleIcon className="size-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-bold text-rose-300">
+                  {stats.crashesCount > 0
+                    ? `${stats.crashesCount} Encerramento Anormal / Crash do .exe Detetado`
+                    : `${stats.errorsCount} Erro(s) de Execução Registado(s)`}
+                </h3>
+                <Badge variant="destructive" className="text-[10px] font-mono uppercase font-bold">
+                  Diagnóstico Disponível
+                </Badge>
+              </div>
+              <p className="text-xs text-rose-200/90 mt-1 font-mono leading-relaxed line-clamp-2">
+                {stats.lastCrashOrError?.message || "Ocorreu uma falha no motor do executável ou erro de conexão."}
+              </p>
+              <div className="text-[11px] text-muted-foreground font-mono mt-1 flex items-center gap-2">
+                <span>Registado às: {new Date(stats.lastCrashOrError?.ts || "").toLocaleTimeString("pt-PT")}</span>
+                {stats.lastCrashOrError?.meta?.exit_code !== undefined && (
+                  <span>• Código de Saída: {stats.lastCrashOrError.meta.exit_code}</span>
+                )}
+                {stats.lastCrashOrError?.meta?.detected_by && (
+                  <span>• Detetado por: {stats.lastCrashOrError.meta.detected_by}</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="destructive"
+              size="sm"
+              onPress={() => {
+                const target = events.find(e => e.tipo.includes("CRASH")) || events.find(e => e.tipo.includes("ERROR")) || null;
+                setSelectedErrorEvent(target);
+              }}
+              className="gap-1.5 text-xs font-semibold shadow-xs"
+            >
+              <TerminalIcon className="size-3.5" />
+              <span>Ver Diagnóstico do Erro / Logs</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* ─── 2. Stats Cards no Topo (KPIs da Sessão) ────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         {/* Sweeps */}
         <Card className="rounded-2xl border bg-card/60 backdrop-blur-xs shadow-xs">
           <CardContent className="p-4 flex items-center justify-between">
@@ -590,12 +907,52 @@ export default function SessaoTimelinePage() {
                 {formatDuration(totalDurationSec)}
               </div>
               <div className="text-[11px] text-muted-foreground font-mono mt-0.5 flex items-center gap-1">
-                <span>Total de eventos:</span>
+                <span>Total eventos:</span>
                 <span className="font-semibold text-foreground">{events.length}</span>
               </div>
             </div>
             <div className="size-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
               <ClockIcon className="size-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Erros & Crashes Card */}
+        <Card className={`rounded-2xl border backdrop-blur-xs shadow-xs transition-colors ${
+          stats.crashesCount > 0
+            ? "bg-rose-950/20 border-rose-500/40"
+            : stats.errorsCount > 0
+            ? "bg-amber-950/20 border-amber-500/30"
+            : "bg-card/60 border-border"
+        }`}>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                Erros & Falhas
+              </div>
+              <div className={`text-2xl font-bold tracking-tight mt-0.5 font-mono ${
+                stats.crashesCount > 0 ? "text-rose-400 font-bold" : stats.errorsCount > 0 ? "text-amber-400" : "text-foreground"
+              }`}>
+                {stats.crashesCount + stats.errorsCount}
+              </div>
+              <div className="text-[11px] font-mono mt-0.5 flex items-center gap-1">
+                {stats.crashesCount > 0 ? (
+                  <span className="text-rose-400 font-semibold">{stats.crashesCount} crash crítico</span>
+                ) : stats.errorsCount > 0 ? (
+                  <span className="text-amber-400 font-medium">{stats.errorsCount} alerta(s) de erro</span>
+                ) : (
+                  <span className="text-emerald-400 font-medium">Execução limpa</span>
+                )}
+              </div>
+            </div>
+            <div className={`size-10 rounded-xl border flex items-center justify-center ${
+              stats.crashesCount > 0
+                ? "bg-rose-500/15 border-rose-500/30 text-rose-400"
+                : stats.errorsCount > 0
+                ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                : "bg-muted/40 border-border text-muted-foreground"
+            }`}>
+              <AlertTriangleIcon className="size-5" />
             </div>
           </CardContent>
         </Card>
@@ -610,6 +967,21 @@ export default function SessaoTimelinePage() {
             <span className="font-semibold text-muted-foreground mr-1 flex items-center gap-1">
               <LayersIcon className="size-3.5" /> Faixas:
             </span>
+
+            {(stats.crashesCount > 0 || stats.errorsCount > 0) && (
+              <button
+                type="button"
+                onClick={() => setShowErrors(!showErrors)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-xs border transition-colors ${
+                  showErrors
+                    ? "bg-rose-500/20 border-rose-500/50 text-rose-300 font-semibold"
+                    : "opacity-40 border-border text-muted-foreground"
+                }`}
+              >
+                <span className="size-2 rounded-full bg-rose-500 animate-pulse"></span>
+                Erros / Crash ({stats.crashesCount + stats.errorsCount})
+              </button>
+            )}
 
             <button
               type="button"
@@ -725,6 +1097,19 @@ export default function SessaoTimelinePage() {
                 Tracks
               </div>
 
+              {/* Faixa 0: Erros & Crash */}
+              {showErrors && (stats.crashesCount > 0 || stats.errorsCount > 0) && (
+                <div className="h-14 border-b px-3 flex flex-col justify-center text-rose-400 bg-rose-950/20">
+                  <span className="font-bold text-xs flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-rose-500 animate-pulse"></span>
+                    ERROS / CRASH
+                  </span>
+                  <span className="text-[10px] text-muted-foreground font-mono">
+                    {stats.crashesCount > 0 ? `${stats.crashesCount} crash crítico` : `${stats.errorsCount} erros`}
+                  </span>
+                </div>
+              )}
+
               {/* Faixa 1: Sweeps */}
               {showSweeps && (
                 <div className="h-14 border-b px-3 flex flex-col justify-center text-blue-400 bg-blue-950/10">
@@ -799,6 +1184,54 @@ export default function SessaoTimelinePage() {
                   </div>
                 ))}
               </div>
+
+              {/* Trilho 0: Erros & Crash */}
+              {showErrors && (stats.crashesCount > 0 || stats.errorsCount > 0) && (
+                <div className="h-14 border-b relative bg-rose-950/15">
+                  {rulerTicks.map((sec) => (
+                    <div
+                      key={`grid-err-${sec}`}
+                      className="absolute top-0 bottom-0 border-l border-rose-500/15 pointer-events-none"
+                      style={{ left: sec * pixelsPerSec }}
+                    />
+                  ))}
+
+                  {blocks
+                    .filter((b) => b.tipo === "CRASH" || b.tipo === "ERROR")
+                    .map((block) => {
+                      const left = block.startSec * pixelsPerSec;
+                      const width = Math.max(16, block.duracaoSec * pixelsPerSec);
+                      const isCrash = block.tipo === "CRASH";
+                      return (
+                        <div
+                          key={block.id}
+                          className={`absolute top-2.5 bottom-2.5 rounded-md border shadow-md cursor-pointer transition-all hover:scale-105 flex items-center px-2 overflow-hidden text-[10px] font-mono font-bold ${
+                            isCrash
+                              ? "bg-rose-600 hover:bg-rose-500 border-rose-300 text-white animate-pulse"
+                              : "bg-amber-600/90 hover:bg-amber-500 border-amber-300 text-white"
+                          }`}
+                          style={{ left, width }}
+                          onMouseEnter={() => setHoveredBlock(block)}
+                          onClick={() => {
+                            const ev = events.find(e => e.id === block.id.replace("crash-", "").replace("error-", "") || e.ts === block.tsRaw) || {
+                              id: block.id,
+                              session_id: sessionId || "",
+                              tipo: isCrash ? "BOT_CRASH" : "BOT_ERROR",
+                              ts: block.tsRaw,
+                              meta: block.meta,
+                            };
+                            setSelectedErrorEvent(ev as SessionEvent);
+                          }}
+                        >
+                          <div className="flex items-center gap-1 truncate drop-shadow-xs">
+                            <AlertTriangleIcon className="size-3 shrink-0" />
+                            {width > 45 && <span className="truncate">{block.subtipo}</span>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
 
               {/* 2. Trilho 1: Sweeps (Varrimento em leque) */}
               {showSweeps && (
@@ -1049,32 +1482,73 @@ export default function SessaoTimelinePage() {
             </p>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-            <Input
-              placeholder="Pesquisar por tipo ou metadados..."
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-              className="pl-8 text-xs h-8"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center bg-muted/40 p-0.5 rounded-xl border border-border/50 text-xs">
+              <button
+                type="button"
+                onClick={() => setEventTypeFilter("todos")}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+                  eventTypeFilter === "todos"
+                    ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Todos ({events.length})
+              </button>
+              {(stats.crashesCount > 0 || stats.errorsCount > 0) && (
+                <button
+                  type="button"
+                  onClick={() => setEventTypeFilter("erros")}
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    eventTypeFilter === "erros"
+                      ? "bg-rose-600 text-white shadow-xs"
+                      : "text-rose-400 hover:bg-rose-500/10"
+                  }`}
+                >
+                  <AlertTriangleIcon className="size-3" />
+                  Erros ({stats.crashesCount + stats.errorsCount})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEventTypeFilter("acoes")}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+                  eventTypeFilter === "acoes"
+                    ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Apenas Ações
+              </button>
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
+              <Input
+                placeholder="Pesquisar por tipo ou metadados..."
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                className="pl-8 text-xs h-8"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border bg-background/50 max-h-96">
+        <div className="overflow-x-auto rounded-xl border bg-background/50 max-h-[680px]">
           <table className="w-full text-left font-mono text-xs">
             <thead className="bg-muted/40 border-b text-[11px] text-muted-foreground uppercase sticky top-0 backdrop-blur-xs z-10">
               <tr>
-                <th className="py-2.5 px-3">Tempo (+Relativo)</th>
-                <th className="py-2.5 px-3">Tipo de Evento</th>
+                <th className="py-2.5 px-3 w-28 whitespace-nowrap">Tempo (+Relativo)</th>
+                <th className="py-2.5 px-3 w-40 whitespace-nowrap">Tipo de Evento</th>
                 <th className="py-2.5 px-3">Metadados Técnicos</th>
-                <th className="py-2.5 px-3 text-right">Data/Hora</th>
+                <th className="py-2.5 px-3 text-right w-24 whitespace-nowrap">Data/Hora</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
               {filteredEvents.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-8 text-center text-muted-foreground text-xs">
-                    {loading ? "A carregar telemetria..." : "Nenhum evento registado nesta sessão."}
+                    {loading ? "A carregar telemetria..." : "Nenhum evento registado nesta sessão com os filtros aplicados."}
                   </td>
                 </tr>
               ) : (
@@ -1083,20 +1557,38 @@ export default function SessaoTimelinePage() {
                   const startMs = sessao ? new Date(sessao.inicio_em).getTime() : evMs;
                   const relSec = Math.max(0, (evMs - startMs) / 1000);
 
+                  const isCrash = ev.tipo.includes("CRASH");
+                  const isError = ev.tipo.includes("ERROR") || (ev.tipo.includes("WARNING") && ev.meta?.level === "ERROR");
+                  const isWarning = ev.tipo.includes("WARNING");
                   const isSweep = ev.tipo.includes("SWEEP");
                   const isTrack = ev.tipo.includes("TARGET");
                   const isSprint = ev.tipo.includes("SPRINT");
                   const isAim = ev.tipo.includes("AIM");
 
                   return (
-                    <tr key={ev.id || i} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-2 px-3 text-muted-foreground whitespace-nowrap">
+                    <tr
+                      key={ev.id || i}
+                      className={`transition-colors ${
+                        isCrash
+                          ? "bg-rose-500/10 hover:bg-rose-500/20 border-l-4 border-l-rose-500"
+                          : isError
+                          ? "bg-amber-500/10 hover:bg-amber-500/15 border-l-4 border-l-amber-500"
+                          : "hover:bg-muted/20"
+                      }`}
+                    >
+                      <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap align-top pt-3 font-medium">
                         +{formatDuration(relSec)}
                       </td>
-                      <td className="py-2 px-3 font-semibold whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-semibold whitespace-nowrap align-top pt-2.5">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] border ${
-                            isSweep
+                            isCrash
+                              ? "bg-rose-500/20 border-rose-500/60 text-rose-300 font-bold animate-pulse"
+                              : isError
+                              ? "bg-amber-500/20 border-amber-500/40 text-amber-300 font-semibold"
+                              : isWarning
+                              ? "bg-yellow-500/15 border-yellow-500/40 text-yellow-300 font-medium"
+                              : isSweep
                               ? "bg-blue-500/10 border-blue-500/30 text-blue-400"
                               : isTrack
                               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
@@ -1107,15 +1599,19 @@ export default function SessaoTimelinePage() {
                               : "bg-muted border-border text-foreground"
                           }`}
                         >
+                          {isCrash && <AlertTriangleIcon className="size-3" />}
                           {ev.tipo}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-muted-foreground truncate max-w-md">
-                        {typeof ev.meta === "object"
-                          ? JSON.stringify(ev.meta)
-                          : ev.meta || "-"}
+                      <td className="py-2 px-3 align-top">
+                        <TelemetryMetadataCell
+                          meta={ev.meta}
+                          isCrash={isCrash}
+                          isError={isError}
+                          onOpenDiagnostics={() => setSelectedErrorEvent(ev)}
+                        />
                       </td>
-                      <td className="py-2 px-3 text-right text-muted-foreground whitespace-nowrap text-[11px]">
+                      <td className="py-2.5 px-3 text-right text-muted-foreground whitespace-nowrap text-[11px] align-top pt-3">
                         {new Date(ev.ts).toLocaleTimeString("pt-PT")}
                       </td>
                     </tr>
@@ -1126,6 +1622,183 @@ export default function SessaoTimelinePage() {
           </table>
         </div>
       </div>
+
+      {/* ─── MODAL DE DIAGNÓSTICO DE ERRO / CRASH (Admin) ─────────────── */}
+      <Dialog
+        isOpen={!!selectedErrorEvent}
+        onOpenChange={(open) => !open && setSelectedErrorEvent(null)}
+        className="max-w-3xl border-rose-500/40 bg-card/95 backdrop-blur-md"
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-rose-400 text-lg font-bold">
+            <BugIcon className="size-5 text-rose-400" />
+            <span>Diagnóstico Técnico: {selectedErrorEvent?.tipo}</span>
+          </DialogTitle>
+          <DialogDescription>
+            Registado em{" "}
+            {selectedErrorEvent?.ts
+              ? new Date(selectedErrorEvent.ts).toLocaleString("pt-PT")
+              : "data desconhecida"}
+            {selectedErrorEvent?.meta?.detected_by &&
+              ` • Detetado por: ${selectedErrorEvent.meta.detected_by}`}
+          </DialogDescription>
+        </DialogHeader>
+
+        {selectedErrorEvent && (
+          <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto pr-1 text-xs font-mono">
+            {/* Mensagem Principal de Falha */}
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-rose-300 uppercase tracking-wider text-[11px]">
+                  Falha Registada:
+                </span>
+                {selectedErrorEvent.meta?.exit_code !== undefined && (
+                  <Badge variant="destructive" className="font-mono text-[10px] font-bold">
+                    Exit Code: {selectedErrorEvent.meta.exit_code}
+                  </Badge>
+                )}
+              </div>
+              <div className="text-sm font-bold text-rose-200 break-words">
+                {selectedErrorEvent.meta?.error ||
+                  selectedErrorEvent.meta?.message ||
+                  selectedErrorEvent.meta?.reason ||
+                  selectedErrorEvent.tipo}
+              </div>
+            </div>
+
+            {/* Traceback Python */}
+            {selectedErrorEvent.meta?.traceback && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-rose-400 flex items-center gap-1.5 text-[11px]">
+                    <TerminalIcon className="size-3 text-rose-400" />
+                    Traceback da Exceção (Python):
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                    onPress={() => {
+                      navigator.clipboard.writeText(selectedErrorEvent.meta.traceback);
+                      toast.success("Traceback copiado para a área de transferência!");
+                    }}
+                  >
+                    <CopyIcon className="size-3" />
+                    <span>Copiar</span>
+                  </Button>
+                </div>
+                <pre className="rounded-xl border border-rose-500/30 bg-black/90 p-3 text-[11px] text-rose-300 overflow-x-auto whitespace-pre leading-relaxed max-h-60 scrollbar-thin">
+                  {selectedErrorEvent.meta.traceback}
+                </pre>
+              </div>
+            )}
+
+            {/* Stderr Tail */}
+            {selectedErrorEvent.meta?.stderr_tail && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-amber-400 flex items-center gap-1.5 text-[11px]">
+                    <TerminalIcon className="size-3 text-amber-400" />
+                    Últimas Linhas de Stderr (.exe):
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                    onPress={() => {
+                      navigator.clipboard.writeText(selectedErrorEvent.meta.stderr_tail);
+                      toast.success("Stderr copiado para a área de transferência!");
+                    }}
+                  >
+                    <CopyIcon className="size-3" />
+                    <span>Copiar</span>
+                  </Button>
+                </div>
+                <pre className="rounded-xl border border-amber-500/30 bg-black/90 p-3 text-[11px] text-amber-300 overflow-x-auto whitespace-pre leading-relaxed max-h-60 scrollbar-thin">
+                  {selectedErrorEvent.meta.stderr_tail}
+                </pre>
+              </div>
+            )}
+
+            {/* Contexto de Logs Recentes */}
+            {selectedErrorEvent.meta?.logs_tail && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-primary flex items-center gap-1.5 text-[11px]">
+                    <FileTextIcon className="size-3 text-primary" />
+                    Contexto de Execução Recente (Stdout + Stderr):
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                    onPress={() => {
+                      navigator.clipboard.writeText(selectedErrorEvent.meta.logs_tail);
+                      toast.success("Logs copiados para a área de transferência!");
+                    }}
+                  >
+                    <CopyIcon className="size-3" />
+                    <span>Copiar</span>
+                  </Button>
+                </div>
+                <pre className="rounded-xl border border-border bg-black/90 p-3 text-[11px] text-zinc-300 overflow-x-auto whitespace-pre leading-relaxed max-h-60 scrollbar-thin">
+                  {selectedErrorEvent.meta.logs_tail}
+                </pre>
+              </div>
+            )}
+
+            {/* Metadados JSON */}
+            <div className="flex flex-col gap-1.5">
+              <span className="font-semibold text-muted-foreground text-[11px]">
+                Metadados Completos (JSON):
+              </span>
+              <pre className="rounded-xl border border-border bg-muted/30 p-3 text-[10px] text-muted-foreground overflow-x-auto whitespace-pre max-h-40 scrollbar-thin">
+                {JSON.stringify(selectedErrorEvent.meta, null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        <DialogFooter className="flex items-center justify-between sm:justify-between w-full pt-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+            onPress={() => {
+              if (!selectedErrorEvent) return;
+              const textToCopy = `=== RELATÓRIO DE DIAGNÓSTICO ===
+Sessão: ${selectedErrorEvent.session_id}
+Evento: ${selectedErrorEvent.tipo}
+Data/Hora: ${selectedErrorEvent.ts}
+Exit Code: ${selectedErrorEvent.meta?.exit_code ?? "N/A"}
+Falha: ${selectedErrorEvent.meta?.error || selectedErrorEvent.meta?.message || selectedErrorEvent.meta?.reason || "N/A"}
+
+--- TRACEBACK ---
+${selectedErrorEvent.meta?.traceback || "N/A"}
+
+--- STDERR TAIL ---
+${selectedErrorEvent.meta?.stderr_tail || "N/A"}
+
+--- CONTEXT LOGS ---
+${selectedErrorEvent.meta?.logs_tail || "N/A"}`;
+              navigator.clipboard.writeText(textToCopy);
+              toast.success("Relatório de diagnóstico copiado com sucesso!");
+            }}
+          >
+            <CopyIcon className="size-3.5" />
+            <span>Copiar Tudo para Diagnóstico</span>
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onPress={() => setSelectedErrorEvent(null)}
+            className="text-xs font-semibold"
+          >
+            Fechar
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }

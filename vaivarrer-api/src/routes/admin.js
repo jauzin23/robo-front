@@ -764,6 +764,10 @@ export function adminRoutes({ db }) {
               s.janela_processo, u.nome_utilizador, u.id AS utilizador_id,
               EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
               CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado,
+              EXISTS (
+                SELECT 1 FROM session_events se
+                WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%')
+              ) AS tem_erro,
               COUNT(*) OVER() AS total
        FROM sessoes s
        JOIN usuarios u ON s.id_utilizador = u.id

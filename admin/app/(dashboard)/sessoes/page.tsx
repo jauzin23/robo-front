@@ -45,6 +45,7 @@ import {
   CheckCircle2Icon,
   Trash2Icon,
   LayersIcon,
+  AlertTriangleIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -59,6 +60,7 @@ interface Sessao {
   fim_em?: string | null;
   duracao_segundos: number;
   estado: "ativa" | "concluida";
+  tem_erro?: boolean;
 }
 
 export default function SessoesPage() {
@@ -228,22 +230,36 @@ export default function SessoesPage() {
         header: "Estado",
         cell: ({ row }) => {
           const isAtiva = row.original.estado === "ativa";
-          return isAtiva ? (
-            <Badge
-              variant="outline"
-              className="gap-1.5 border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
-            >
-              <span className="relative flex size-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
-              </span>
-              Em Execução
-            </Badge>
-          ) : (
-            <Badge variant="secondary" className="gap-1 text-muted-foreground">
-              <CheckCircle2Icon className="size-3 text-muted-foreground" />
-              Concluída
-            </Badge>
+          const temErro = Boolean(row.original.tem_erro);
+          return (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {isAtiva ? (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
+                >
+                  <span className="relative flex size-1.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
+                  </span>
+                  Em Execução
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="gap-1 text-muted-foreground">
+                  <CheckCircle2Icon className="size-3 text-muted-foreground" />
+                  Concluída
+                </Badge>
+              )}
+              {temErro && (
+                <Badge
+                  variant="destructive"
+                  className="gap-1 bg-rose-500/15 border border-rose-500/40 text-rose-400 font-semibold"
+                >
+                  <AlertTriangleIcon className="size-3" />
+                  Falha / Erro
+                </Badge>
+              )}
+            </div>
           );
         },
       },

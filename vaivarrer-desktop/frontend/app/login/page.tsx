@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { ArrowRight, Loader2, Target, Zap, Server, Eye, EyeOff } from "lucide-react";
+import {
+  ArrowRight,
+  Loader2,
+  Target,
+  Zap,
+  Server,
+  Eye,
+  EyeOff,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -68,10 +76,6 @@ export default function LoginPage() {
       licenseKey.toLowerCase().includes("expirada") ||
       licenseKey.toLowerCase().includes("autentica")
     ) {
-      toast.error("Chave Inválida", {
-        description: "O campo contém uma mensagem de erro em vez de uma chave de licença válida.",
-        duration: 6000,
-      });
       setLoading(false);
       return;
     }
@@ -91,7 +95,9 @@ export default function LoginPage() {
 
       if (!r.ok) {
         if (data.code === "LICENSE_EXPIRED") {
-          throw new Error("A tua licença expirou. Por favor, renova a subscrição para aceder.");
+          throw new Error(
+            "A tua licença expirou. Por favor, renova a subscrição para aceder.",
+          );
         }
         throw new Error(data.error || "login_failed");
       }

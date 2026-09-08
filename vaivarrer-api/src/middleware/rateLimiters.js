@@ -18,7 +18,7 @@ export const rateLimiters = {
   modelPayload: createLimiter({ windowMs: 60_000, limit: 5 }),
   heartbeat: createLimiter({ windowMs: 60_000, limit: 30 }),
   sessoes: createLimiter({ windowMs: 60_000, limit: 20 }),
-  sessaoEvents: createLimiter({ windowMs: 60_000, limit: 60 }),
+  sessaoEvents: createLimiter({ windowMs: 60_000, limit: 300 }),
   cliente: createLimiter({ windowMs: 60_000, limit: 30 }),
   admin: createLimiter({ windowMs: 60_000, limit: 60 }),
   public: createLimiter({ windowMs: 60_000, limit: 30 }),

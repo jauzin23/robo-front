@@ -44,6 +44,8 @@ import queue
 import logging
 import argparse
 import threading
+import atexit
+import traceback
 import ctypes
 import xml.etree.ElementTree as ET
 from ctypes import wintypes
@@ -384,13 +386,16 @@ telemetry_config = {
     "access_token": "",
     "session_id": "",
 }
+_is_clean_shutdown = False
 
 
 def init_telemetry(api_url: str, access_token: str, session_id: str):
-    telemetry_config["api_url"] = api_url.rstrip("/") if api_url else ""
-    telemetry_config["access_token"] = access_token or ""
-    telemetry_config["session_id"] = session_id or ""
-    if telemetry_config["session_id"]:
+    if api_url:
+        telemetry_config["api_url"] = api_url.rstrip("/")
+    if access_token:
+        telemetry_config["access_token"] = access_token
+    if session_id:
+        telemetry_config["session_id"] = session_id
         log.info("[INFO] Telemetria de sessão ligada: %s", telemetry_config["session_id"])
 
 
@@ -405,6 +410,39 @@ def emit_event(tipo: str, meta: Optional[Dict[str, Any]] = None):
         })
     except queue.Full:
         pass
+
+
+def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: float = 3.0) -> bool:
+    """Envio síncrono e prioritário — ideal para falhas críticas, exceções e encerramento imprevisto."""
+    api_url = telemetry_config.get("api_url", "")
+    session_id = telemetry_config.get("session_id", "")
+    token = telemetry_config.get("access_token", "")
+    if not api_url or not session_id:
+        return False
+    try:
+        endpoint = f"{api_url}/cliente/sessoes/{session_id}/events"
+        now_ts = time.time()
+        ts_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now_ts)) + f".{int((now_ts % 1) * 1000):03d}Z"
+        payload = json.dumps({
+            "tipo": tipo,
+            "meta": meta or {},
+            "ts": ts_iso,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            endpoint,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+                "User-Agent": "VaiVarrerBot-Telemetry/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as _:
+            return True
+    except Exception as e:
+        sys.stderr.write(f"[TELEMETRY_SYNC_ERROR] Falha ao despachar evento síncrono: {e}\n")
+        return False
 
 
 def telemetry_worker_thread():
@@ -450,6 +488,74 @@ def telemetry_worker_thread():
             pass
 
 
+class TelemetryLogHandler(logging.Handler):
+    """Encaminha mensagens de erro e avisos críticos do bot para a telemetria do backend (Timeline)."""
+    def emit(self, record):
+        try:
+            if record.name.startswith("urllib") or "telemetry" in record.name.lower():
+                return
+
+            if record.levelno >= logging.ERROR:
+                msg = self.format(record)
+                emit_event("BOT_ERROR", {
+                    "level": record.levelname,
+                    "logger": record.name,
+                    "message": msg,
+                })
+            elif record.levelno >= logging.WARNING:
+                lower_msg = record.getMessage().lower()
+                if "heartbeat" in record.name.lower() or "conexão" in lower_msg or "connection" in lower_msg or "http" in lower_msg:
+                    msg = self.format(record)
+                    emit_event("BOT_WARNING", {
+                        "level": record.levelname,
+                        "logger": record.name,
+                        "message": msg,
+                    })
+        except Exception:
+            pass
+
+
+def uncaught_exception_handler(exc_type, exc_value, exc_tb):
+    """Captura exceções globais não tratadas e regista o crash detalhado no backend."""
+    if issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+        return
+
+    tb_lines = traceback.format_exception(exc_type, exc_value, exc_tb)
+    tb_str = "".join(tb_lines)
+    sys.stderr.write(f"[CRASH_EXCEPTION]\n{tb_str}\n")
+
+    emit_event_sync("BOT_CRASH", {
+        "error_type": exc_type.__name__,
+        "error_message": str(exc_value),
+        "traceback": tb_str[-4000:],
+        "detected_by": "python_excepthook",
+    }, timeout=3.0)
+
+    sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+
+sys.excepthook = uncaught_exception_handler
+
+
+def atexit_handler():
+    global _is_clean_shutdown
+    if not _is_clean_shutdown and telemetry_config.get("session_id"):
+        try:
+            emit_event_sync("BOT_CRASH", {
+                "reason": "unexpected_process_exit",
+                "detected_by": "python_atexit",
+            }, timeout=2.0)
+        except Exception:
+            pass
+
+
+atexit.register(atexit_handler)
+
+# Instalar o handler no logger do bot
+log.addHandler(TelemetryLogHandler())
+
+
 # ─── Desencriptação do Modelo 100% em RAM & Handshake Seguro ───────────────────
 
 def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
@@ -486,10 +592,18 @@ def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
             sys.exit(3)
         data = json.loads(raw.decode("utf-8"))
 
+        # Inicializar telemetria o mais cedo possível com as credenciais recebidas
+        init_telemetry(
+            data.get("api_url", ""),
+            data.get("access_token", ""),
+            data.get("session_id", ""),
+        )
+
         session_key = data.get("session_key")
         payload = data.get("payload")
         if not session_key or not payload:
             sys.stderr.write("[MODEL_ERROR] Payload ou chave de sessão em falta no stdin.\n")
+            emit_event_sync("BOT_CRASH", {"reason": "missing_payload_or_key"}, timeout=2.0)
             sys.exit(3)
 
         try:
@@ -1084,6 +1198,7 @@ def main():
         stop_reason = "KEYBOARD_INTERRUPT"
         shutdown_event.set()
     finally:
+        _is_clean_shutdown = True
         emit_event("BOT_STOP", {"reason": stop_reason})
         # Margem de tempo para o worker despachar o evento final
         time.sleep(0.2)
