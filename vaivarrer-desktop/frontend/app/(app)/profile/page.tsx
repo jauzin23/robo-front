@@ -92,8 +92,10 @@ export default function ProfilePage() {
           description: `Já estás a utilizar a versão mais recente.`,
         });
       }
-    } catch {
-      toast.info("A tua aplicação já se encontra na versão mais recente.");
+    } catch (err: any) {
+      toast.error("Erro ao verificar atualizações", {
+        description: err?.message || "Não foi possível contactar o servidor de atualizações.",
+      });
     } finally {
       setCheckingUpdate(false);
     }

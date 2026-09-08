@@ -15,6 +15,7 @@ export function updatesRoutes({ db }) {
         return res.status(503).json({ error: "GITHUB_PAT não configurado no servidor" });
       }
 
+      let release;
       const ghRes = await fetch(
         `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
         {
@@ -27,14 +28,37 @@ export function updatesRoutes({ db }) {
       );
 
       if (ghRes.status === 404) {
-        return res.status(404).json({ error: "Nenhum release encontrado" });
+        // Fallback: verificar a lista de releases caso não haja uma marcada como 'latest'
+        const listRes = await fetch(
+          `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=1`,
+          {
+            headers: {
+              Authorization: `Bearer ${GITHUB_PAT}`,
+              Accept:        "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+            },
+          }
+        );
+        if (listRes.ok) {
+          const list = await listRes.json();
+          if (Array.isArray(list) && list.length > 0) {
+            release = list[0];
+          }
+        }
+        if (!release) {
+          return res.status(404).json({ error: "Nenhuma release encontrada no GitHub" });
+        }
+      } else if (!ghRes.ok) {
+        const ghErr = await ghRes.text().catch(() => "");
+        console.error(`[UPDATES_ERROR] GitHub API devolveu HTTP ${ghRes.status}: ${ghErr}`);
+        return res.status(502).json({
+          error: "Falha ao contactar GitHub Releases",
+          status: ghRes.status,
+          details: ghErr,
+        });
+      } else {
+        release = await ghRes.json();
       }
-
-      if (!ghRes.ok) {
-        return res.status(502).json({ error: "Falha ao contactar GitHub Releases" });
-      }
-
-      const release = await ghRes.json();
 
       const assets = (release.assets ?? []).map(a => ({
         id:                   a.id,

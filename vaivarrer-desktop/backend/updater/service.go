@@ -93,8 +93,7 @@ func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) 
 		return nil, nil
 	}
 	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway {
-		// Serviço de releases temporariamente indisponível ou PAT não configurado no servidor
-		return nil, nil
+		return nil, fmt.Errorf("servidor de atualizações indisponível (HTTP %d)", resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("API de atualizações devolveu status %d", resp.StatusCode)
