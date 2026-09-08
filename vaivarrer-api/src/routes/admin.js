@@ -533,6 +533,45 @@ export function adminRoutes({ db }) {
     }
   });
 
+  // GET /admin/sessoes/:id/events - Obter timeline e telemetria de eventos da sessão
+  router.get("/sessoes/:id/events", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const s = await db.query(
+        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.janela_processo,
+                u.nome_utilizador, u.id AS utilizador_id,
+                EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
+                CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado
+         FROM sessoes s
+         JOIN usuarios u ON s.id_utilizador = u.id
+         WHERE s.id = $1
+         LIMIT 1`,
+        [id],
+      );
+
+      if (s.rowCount === 0) {
+        return res.status(404).json({ error: "Sessão não encontrada" });
+      }
+
+      const ev = await db.query(
+        `SELECT id, session_id, tipo, ts, meta
+         FROM session_events
+         WHERE session_id = $1
+         ORDER BY ts ASC`,
+        [id],
+      );
+
+      return res.json({
+        sessao: s.rows[0],
+        events: ev.rows,
+        total: ev.rowCount,
+      });
+    } catch (err) {
+      console.error("Erro ao obter eventos da sessao:", err);
+      return res.status(500).json({ error: "Erro interno ao carregar eventos da sessão" });
+    }
+  });
+
   // ══════════════════════════════════════════════════════════════════════════
   // AUDITORIA
   // ══════════════════════════════════════════════════════════════════════════

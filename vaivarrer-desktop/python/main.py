@@ -377,6 +377,79 @@ capture_queue = LatestQueue()
 result_queue = LatestQueue()
 move_queue = queue.Queue(maxsize=4)
 
+# ─── Telemetria & Eventos de Sessão em Tempo Real (Timeline) ───────────────────
+telemetry_queue = queue.Queue(maxsize=400)
+telemetry_config = {
+    "api_url": "",
+    "access_token": "",
+    "session_id": "",
+}
+
+
+def init_telemetry(api_url: str, access_token: str, session_id: str):
+    telemetry_config["api_url"] = api_url.rstrip("/") if api_url else ""
+    telemetry_config["access_token"] = access_token or ""
+    telemetry_config["session_id"] = session_id or ""
+    if telemetry_config["session_id"]:
+        log.info("[INFO] Telemetria de sessão ligada: %s", telemetry_config["session_id"])
+
+
+def emit_event(tipo: str, meta: Optional[Dict[str, Any]] = None):
+    if not telemetry_config["session_id"] or not telemetry_config["api_url"]:
+        return
+    try:
+        telemetry_queue.put_nowait({
+            "tipo": tipo,
+            "meta": meta or {},
+            "ts": time.time(),
+        })
+    except queue.Full:
+        pass
+
+
+def telemetry_worker_thread():
+    while not shutdown_event.is_set():
+        try:
+            ev = telemetry_queue.get(timeout=0.2)
+            if not ev:
+                continue
+
+            api_url = telemetry_config["api_url"]
+            session_id = telemetry_config["session_id"]
+            token = telemetry_config["access_token"]
+
+            if not api_url or not session_id:
+                continue
+
+            endpoint = f"{api_url}/cliente/sessoes/{session_id}/events"
+            ts_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ev["ts"])) + f".{int((ev['ts'] % 1) * 1000):03d}Z"
+            payload = json.dumps({
+                "tipo": ev["tipo"],
+                "meta": ev["meta"],
+                "ts": ts_iso,
+            }).encode("utf-8")
+
+            req = urllib.request.Request(
+                endpoint,
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": "VaiVarrerBot-Telemetry/1.0",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=3.0) as _:
+                    pass
+            except Exception:
+                pass
+        except queue.Empty:
+            continue
+        except Exception:
+            pass
+
+
 # ─── Desencriptação do Modelo 100% em RAM & Handshake Seguro ───────────────────
 
 def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
@@ -638,9 +711,12 @@ def mouse_move_thread():
 
             if cmd.is_sweep:
                 is_moving_camera.set()
+                t_sweep_start = time.perf_counter()
                 smooth_mouse_turn(cmd.delta_mickeys, steps=SWEEP_STEPS, delay_per_step=SWEEP_STEP_DELAY)
                 time.sleep(0.04)
                 is_moving_camera.clear()
+                dur_ms = int(round((time.perf_counter() - t_sweep_start) * 1000))
+                emit_event("SWEEP_END", {"duration_ms": dur_ms, "mickeys": cmd.delta_mickeys})
             else:
                 send_mouse_relative(cmd.delta_mickeys, 0)
 
@@ -748,6 +824,7 @@ def control_thread():
     clean_frames_count = 0
     coast_start_time = 0.0
     sprinting_active = False
+    last_aim_log_time = 0.0
 
     def set_sprint(enable: bool):
         nonlocal sprinting_active
@@ -755,10 +832,12 @@ def control_thread():
             send_keyboard(SCANCODE_W, is_release=False)
             send_keyboard(SCANCODE_LSHIFT, is_release=False)
             sprinting_active = True
+            emit_event("SPRINT_START", {"yaw_deg": round(target.yaw_angle_deg, 1) if target else 0.0})
         elif not enable and sprinting_active:
             send_keyboard(SCANCODE_W, is_release=True)
             send_keyboard(SCANCODE_LSHIFT, is_release=True)
             sprinting_active = False
+            emit_event("SPRINT_END", {})
 
     while not shutdown_event.is_set():
         try:
@@ -778,6 +857,10 @@ def control_thread():
 
                 if state != "TRACKING":
                     state = "TRACKING"
+                    emit_event("TARGET_LOCKED", {
+                        "confidence": round(target.confidence, 3),
+                        "yaw_deg": round(target.yaw_angle_deg, 1),
+                    })
                     log.info(
                         "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) - A iniciar aproximação...",
                         target.confidence,
@@ -797,6 +880,13 @@ def control_thread():
                     except queue.Full:
                         pass
 
+                    if (now - last_aim_log_time) >= 0.5:
+                        emit_event("AIM_CORRECTION", {
+                            "mickeys": turn_mickeys,
+                            "yaw_deg": round(target.yaw_angle_deg, 1),
+                        })
+                        last_aim_log_time = now
+
                 # Gating de movimento com histerese:
                 # Se desvio <= SPRINT_CONE_DEG (12.0°), ativa corrida W + Shift.
                 # Só desativa se afastar para além de SPRINT_RELEASE_CONE_DEG (16.0°),
@@ -810,6 +900,7 @@ def control_thread():
                 if state == "TRACKING":
                     state = "COASTING"
                     coast_start_time = now
+                    emit_event("TARGET_LOST", {})
                     log.info("[INFO] Ponto recolhido. A manter avanço temporário...")
 
                 if state == "COASTING":
@@ -830,6 +921,13 @@ def control_thread():
                     if clean_frames_count >= SCAN_CONFIRMATION_FRAMES:
                         step_angle_deg = SEARCH_PATTERN_STEPS[search_step_index]
                         step_mickeys = int(round(step_angle_deg * YAW_COUNTS_PER_DEGREE))
+
+                        emit_event("SWEEP_START", {
+                            "step": search_step_index + 1,
+                            "total_steps": len(SEARCH_PATTERN_STEPS),
+                            "angle_deg": step_angle_deg,
+                            "mickeys": step_mickeys,
+                        })
 
                         log.info(
                             "[INFO] Setor livre (%d frames). Passo %d/%d: Virar %+.0f°",
@@ -925,6 +1023,12 @@ def main():
             return None
 
     # 4. Iniciar Threads de Operação
+    init_telemetry(
+        session_data.get("api_url", ""),
+        session_data.get("access_token", ""),
+        session_data.get("session_id", ""),
+    )
+
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
@@ -932,6 +1036,7 @@ def main():
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
+        threading.Thread(target=telemetry_worker_thread, daemon=True, name="telemetry"),
     ]
 
     # Heartbeat de segurança em produção
@@ -953,9 +1058,16 @@ def main():
     for t in threads:
         t.start()
 
+    emit_event("BOT_START", {
+        "server_id": session_data.get("server_id", ""),
+        "window": window_title,
+        "target_hwnd": target_window,
+    })
+
     log.info("[SUCESSO] Agente ativo e a monitorizar.")
     print("[SUCESSO] Agente ativo e a monitorizar")
 
+    stop_reason = "SHUTDOWN"
     try:
         user32 = ctypes.windll.user32
         VK_Q = 0x51
@@ -964,12 +1076,17 @@ def main():
             # sem instalar hooks globais WH_KEYBOARD_LL (evita crash 0xC000041D no término)
             if bool(user32.GetAsyncKeyState(VK_Q) & 0x8000):
                 log.info("[INFO] Tecla Q premida - a encerrar bot...")
+                stop_reason = "USER_KEY_Q"
                 shutdown_event.set()
                 break
             time.sleep(0.05)
     except KeyboardInterrupt:
+        stop_reason = "KEYBOARD_INTERRUPT"
         shutdown_event.set()
     finally:
+        emit_event("BOT_STOP", {"reason": stop_reason})
+        # Margem de tempo para o worker despachar o evento final
+        time.sleep(0.2)
         bot_active.clear()
         send_keyboard(SCANCODE_W, is_release=True)
         send_keyboard(SCANCODE_LSHIFT, is_release=True)

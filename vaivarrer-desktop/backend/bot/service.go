@@ -48,10 +48,14 @@ func (s *Service) Startup(ctx context.Context) {
 //  3. Envia o payload encriptado e as credenciais de sessão via stdin (pipe privado do SO).
 //  4. Faz streaming de stdout/stderr para o frontend via Wails events.
 func (s *Service) Start(licenseKey, apiURL, accessToken string) error {
-	return s.StartWithWindow(licenseKey, apiURL, accessToken, 0)
+	return s.StartWithSessionAndWindow(licenseKey, apiURL, accessToken, "", 0)
 }
 
 func (s *Service) StartWithWindow(licenseKey, apiURL, accessToken string, targetHwnd uintptr) error {
+	return s.StartWithSessionAndWindow(licenseKey, apiURL, accessToken, "", targetHwnd)
+}
+
+func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, sessionId string, targetHwnd uintptr) error {
 	if s.ctx == nil {
 		return fmt.Errorf("app não pronto")
 	}
@@ -81,6 +85,9 @@ func (s *Service) StartWithWindow(licenseKey, apiURL, accessToken string, target
 	modelPayload["access_token"] = accessToken
 	modelPayload["license_key"] = licenseKey
 	modelPayload["server_id"] = serverId
+	if sessionId != "" {
+		modelPayload["session_id"] = sessionId
+	}
 	if targetHwnd != 0 {
 		modelPayload["target_hwnd"] = targetHwnd
 	}

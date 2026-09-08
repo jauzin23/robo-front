@@ -31,6 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import Link from "next/link";
 import {
   ActivityIcon,
   RotateCwIcon,
@@ -43,6 +44,7 @@ import {
   RadioIcon,
   CheckCircle2Icon,
   Trash2Icon,
+  LayersIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -250,6 +252,16 @@ export default function SessoesPage() {
         header: () => <div className="text-right">Ações</div>,
         cell: ({ row }) => (
           <div className="flex items-center justify-end gap-1.5">
+            <Link href={`/sessoes/${row.original.id}`}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 text-xs rounded-lg border-border/80 hover:bg-primary/10 hover:text-primary hover:border-primary/40 font-medium"
+              >
+                <LayersIcon className="size-3 text-primary" />
+                <span>Timeline</span>
+              </Button>
+            </Link>
             <Button
               variant="ghost"
               size="icon-sm"

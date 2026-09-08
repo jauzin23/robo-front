@@ -79,5 +79,53 @@ export function clienteSessoesRoutes({ db }) {
     return res.json({ success: true });
   });
 
+  // POST /cliente/sessoes/:id/events - Registo em tempo real de eventos da sessão
+  router.post("/:id/events", async (req, res) => {
+    let sessionId;
+    try {
+      sessionId = parseUuid(req.params.id, "id");
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    const { tipo, meta, ts } = req.body || {};
+    if (!tipo || typeof tipo !== "string") {
+      return res.status(400).json({ error: "campo 'tipo' é obrigatório" });
+    }
+
+    try {
+      const sessao = await db.query(
+        `SELECT id, id_utilizador FROM sessoes WHERE id = $1 LIMIT 1`,
+        [sessionId],
+      );
+      if (sessao.rowCount === 0) {
+        return res.status(404).json({ error: "sessao_nao_encontrada" });
+      }
+      if (sessao.rows[0].id_utilizador !== req.auth.sub) {
+        return res.status(403).json({ error: "proibido" });
+      }
+
+      const eventDate = ts ? new Date(ts) : new Date();
+      const validDate = isNaN(eventDate.getTime()) ? new Date() : eventDate;
+
+      const r = await db.query(
+        `INSERT INTO session_events (session_id, tipo, meta, ts)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, ts`,
+        [
+          sessionId,
+          tipo.trim(),
+          meta && typeof meta === "object" ? JSON.stringify(meta) : "{}",
+          validDate,
+        ],
+      );
+
+      return res.status(201).json(r.rows[0]);
+    } catch (e) {
+      console.error("Erro ao gravar evento da sessao:", e);
+      return res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   return router;
 }

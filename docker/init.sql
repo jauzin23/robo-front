@@ -101,3 +101,17 @@ CREATE TABLE IF NOT EXISTS logs_auditoria (
 
 CREATE INDEX IF NOT EXISTS idx_logs_auditoria_utilizador ON logs_auditoria (id_utilizador_afetado);
 CREATE INDEX IF NOT EXISTS idx_logs_auditoria_data       ON logs_auditoria (criado_em DESC);
+
+-- ============================================================
+-- EVENTOS DE SESSÃO (Timeline / Telemetria do Bot em tempo real)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS session_events (
+  id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id   UUID        NOT NULL REFERENCES sessoes (id) ON DELETE CASCADE,
+  tipo         TEXT        NOT NULL,                             -- 'SWEEP_START', 'TARGET_LOCKED', etc.
+  ts           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  meta         JSONB
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_events_session_id ON session_events (session_id);
+CREATE INDEX IF NOT EXISTS idx_session_events_ts         ON session_events (ts ASC);

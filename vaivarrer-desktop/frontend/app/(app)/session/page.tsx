@@ -34,7 +34,7 @@ import {
   resolveImageUrl,
 } from "@/lib/api";
 import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
-import { StartWithWindow, Stop as StopBot } from "@/wailsjs/go/bot/Service";
+import { StartWithWindow, StartWithSessionAndWindow, Stop as StopBot } from "@/wailsjs/go/bot/Service";
 import { FocusWindow } from "@/wailsjs/go/app/Service";
 import { GetConfig } from "@/wailsjs/go/config/Service";
 import { EventsOff, EventsOn } from "@/wailsjs/runtime/runtime";
@@ -183,13 +183,21 @@ export default function SessionPage() {
         void FocusWindow(targetHwnd);
       }
 
-      await StartWithWindow(licenseKey, API_URL, accessToken, targetHwnd);
-
       const hwid = await getDesktopInstallationId();
-      await clienteSessaoIniciar({
-        hwid: hwid,
-        servidor: selectedServer?.name,
-      });
+      let sessionId = "";
+      try {
+        const sessaoResp = await clienteSessaoIniciar({
+          hwid: hwid,
+          servidor: selectedServer?.name,
+        });
+        if (sessaoResp?.id) {
+          sessionId = sessaoResp.id;
+        }
+      } catch (sessErr) {
+        console.warn("Aviso ao registar sessão na API:", sessErr);
+      }
+
+      await StartWithSessionAndWindow(licenseKey, API_URL, accessToken, sessionId, targetHwnd);
 
       botRunningRef.current = true;
       sessionActiveRef.current = true;
