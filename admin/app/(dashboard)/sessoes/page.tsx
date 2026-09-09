@@ -217,11 +217,11 @@ export default function SessoesPage() {
                 ? `${row.original.hwid.slice(0, 10)}...`
                 : "N/A"}
             </span>
-            {row.original.janela_processo && (
-              <span className="text-[10px] text-muted-foreground truncate max-w-[140px]">
-                {row.original.janela_processo}
-              </span>
-            )}
+            <span className="text-[10px] text-muted-foreground truncate max-w-[140px]">
+              {row.original.janela_processo && row.original.janela_processo !== "Desconhecida"
+                ? row.original.janela_processo
+                : "FiveM"}
+            </span>
           </div>
         ),
       },

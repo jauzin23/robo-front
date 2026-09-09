@@ -18,7 +18,12 @@ export function clienteSessoesRoutes({ db }) {
     const limit = Math.min(Math.max(parseInt(req.query?.limit ?? "50", 10) || 50, 1), 200);
     const offset = Math.max(parseInt(req.query?.offset ?? "0", 10) || 0, 0);
     const r = await db.query(
-      `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.janela_processo,
+      `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+              COALESCE(
+                NULLIF(s.janela_processo, 'Desconhecida'),
+                (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
+                'FiveM'
+              ) AS janela_processo,
               EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
               CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado,
               COUNT(*) OVER() as full_count
@@ -38,7 +43,7 @@ export function clienteSessoesRoutes({ db }) {
       return res.status(400).json({ error: "hwid is required" });
 
     const userId = req.auth.sub;
-    const janelaProcesso = req.body?.janela_processo || "Desconhecida";
+    const janelaProcesso = req.body?.janela_processo?.trim() || "FiveM";
     const servidor = req.body?.servidor || "N/A";
     
     const client = await db.connect();
@@ -122,6 +127,21 @@ export function clienteSessoesRoutes({ db }) {
           validDate,
         ],
       );
+
+      if (
+        tipo.trim() === "BOT_START" &&
+        meta &&
+        typeof meta.window === "string" &&
+        meta.window.trim() &&
+        meta.window.trim() !== "Desktop"
+      ) {
+        await db.query(
+          `UPDATE sessoes 
+           SET janela_processo = $1 
+           WHERE id = $2 AND (janela_processo IS NULL OR janela_processo = 'Desconhecida' OR janela_processo = 'FiveM' OR janela_processo = '')`,
+          [meta.window.trim(), sessionId],
+        ).catch((err) => console.warn("Aviso ao atualizar janela da sessão:", err));
+      }
 
       return res.status(201).json(r.rows[0]);
     } catch (e) {

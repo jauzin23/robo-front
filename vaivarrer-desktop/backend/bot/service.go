@@ -168,6 +168,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		s.mu.Unlock()
 
 		if wasStoppedByUser {
+			s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
 			if onExit != nil {
 				onExit()
 			}
@@ -367,6 +368,45 @@ func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessio
 	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
 
 	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err == nil && resp != nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+}
+
+// reportStopToAPI envia um evento BOT_STOP à API backend quando o utilizador encerra propositadamente o bot.
+func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string) {
+	if apiURL == "" || sessionId == "" || accessToken == "" {
+		return
+	}
+
+	payloadData := map[string]any{
+		"tipo": "BOT_STOP",
+		"meta": map[string]any{
+			"reason":      reason,
+			"detected_by": "go_supervisor",
+			"timestamp":   time.Now().UTC().Format(time.RFC3339),
+		},
+		"ts": time.Now().UTC().Format(time.RFC3339),
+	}
+
+	payloadBytes, err := json.Marshal(payloadData)
+	if err != nil {
+		return
+	}
+
+	endpoint := fmt.Sprintf("%s/cliente/sessoes/%s/events", strings.TrimRight(apiURL, "/"), sessionId)
+	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(payloadBytes))
+	if err != nil {
+		return
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
+
+	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Do(req)
 	if err == nil && resp != nil {
 		_, _ = io.Copy(io.Discard, resp.Body)

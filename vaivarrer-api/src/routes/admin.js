@@ -173,7 +173,12 @@ export function adminRoutes({ db }) {
     const { id } = req.params;
     try {
       const r = await db.query(
-        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.janela_processo,
+        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+                COALESCE(
+                  NULLIF(s.janela_processo, 'Desconhecida'),
+                  (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
+                  'FiveM'
+                ) AS janela_processo,
                 EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
                 CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado
          FROM sessoes s
@@ -761,7 +766,12 @@ export function adminRoutes({ db }) {
 
     const r = await db.query(
       `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
-              s.janela_processo, u.nome_utilizador, u.id AS utilizador_id,
+              COALESCE(
+                NULLIF(s.janela_processo, 'Desconhecida'),
+                (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
+                'FiveM'
+              ) AS janela_processo,
+              u.nome_utilizador, u.id AS utilizador_id,
               EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
               CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado,
               EXISTS (
@@ -872,7 +882,12 @@ export function adminRoutes({ db }) {
     const { id } = req.params;
     try {
       const s = await db.query(
-        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.janela_processo,
+        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+                COALESCE(
+                  NULLIF(s.janela_processo, 'Desconhecida'),
+                  (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
+                  'FiveM'
+                ) AS janela_processo,
                 u.nome_utilizador, u.id AS utilizador_id,
                 EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
                 CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado

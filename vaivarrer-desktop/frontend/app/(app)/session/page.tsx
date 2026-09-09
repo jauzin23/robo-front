@@ -218,9 +218,17 @@ export default function SessionPage() {
       const hwid = await getDesktopInstallationId();
       let sessionId = "";
       try {
+        const windowTitleToReport =
+          targetWindowTitle ||
+          (typeof window !== "undefined"
+            ? sessionStorage.getItem("target_window_title") || ""
+            : "") ||
+          "FiveM";
+
         const sessaoResp = await clienteSessaoIniciar({
           hwid: hwid,
           servidor: selectedServer?.name,
+          janela_processo: windowTitleToReport,
         });
         if (sessaoResp?.id) {
           sessionId = sessaoResp.id;

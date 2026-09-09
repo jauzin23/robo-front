@@ -171,7 +171,7 @@ export function StartControl() {
       sessionStorage.setItem("target_hwnd", String(selectedHwnd || 0));
       sessionStorage.setItem(
         "target_window_title",
-        selectedWindow?.title || "",
+        selectedWindow?.title || "FiveM",
       );
     }
 

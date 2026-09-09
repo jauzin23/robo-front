@@ -387,6 +387,7 @@ telemetry_config = {
     "session_id": "",
 }
 _is_clean_shutdown = False
+_crash_reported = False
 
 
 def init_telemetry(api_url: str, access_token: str, session_id: str):
@@ -414,6 +415,9 @@ def emit_event(tipo: str, meta: Optional[Dict[str, Any]] = None):
 
 def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: float = 3.0) -> bool:
     """Envio síncrono e prioritário — ideal para falhas críticas, exceções e encerramento imprevisto."""
+    if tipo == "BOT_CRASH":
+        global _crash_reported
+        _crash_reported = True
     api_url = telemetry_config.get("api_url", "")
     session_id = telemetry_config.get("session_id", "")
     token = telemetry_config.get("access_token", "")
@@ -445,45 +449,59 @@ def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: f
         return False
 
 
+def _send_telemetry_payload(ev: Dict[str, Any]):
+    try:
+        api_url = telemetry_config.get("api_url", "")
+        session_id = telemetry_config.get("session_id", "")
+        token = telemetry_config.get("access_token", "")
+
+        if not api_url or not session_id:
+            return
+
+        endpoint = f"{api_url}/cliente/sessoes/{session_id}/events"
+        ev_ts = ev.get("ts", time.time())
+        ts_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ev_ts)) + f".{int((ev_ts % 1) * 1000):03d}Z"
+        payload = json.dumps({
+            "tipo": ev["tipo"],
+            "meta": ev["meta"],
+            "ts": ts_iso,
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            endpoint,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+                "User-Agent": "VaiVarrerBot-Telemetry/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=3.0) as _:
+            pass
+    except Exception:
+        pass
+
+
 def telemetry_worker_thread():
     while not shutdown_event.is_set():
         try:
             ev = telemetry_queue.get(timeout=0.2)
-            if not ev:
-                continue
-
-            api_url = telemetry_config["api_url"]
-            session_id = telemetry_config["session_id"]
-            token = telemetry_config["access_token"]
-
-            if not api_url or not session_id:
-                continue
-
-            endpoint = f"{api_url}/cliente/sessoes/{session_id}/events"
-            ts_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ev["ts"])) + f".{int((ev['ts'] % 1) * 1000):03d}Z"
-            payload = json.dumps({
-                "tipo": ev["tipo"],
-                "meta": ev["meta"],
-                "ts": ts_iso,
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                endpoint,
-                data=payload,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {token}",
-                    "User-Agent": "VaiVarrerBot-Telemetry/1.0",
-                },
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=3.0) as _:
-                    pass
-            except Exception:
-                pass
+            if ev:
+                _send_telemetry_payload(ev)
         except queue.Empty:
             continue
+        except Exception:
+            pass
+
+    # Despachar eventos remanescentes na fila antes do encerramento da thread
+    while not telemetry_queue.empty():
+        try:
+            ev = telemetry_queue.get_nowait()
+            if ev:
+                _send_telemetry_payload(ev)
+        except queue.Empty:
+            break
         except Exception:
             pass
 
@@ -539,8 +557,8 @@ sys.excepthook = uncaught_exception_handler
 
 
 def atexit_handler():
-    global _is_clean_shutdown
-    if not _is_clean_shutdown and telemetry_config.get("session_id"):
+    global _is_clean_shutdown, _crash_reported
+    if not _is_clean_shutdown and not _crash_reported and telemetry_config.get("session_id"):
         try:
             emit_event_sync("BOT_CRASH", {
                 "reason": "unexpected_process_exit",
@@ -1113,6 +1131,7 @@ def main():
                 target_window = win32gui.GetDesktopWindow()
             else:
                 sys.stderr.write("[WINDOW_ERROR] Nenhuma janela do FiveM / GTA V encontrada aberta.\n")
+                _crash_reported = True
                 sys.exit(6)
 
         window_title = win32gui.GetWindowText(target_window) if target_window else "Desktop"
@@ -1125,6 +1144,7 @@ def main():
             log.warning("[DEV] [SCREEN_WARNING] %s (ignorado em modo dev)", screen_msg)
         else:
             sys.stderr.write(f"[SCREEN_ERROR] {screen_msg}\n")
+            _crash_reported = True
             sys.exit(10)
 
     log.info("[SUCESSO] Modo de ecrã verificado: %s", screen_msg)
@@ -1198,10 +1218,9 @@ def main():
         stop_reason = "KEYBOARD_INTERRUPT"
         shutdown_event.set()
     finally:
+        global _is_clean_shutdown
         _is_clean_shutdown = True
-        emit_event("BOT_STOP", {"reason": stop_reason})
-        # Margem de tempo para o worker despachar o evento final
-        time.sleep(0.2)
+        emit_event_sync("BOT_STOP", {"reason": stop_reason}, timeout=2.0)
         bot_active.clear()
         send_keyboard(SCANCODE_W, is_release=True)
         send_keyboard(SCANCODE_LSHIFT, is_release=True)

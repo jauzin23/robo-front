@@ -779,6 +779,13 @@ export default function SessaoTimelinePage() {
                   ? new Date(sessao.inicio_em).toLocaleString("pt-PT")
                   : "..."}
               </span>
+              <span>•</span>
+              <span className="flex items-center gap-1" title="Janela de Jogo">
+                <LaptopIcon className="size-3" />
+                {sessao?.janela_processo && sessao.janela_processo !== "Desconhecida"
+                  ? sessao.janela_processo
+                  : "FiveM"}
+              </span>
             </p>
           </div>
         </div>

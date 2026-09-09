@@ -1374,7 +1374,9 @@ export default function LicencasPage() {
                             {formatDuration(sess.duracao_segundos)}
                           </div>
                           <div className="text-[10px] text-muted-foreground font-mono">
-                            {sess.janela_processo || "FiveM"}
+                            {sess.janela_processo && sess.janela_processo !== "Desconhecida"
+                              ? sess.janela_processo
+                              : "FiveM"}
                           </div>
                         </div>
                       </div>
