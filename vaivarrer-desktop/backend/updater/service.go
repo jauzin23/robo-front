@@ -177,11 +177,13 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 	total := resp.ContentLength
 	wc := &writeCounter{
 		Total: total,
-		OnProgress: func(progress int) {
+		OnProgress: func(progress int, downloaded int64, total int64) {
 			if s.ctx != nil {
 				runtime.EventsEmit(s.ctx, "app:update:progress", map[string]any{
-					"progress": progress,
-					"version":  info.Version,
+					"progress":   progress,
+					"downloaded": downloaded,
+					"total":      total,
+					"version":    info.Version,
 				})
 			}
 		},
@@ -194,7 +196,7 @@ func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInf
 	return destPath, nil
 }
 
-// InstallAppUpdate executa o instalador em segundo plano com elevação e encerra o Wails de forma limpa.
+// InstallAppUpdate executa o instalador em segundo plano com elevação e encerra o Wails de imediato.
 func (s *Service) InstallAppUpdate(installerPath string) error {
 	if _, err := os.Stat(installerPath); err != nil {
 		return fmt.Errorf("instalador não encontrado em: %s", installerPath)
@@ -212,38 +214,45 @@ func (s *Service) InstallAppUpdate(installerPath string) error {
 		}
 	}
 
-	// Encerrar a aplicação após curto delay para libertar os ficheiros
+	// Encerrar a aplicação imediatamente (150ms) após iniciar o instalador para libertar
+	// todos os handles de vaivarrer.exe, permitindo que o Inno Setup substitua o ficheiro no disco sem erros.
 	go func() {
-		time.Sleep(800 * time.Millisecond)
-		if s.ctx != nil {
-			runtime.Quit(s.ctx)
-		} else {
-			os.Exit(0)
-		}
+		time.Sleep(150 * time.Millisecond)
+		os.Exit(0)
 	}()
 
 	return nil
 }
 
-// StartAutoUpdateCheck inicia a verificação de atualizações em segundo plano após o arranque da app.
-// Se uma nova versão for detetada, apresenta uma caixa de diálogo nativa do Windows (MessageDialog)
-// a perguntar se o utilizador deseja atualizar.
-func (s *Service) StartAutoUpdateCheck(apiURL string) {
+// StartPreLaunchUpdateCheck verifica atualizações antes de abrir a janela principal.
+// Se não houver atualização ou se o utilizador recusar, a janela principal (1024x768) é exibida.
+// Se aceitar, a janela é redimensionada para 440x230 (mini-janela frameless), é exibida e o download começa.
+func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 	if apiURL == "" {
 		apiURL = "https://vaivarrer.jauzin23.com"
 	}
 
 	go func() {
-		// Aguardar 3 segundos para que a janela Wails carregue completamente
-		time.Sleep(3 * time.Second)
+		// Pequena pausa para garantir que o contexto Wails esteja pronto
+		time.Sleep(200 * time.Millisecond)
+
+		showMainWindow := func() {
+			if s.ctx != nil {
+				runtime.WindowSetSize(s.ctx, 1024, 768)
+				runtime.WindowCenter(s.ctx)
+				runtime.WindowShow(s.ctx)
+			}
+		}
 
 		info, err := s.CheckForAppUpdate(apiURL, "", s.GetAppVersion())
 		if err != nil || info == nil || info.Version == "" {
+			showMainWindow()
 			return
 		}
 
-		// Se a versão remota não for mais recente, não fazer nada
+		// Se a versão remota não for mais recente, abrir a janela principal
 		if !isNewerVersion(info.Version, s.GetAppVersion()) {
+			showMainWindow()
 			return
 		}
 
@@ -256,14 +265,16 @@ func (s *Service) StartAutoUpdateCheck(apiURL string) {
 			}
 		}
 		if !hasExe {
+			showMainWindow()
 			return
 		}
 
-		// Popup nativo do Windows (fora do React)
 		if s.ctx == nil {
+			showMainWindow()
 			return
 		}
 
+		// Diálogo nativo do Windows ANTES de exibir a janela principal
 		escolha, err := runtime.MessageDialog(s.ctx, runtime.MessageDialogOptions{
 			Type:          runtime.QuestionDialog,
 			Title:         "Atualização do VaiVarrer",
@@ -273,8 +284,18 @@ func (s *Service) StartAutoUpdateCheck(apiURL string) {
 			CancelButton:  "Mais Tarde",
 		})
 		if err != nil || escolha != "Atualizar Agora" {
+			showMainWindow()
 			return
 		}
+
+		// O utilizador aceitou atualizar:
+		// Redimensionar para mini-janela (440x230), centralizar e emitir evento antes de mostrar
+		runtime.WindowSetSize(s.ctx, 440, 230)
+		runtime.WindowCenter(s.ctx)
+		runtime.EventsEmit(s.ctx, "app:updater:active", map[string]any{
+			"version": info.Version,
+		})
+		runtime.WindowShow(s.ctx)
 
 		runtime.EventsEmit(s.ctx, "app:update:started", map[string]any{
 			"version": info.Version,
@@ -283,11 +304,22 @@ func (s *Service) StartAutoUpdateCheck(apiURL string) {
 		destPath, err := s.DownloadAppUpdate(apiURL, "", info)
 		if err != nil {
 			runtime.EventsEmit(s.ctx, "app:update:error", err.Error())
+			time.Sleep(3 * time.Second)
+			showMainWindow()
 			return
 		}
 
+		runtime.EventsEmit(s.ctx, "app:update:installing", map[string]any{
+			"version": info.Version,
+		})
+
 		_ = s.InstallAppUpdate(destPath)
 	}()
+}
+
+// StartAutoUpdateCheck mantém compatibilidade chamando o fluxo pré-arranque
+func (s *Service) StartAutoUpdateCheck(apiURL string) {
+	s.StartPreLaunchUpdateCheck(apiURL)
 }
 
 // isNewerVersion compara semanticamente duas versões (ex: "v0.1.2" e "v0.1.1").
@@ -348,14 +380,15 @@ func (s *Service) DeleteBot(serverId string) error {
 type writeCounter struct {
 	Total      int64
 	Downloaded int64
-	OnProgress func(int)
+	OnProgress func(progress int, downloaded int64, total int64)
 }
 
 func (wc *writeCounter) Write(p []byte) (int, error) {
 	n := len(p)
 	wc.Downloaded += int64(n)
 	if wc.Total > 0 {
-		wc.OnProgress(int(float64(wc.Downloaded) / float64(wc.Total) * 100))
+		pct := int(float64(wc.Downloaded) / float64(wc.Total) * 100)
+		wc.OnProgress(pct, wc.Downloaded, wc.Total)
 	}
 	return n, nil
 }

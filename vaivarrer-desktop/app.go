@@ -52,8 +52,8 @@ func (a *App) startup(ctx context.Context) {
 		_ = a.Auth.CloseOpenSessionBestEffort()
 	}
 
-	// Verificação automática de atualizações com popup nativo do Windows
-	a.Updater.StartAutoUpdateCheck("https://vaivarrer.jauzin23.com")
+	// Verificação de atualizações pré-arranque (antes de abrir a janela principal)
+	a.Updater.StartPreLaunchUpdateCheck("https://vaivarrer.jauzin23.com")
 }
 
 func (a *App) shutdown(ctx context.Context) {

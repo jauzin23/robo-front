@@ -44,6 +44,18 @@ if (fs.existsSync(wailsJsonPath)) {
   }
 }
 
+const frontendPkgPath = path.join(desktopDir, "frontend", "package.json");
+if (fs.existsSync(frontendPkgPath)) {
+  try {
+    const frontendPkg = JSON.parse(fs.readFileSync(frontendPkgPath, "utf8"));
+    frontendPkg.version = cleanVersion;
+    fs.writeFileSync(frontendPkgPath, JSON.stringify(frontendPkg, null, 2) + "\n", "utf8");
+    console.log(`📌 frontend/package.json sincronizado com a versão: ${cleanVersion}`);
+  } catch (err) {
+    console.warn(`[AVISO] Falha ao atualizar frontend/package.json: ${err.message}`);
+  }
+}
+
 try {
   execSync(
     `wails build -platform windows/amd64 -ldflags "-X main.Version=v${cleanVersion}"`,
