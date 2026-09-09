@@ -253,9 +253,9 @@ export default function SessoesPage() {
               {temErro && (
                 <Badge
                   variant="destructive"
-                  className="gap-1 bg-rose-500/15 border border-rose-500/40 text-rose-400 font-semibold"
+                  className="gap-1 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-400 font-semibold"
                 >
-                  <AlertTriangleIcon className="size-3" />
+                  <AlertTriangleIcon className="size-3 text-red-600 dark:text-red-400" />
                   Falha / Erro
                 </Badge>
               )}

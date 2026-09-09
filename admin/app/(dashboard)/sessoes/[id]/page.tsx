@@ -101,6 +101,37 @@ function formatRulerTime(sec: number): string {
   return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 }
 
+// ─── Função Auxiliar de Tradução de Erros / Crashes ───────────────────────────
+
+function formatCrashOrError(errorRaw: string, meta?: any): string {
+  const exitCode = meta?.exit_code;
+  const stderrTail = meta?.stderr_tail || "";
+  const combined = `${errorRaw || ""} ${stderrTail}`.toLowerCase();
+
+  if (
+    exitCode === 10 ||
+    combined.includes("[screen_error]") ||
+    combined.includes("windowed=1") ||
+    combined.includes("windowed=2") ||
+    combined.includes("janela")
+  ) {
+    return "O FiveM está em modo Janela (Windowed=1). Requer Ecrã Inteiro (Fullscreen) para evitar bloqueio anti-cheat.";
+  }
+  if (exitCode === 6 || combined.includes("[window_error]") || combined.includes("nenhuma janela")) {
+    return "Nenhuma janela do FiveM / GTA V encontrada aberta.";
+  }
+  if (exitCode === 2 || combined.includes("[license_error]") || combined.includes("hwid")) {
+    return "Erro de validação de licença ou hardware (HWID) não autorizado.";
+  }
+  if (exitCode === 3 || combined.includes("[model_error]")) {
+    return "Falha ao carregar modelo de visão neural.";
+  }
+  if (errorRaw === "unexpected_process_exit") {
+    return "O processo do bot encerrou inesperadamente (terminado pelo utilizador ou SO).";
+  }
+  return errorRaw || "Falha crítica no executável";
+}
+
 // ─── Componente de Metadados com Textbox Expansível (Stretch Vertical) ────────
 
 interface TelemetryMetadataCellProps {
@@ -156,7 +187,7 @@ const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
   const handleToggleExpand = React.useCallback(() => {
     if (!textareaRef.current) return;
     if (isExpanded) {
-      textareaRef.current.style.height = "56px";
+      textareaRef.current.style.height = "52px";
       setIsExpanded(false);
     } else {
       const targetHeight = Math.min(380, Math.max(120, textareaRef.current.scrollHeight + 12));
@@ -169,11 +200,16 @@ const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
     return <span className="text-muted-foreground/50 italic text-[11px]">-</span>;
   }
 
-  const errorSummary =
+  const rawErrorSummary =
     parsedObj?.error ||
     parsedObj?.message ||
     parsedObj?.reason ||
     (typeof meta === "string" ? meta : null);
+
+  const errorSummary =
+    isCrash || isError
+      ? formatCrashOrError(rawErrorSummary, parsedObj)
+      : rawErrorSummary;
 
   return (
     <div className="flex flex-col gap-1.5 py-1 min-w-[340px] max-w-2xl w-full">
@@ -181,21 +217,21 @@ const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
       <div className="flex items-center justify-between gap-2 text-[10px]">
         <div className="flex items-center gap-1.5 overflow-hidden">
           {isCrash ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-rose-400">
-              <AlertTriangleIcon className="size-3 shrink-0" />
-              <span className="truncate max-w-[240px] font-mono text-[10px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-red-600 dark:text-red-400">
+              <AlertTriangleIcon className="size-3.5 shrink-0 text-red-600 dark:text-red-400" />
+              <span className="truncate max-w-[240px] font-mono text-[10px] font-bold">
                 {errorSummary || "Falha do Bot"}
               </span>
             </span>
           ) : isError ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-amber-400">
-              <AlertTriangleIcon className="size-3 shrink-0" />
-              <span className="truncate max-w-[240px] font-mono text-[10px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+              <AlertTriangleIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="truncate max-w-[240px] font-mono text-[10px] font-bold">
                 {errorSummary || "Aviso / Erro"}
               </span>
             </span>
           ) : (
-            <span className="text-muted-foreground/60 font-mono text-[10px]">
+            <span className="text-muted-foreground font-mono text-[10px]">
               {isJson ? "JSON" : "Texto"} ({displayText.length} carateres)
             </span>
           )}
@@ -207,7 +243,7 @@ const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
               variant="outline"
               size="sm"
               onPress={onOpenDiagnostics}
-              className="h-5 px-1.5 text-[10px] gap-1 rounded border-rose-500/40 hover:bg-rose-500/20 text-rose-300 font-semibold"
+              className="h-5 px-1.5 text-[10px] gap-1 rounded border-red-500/30 hover:bg-red-500/10 text-red-600 dark:text-red-400 font-semibold"
               title="Abrir diagnóstico completo com traceback e logs de erro"
             >
               <TerminalIcon className="size-2.5" />
@@ -254,8 +290,8 @@ const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
           >
             {copied ? (
               <>
-                <CheckIcon className="size-2.5 text-emerald-400" />
-                <span className="text-emerald-400">Copiado</span>
+                <CheckIcon className="size-2.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-emerald-600 dark:text-emerald-400">Copiado</span>
               </>
             ) : (
               <>
@@ -276,9 +312,9 @@ const TelemetryMetadataCell = React.memo(function TelemetryMetadataCell({
           spellCheck={false}
           className={`w-full resize-y rounded-lg border font-mono text-[11px] leading-relaxed p-2 select-text cursor-text focus:outline-none focus:ring-1 transition-colors scrollbar-thin h-14 ${
             isCrash
-              ? "border-rose-500/40 bg-rose-950/20 text-rose-200 focus:ring-rose-500/50"
+              ? "border-red-500/30 bg-muted/40 text-foreground focus:ring-red-500/30"
               : isError
-              ? "border-amber-500/40 bg-amber-950/20 text-amber-200 focus:ring-amber-500/50"
+              ? "border-amber-500/30 bg-muted/40 text-foreground focus:ring-amber-500/30"
               : "border-border/60 bg-muted/30 hover:bg-muted/40 focus:bg-background/80 text-foreground/90 focus:ring-primary/40"
           }`}
           style={{ minHeight: "56px" }}
@@ -516,7 +552,8 @@ export default function SessaoTimelinePage() {
       // 5. CRASH & ERROS
       if (tipo.includes("CRASH")) {
         crashesCount++;
-        const errorDesc = meta.error || meta.error_message || meta.reason || "Falha crítica no executável";
+        const rawDesc = meta.error || meta.error_message || meta.reason || "Falha crítica no executável";
+        const errorDesc = formatCrashOrError(rawDesc, meta);
         lastCrashOrError = { tipo: ev.tipo, message: errorDesc, meta, ts: ev.ts, id: ev.id, session_id: ev.session_id };
         processedBlocks.push({
           id: `crash-${idx}`,
@@ -530,7 +567,8 @@ export default function SessaoTimelinePage() {
         });
       } else if (tipo.includes("ERROR") || (tipo.includes("WARNING") && (meta.level === "ERROR" || meta.level === "WARNING"))) {
         errorsCount++;
-        const errorDesc = meta.message || meta.error || meta.reason || "Erro operacional";
+        const rawDesc = meta.message || meta.error || meta.reason || "Erro operacional";
+        const errorDesc = formatCrashOrError(rawDesc, meta);
         if (!lastCrashOrError) {
           lastCrashOrError = { tipo: ev.tipo, message: errorDesc, meta, ts: ev.ts, id: ev.id, session_id: ev.session_id };
         }
@@ -780,23 +818,23 @@ export default function SessaoTimelinePage() {
 
       {/* ─── AVISO DE DIAGNÓSTICO DE CRASH / ERROS (Se houver falhas) ─── */}
       {(stats.crashesCount > 0 || stats.errorsCount > 0) && (
-        <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm animate-in fade-in">
+        <div className="rounded-2xl border border-red-500/30 bg-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs border-l-4 border-l-red-500 animate-in fade-in">
           <div className="flex items-start gap-3.5">
-            <div className="size-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0 mt-0.5">
+            <div className="size-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0 mt-0.5">
               <AlertTriangleIcon className="size-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-bold text-rose-300">
+                <h3 className="text-sm sm:text-base font-bold text-foreground">
                   {stats.crashesCount > 0
                     ? `${stats.crashesCount} Encerramento Anormal / Crash do .exe Detetado`
                     : `${stats.errorsCount} Erro(s) de Execução Registado(s)`}
                 </h3>
-                <Badge variant="destructive" className="text-[10px] font-mono uppercase font-bold">
+                <Badge variant="destructive" className="text-[10px] font-mono uppercase font-bold bg-red-600 text-white">
                   Diagnóstico Disponível
                 </Badge>
               </div>
-              <p className="text-xs text-rose-200/90 mt-1 font-mono leading-relaxed line-clamp-2">
+              <p className="text-xs text-red-700 dark:text-red-300 mt-1 font-mono font-medium leading-relaxed line-clamp-2">
                 {stats.lastCrashOrError?.message || "Ocorreu uma falha no motor do executável ou erro de conexão."}
               </p>
               <div className="text-[11px] text-muted-foreground font-mono mt-1 flex items-center gap-2">
@@ -818,7 +856,7 @@ export default function SessaoTimelinePage() {
                 const target = events.find(e => e.tipo.includes("CRASH")) || events.find(e => e.tipo.includes("ERROR")) || null;
                 setSelectedErrorEvent(target);
               }}
-              className="gap-1.5 text-xs font-semibold shadow-xs"
+              className="gap-1.5 text-xs font-semibold shadow-xs bg-red-600 hover:bg-red-700 text-white"
             >
               <TerminalIcon className="size-3.5" />
               <span>Ver Diagnóstico do Erro / Logs</span>
@@ -918,38 +956,32 @@ export default function SessaoTimelinePage() {
         </Card>
 
         {/* Erros & Crashes Card */}
-        <Card className={`rounded-2xl border backdrop-blur-xs shadow-xs transition-colors ${
-          stats.crashesCount > 0
-            ? "bg-rose-950/20 border-rose-500/40"
-            : stats.errorsCount > 0
-            ? "bg-amber-950/20 border-amber-500/30"
-            : "bg-card/60 border-border"
-        }`}>
+        <Card className="rounded-2xl border bg-card/60 backdrop-blur-xs shadow-xs border-border">
           <CardContent className="p-4 flex items-center justify-between">
             <div>
               <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                 Erros & Falhas
               </div>
               <div className={`text-2xl font-bold tracking-tight mt-0.5 font-mono ${
-                stats.crashesCount > 0 ? "text-rose-400 font-bold" : stats.errorsCount > 0 ? "text-amber-400" : "text-foreground"
+                stats.crashesCount > 0 ? "text-red-600 dark:text-red-400 font-bold" : stats.errorsCount > 0 ? "text-amber-600 dark:text-amber-400 font-bold" : "text-foreground"
               }`}>
                 {stats.crashesCount + stats.errorsCount}
               </div>
               <div className="text-[11px] font-mono mt-0.5 flex items-center gap-1">
                 {stats.crashesCount > 0 ? (
-                  <span className="text-rose-400 font-semibold">{stats.crashesCount} crash crítico</span>
+                  <span className="text-red-600 dark:text-red-400 font-semibold">{stats.crashesCount} crash crítico</span>
                 ) : stats.errorsCount > 0 ? (
-                  <span className="text-amber-400 font-medium">{stats.errorsCount} alerta(s) de erro</span>
+                  <span className="text-amber-600 dark:text-amber-400 font-medium">{stats.errorsCount} alerta(s) de erro</span>
                 ) : (
-                  <span className="text-emerald-400 font-medium">Execução limpa</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Execução limpa</span>
                 )}
               </div>
             </div>
             <div className={`size-10 rounded-xl border flex items-center justify-center ${
               stats.crashesCount > 0
-                ? "bg-rose-500/15 border-rose-500/30 text-rose-400"
+                ? "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
                 : stats.errorsCount > 0
-                ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                ? "bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400"
                 : "bg-muted/40 border-border text-muted-foreground"
             }`}>
               <AlertTriangleIcon className="size-5" />
@@ -974,11 +1006,11 @@ export default function SessaoTimelinePage() {
                 onClick={() => setShowErrors(!showErrors)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-xs border transition-colors ${
                   showErrors
-                    ? "bg-rose-500/20 border-rose-500/50 text-rose-300 font-semibold"
+                    ? "bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300 font-semibold"
                     : "opacity-40 border-border text-muted-foreground"
                 }`}
               >
-                <span className="size-2 rounded-full bg-rose-500 animate-pulse"></span>
+                <span className="size-2 rounded-full bg-red-600"></span>
                 Erros / Crash ({stats.crashesCount + stats.errorsCount})
               </button>
             )}
@@ -1039,7 +1071,7 @@ export default function SessaoTimelinePage() {
           {/* Controles de Zoom e Cursor Time */}
           <div className="flex items-center gap-2">
             {hoveredTime !== null && (
-              <div className="font-mono text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 px-2.5 py-1 rounded-lg font-semibold animate-in fade-in">
+              <div className="font-mono text-xs text-foreground bg-muted/60 border border-border px-2.5 py-1 rounded-lg font-semibold animate-in fade-in">
                 Cursor: {formatDuration(hoveredTime)}
               </div>
             )}
@@ -1099,9 +1131,9 @@ export default function SessaoTimelinePage() {
 
               {/* Faixa 0: Erros & Crash */}
               {showErrors && (stats.crashesCount > 0 || stats.errorsCount > 0) && (
-                <div className="h-14 border-b px-3 flex flex-col justify-center text-rose-400 bg-rose-950/20">
+                <div className="h-14 border-b px-3 flex flex-col justify-center text-red-600 dark:text-red-400 bg-muted/20">
                   <span className="font-bold text-xs flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-rose-500 animate-pulse"></span>
+                    <span className="size-2 rounded-full bg-red-600"></span>
                     ERROS / CRASH
                   </span>
                   <span className="text-[10px] text-muted-foreground font-mono">
@@ -1112,7 +1144,7 @@ export default function SessaoTimelinePage() {
 
               {/* Faixa 1: Sweeps */}
               {showSweeps && (
-                <div className="h-14 border-b px-3 flex flex-col justify-center text-blue-400 bg-blue-950/10">
+                <div className="h-14 border-b px-3 flex flex-col justify-center text-blue-600 dark:text-blue-400 bg-blue-500/5">
                   <span className="font-bold text-xs flex items-center gap-1.5">
                     <span className="size-2 rounded-full bg-blue-500"></span>
                     SWEEPS
@@ -1123,7 +1155,7 @@ export default function SessaoTimelinePage() {
 
               {/* Faixa 2: Tracking */}
               {showTracking && (
-                <div className="h-14 border-b px-3 flex flex-col justify-center text-emerald-400 bg-emerald-950/10">
+                <div className="h-14 border-b px-3 flex flex-col justify-center text-emerald-600 dark:text-emerald-400 bg-emerald-500/5">
                   <span className="font-bold text-xs flex items-center gap-1.5">
                     <span className="size-2 rounded-full bg-emerald-500"></span>
                     TRACKING
@@ -1134,7 +1166,7 @@ export default function SessaoTimelinePage() {
 
               {/* Faixa 3: Sprint */}
               {showSprint && (
-                <div className="h-14 border-b px-3 flex flex-col justify-center text-amber-400 bg-amber-950/10">
+                <div className="h-14 border-b px-3 flex flex-col justify-center text-amber-600 dark:text-amber-400 bg-amber-500/5">
                   <span className="font-bold text-xs flex items-center gap-1.5">
                     <span className="size-2 rounded-full bg-amber-500"></span>
                     SPRINT
@@ -1145,7 +1177,7 @@ export default function SessaoTimelinePage() {
 
               {/* Faixa 4: Aim */}
               {showAim && (
-                <div className="h-12 px-3 flex flex-col justify-center text-purple-400 bg-purple-950/10">
+                <div className="h-12 px-3 flex flex-col justify-center text-purple-600 dark:text-purple-400 bg-purple-500/5">
                   <span className="font-bold text-xs flex items-center gap-1.5">
                     <span className="size-2 rounded-full bg-purple-500"></span>
                     AIM
@@ -1165,10 +1197,10 @@ export default function SessaoTimelinePage() {
               {/* Linha Vermelha do Cursor (Playhead) */}
               {hoveredTime !== null && (
                 <div
-                  className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500 pointer-events-none z-30 shadow-[0_0_8px_rgba(244,63,94,0.8)]"
+                  className="absolute top-0 bottom-0 w-[1.5px] bg-red-600 pointer-events-none z-30"
                   style={{ left: hoveredTime * pixelsPerSec }}
                 >
-                  <div className="absolute top-0 -left-1 size-2 rounded-full bg-rose-500"></div>
+                  <div className="absolute top-0 -left-1 size-2 rounded-full bg-red-600"></div>
                 </div>
               )}
 
@@ -1187,11 +1219,11 @@ export default function SessaoTimelinePage() {
 
               {/* Trilho 0: Erros & Crash */}
               {showErrors && (stats.crashesCount > 0 || stats.errorsCount > 0) && (
-                <div className="h-14 border-b relative bg-rose-950/15">
+                <div className="h-14 border-b relative bg-muted/10 hover:bg-muted/20 transition-colors">
                   {rulerTicks.map((sec) => (
                     <div
                       key={`grid-err-${sec}`}
-                      className="absolute top-0 bottom-0 border-l border-rose-500/15 pointer-events-none"
+                      className="absolute top-0 bottom-0 border-l border-border/20 pointer-events-none"
                       style={{ left: sec * pixelsPerSec }}
                     />
                   ))}
@@ -1205,10 +1237,10 @@ export default function SessaoTimelinePage() {
                       return (
                         <div
                           key={block.id}
-                          className={`absolute top-2.5 bottom-2.5 rounded-md border shadow-md cursor-pointer transition-all hover:scale-105 flex items-center px-2 overflow-hidden text-[10px] font-mono font-bold ${
+                          className={`absolute top-2.5 bottom-2.5 rounded-md border shadow-xs cursor-pointer transition-all hover:scale-105 flex items-center px-2 overflow-hidden text-[10px] font-mono font-bold ${
                             isCrash
-                              ? "bg-rose-600 hover:bg-rose-500 border-rose-300 text-white animate-pulse"
-                              : "bg-amber-600/90 hover:bg-amber-500 border-amber-300 text-white"
+                              ? "bg-red-600 hover:bg-red-700 border-red-700 text-white"
+                              : "bg-amber-600 hover:bg-amber-700 border-amber-700 text-white"
                           }`}
                           style={{ left, width }}
                           onMouseEnter={() => setHoveredBlock(block)}
@@ -1501,8 +1533,8 @@ export default function SessaoTimelinePage() {
                   onClick={() => setEventTypeFilter("erros")}
                   className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                     eventTypeFilter === "erros"
-                      ? "bg-rose-600 text-white shadow-xs"
-                      : "text-rose-400 hover:bg-rose-500/10"
+                      ? "bg-red-600 text-white shadow-xs"
+                      : "text-red-600 hover:bg-red-500/10 dark:text-red-400"
                   }`}
                 >
                   <AlertTriangleIcon className="size-3" />
@@ -1570,10 +1602,10 @@ export default function SessaoTimelinePage() {
                       key={ev.id || i}
                       className={`transition-colors ${
                         isCrash
-                          ? "bg-rose-500/10 hover:bg-rose-500/20 border-l-4 border-l-rose-500"
+                          ? "bg-red-500/[0.04] hover:bg-red-500/[0.08] border-l-4 border-l-red-500"
                           : isError
-                          ? "bg-amber-500/10 hover:bg-amber-500/15 border-l-4 border-l-amber-500"
-                          : "hover:bg-muted/20"
+                          ? "bg-amber-500/[0.04] hover:bg-amber-500/[0.08] border-l-4 border-l-amber-500"
+                          : "hover:bg-muted/30 border-l-4 border-l-transparent"
                       }`}
                     >
                       <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap align-top pt-3 font-medium">
@@ -1581,25 +1613,25 @@ export default function SessaoTimelinePage() {
                       </td>
                       <td className="py-2.5 px-3 font-semibold whitespace-nowrap align-top pt-2.5">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] border ${
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] border font-mono ${
                             isCrash
-                              ? "bg-rose-500/20 border-rose-500/60 text-rose-300 font-bold animate-pulse"
+                              ? "bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-400 font-bold"
                               : isError
-                              ? "bg-amber-500/20 border-amber-500/40 text-amber-300 font-semibold"
+                              ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 font-semibold"
                               : isWarning
-                              ? "bg-yellow-500/15 border-yellow-500/40 text-yellow-300 font-medium"
+                              ? "bg-yellow-500/10 border-yellow-500/30 text-yellow-700 dark:text-yellow-400 font-medium"
                               : isSweep
-                              ? "bg-blue-500/10 border-blue-500/30 text-blue-400"
+                              ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-400"
                               : isTrack
-                              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
                               : isSprint
-                              ? "bg-amber-500/10 border-amber-500/30 text-amber-400"
+                              ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400"
                               : isAim
-                              ? "bg-purple-500/10 border-purple-500/30 text-purple-400"
+                              ? "bg-purple-500/10 border-purple-500/30 text-purple-700 dark:text-purple-400"
                               : "bg-muted border-border text-foreground"
                           }`}
                         >
-                          {isCrash && <AlertTriangleIcon className="size-3" />}
+                          {isCrash && <AlertTriangleIcon className="size-3 text-red-600 dark:text-red-400" />}
                           {ev.tipo}
                         </span>
                       </td>
@@ -1627,11 +1659,11 @@ export default function SessaoTimelinePage() {
       <Dialog
         isOpen={!!selectedErrorEvent}
         onOpenChange={(open) => !open && setSelectedErrorEvent(null)}
-        className="max-w-3xl border-rose-500/40 bg-card/95 backdrop-blur-md"
+        className="max-w-3xl border-border bg-card/95 backdrop-blur-md"
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-rose-400 text-lg font-bold">
-            <BugIcon className="size-5 text-rose-400" />
+          <DialogTitle className="flex items-center gap-2 text-foreground text-lg font-bold">
+            <BugIcon className="size-5 text-red-600 dark:text-red-400" />
             <span>Diagnóstico Técnico: {selectedErrorEvent?.tipo}</span>
           </DialogTitle>
           <DialogDescription>
@@ -1647,18 +1679,18 @@ export default function SessaoTimelinePage() {
         {selectedErrorEvent && (
           <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto pr-1 text-xs font-mono">
             {/* Mensagem Principal de Falha */}
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex flex-col gap-1.5">
+            <div className="rounded-xl border border-red-500/30 bg-red-500/[0.04] p-3.5 flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-rose-300 uppercase tracking-wider text-[11px]">
+                <span className="font-bold text-red-700 dark:text-red-400 uppercase tracking-wider text-[11px]">
                   Falha Registada:
                 </span>
                 {selectedErrorEvent.meta?.exit_code !== undefined && (
-                  <Badge variant="destructive" className="font-mono text-[10px] font-bold">
+                  <Badge variant="destructive" className="font-mono text-[10px] font-bold bg-red-600 text-white">
                     Exit Code: {selectedErrorEvent.meta.exit_code}
                   </Badge>
                 )}
               </div>
-              <div className="text-sm font-bold text-rose-200 break-words">
+              <div className="text-sm font-bold text-foreground break-words">
                 {selectedErrorEvent.meta?.error ||
                   selectedErrorEvent.meta?.message ||
                   selectedErrorEvent.meta?.reason ||
@@ -1670,8 +1702,8 @@ export default function SessaoTimelinePage() {
             {selectedErrorEvent.meta?.traceback && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-rose-400 flex items-center gap-1.5 text-[11px]">
-                    <TerminalIcon className="size-3 text-rose-400" />
+                  <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
+                    <TerminalIcon className="size-3 text-red-600 dark:text-red-400" />
                     Traceback da Exceção (Python):
                   </span>
                   <Button
@@ -1687,7 +1719,7 @@ export default function SessaoTimelinePage() {
                     <span>Copiar</span>
                   </Button>
                 </div>
-                <pre className="rounded-xl border border-rose-500/30 bg-black/90 p-3 text-[11px] text-rose-300 overflow-x-auto whitespace-pre leading-relaxed max-h-60 scrollbar-thin">
+                <pre className="rounded-xl border border-border bg-zinc-950 p-3 text-[11px] text-zinc-200 overflow-x-auto whitespace-pre leading-relaxed max-h-60 scrollbar-thin">
                   {selectedErrorEvent.meta.traceback}
                 </pre>
               </div>

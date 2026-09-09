@@ -571,7 +571,7 @@ def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
     weights = torch.load(buf, map_location="cpu")
 
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    model = YOLO()
+    model = YOLO(task="detect")
     raw_model = weights["model"] if isinstance(weights, dict) and "model" in weights else weights
     model.model = raw_model.to(device).float()
     model.task = "detect"

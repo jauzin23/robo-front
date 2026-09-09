@@ -290,7 +290,7 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
     <li className="flex flex-col gap-1">
       <div className="flex items-center gap-2.5">
-        <span className="flex size-5 items-center justify-center rounded-full bg-primary/10 font-mono text-[10px] font-bold text-primary">
+        <span className="flex size-5 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary leading-none text-center tabular-nums select-none">
           {n}
         </span>
         <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">

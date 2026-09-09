@@ -185,17 +185,28 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 				exitCode = exitErr.ExitCode()
 			}
 
+			s.logMu.Lock()
+			stderrCopy := make([]string, len(s.stderrLines))
+			copy(stderrCopy, s.stderrLines)
+			s.logMu.Unlock()
+			stderrTail := strings.Join(stderrCopy, "\n")
+
+			// Determinar mensagem amigável com base no código de saída e stderr
+			friendlyMsg := humanReadableBotError(exitCode, stderrTail, err.Error())
+
 			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
-			s.reportCrashToAPI(exitCode, err.Error(), curSessionId, curApiURL, curAccessToken)
+			s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
 
 			if onExit != nil {
 				onExit()
 			}
 
 			runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{
-				"ok":    false,
-				"error": err.Error(),
-				"code":  exitCode,
+				"ok":          false,
+				"error":       friendlyMsg,
+				"raw_error":   err.Error(),
+				"code":        exitCode,
+				"stderr_tail": stderrTail,
 			})
 			return
 		}
@@ -285,28 +296,53 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 	}
 }
 
+func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
+	if exitCode == 10 || strings.Contains(stderrTail, "[SCREEN_ERROR]") || strings.Contains(stderrTail, "Windowed=1") || strings.Contains(stderrTail, "Windowed=2") {
+		return "O FiveM está em modo Janela (Windowed). Muda para 'Ecrã Inteiro' (Exclusive Fullscreen) no jogo para evitar bloqueio pelo anti-cheat."
+	}
+	if exitCode == 6 || strings.Contains(stderrTail, "[WINDOW_ERROR]") {
+		return "Nenhuma janela do FiveM / GTA V encontrada aberta. Inicia o jogo antes de ligar o agente."
+	}
+	if exitCode == 2 || strings.Contains(stderrTail, "[LICENSE_ERROR]") {
+		return "Erro na validação da licença ou hardware (HWID) não autorizado."
+	}
+	if exitCode == 3 || strings.Contains(stderrTail, "[MODEL_ERROR]") {
+		return "Falha ao carregar o modelo de visão neural."
+	}
+	for _, line := range strings.Split(stderrTail, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[SCREEN_ERROR]") ||
+			strings.HasPrefix(trimmed, "[WINDOW_ERROR]") ||
+			strings.HasPrefix(trimmed, "[LICENSE_ERROR]") ||
+			strings.HasPrefix(trimmed, "[MODEL_ERROR]") {
+			return trimmed
+		}
+	}
+	if defaultErr != "" {
+		return defaultErr
+	}
+	return fmt.Sprintf("Processo encerrou anormalmente com código %d", exitCode)
+}
+
 // reportCrashToAPI envia um evento BOT_CRASH detalhado diretamente à API backend
 // com as últimas linhas de stderr e contexto de execução para troubleshooting do administrador.
-func (s *Service) reportCrashToAPI(exitCode int, errorMsg, sessionId, apiURL, accessToken string) {
+func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessionId, apiURL, accessToken string) {
 	if apiURL == "" || sessionId == "" || accessToken == "" {
 		return
 	}
 
 	s.logMu.Lock()
-	stderrCopy := make([]string, len(s.stderrLines))
-	copy(stderrCopy, s.stderrLines)
 	logsCopy := make([]string, len(s.combinedLogs))
 	copy(logsCopy, s.combinedLogs)
 	s.logMu.Unlock()
 
-	stderrTail := strings.Join(stderrCopy, "\n")
 	logsTail := strings.Join(logsCopy, "\n")
 
 	payloadData := map[string]any{
 		"tipo": "BOT_CRASH",
 		"meta": map[string]any{
 			"exit_code":   exitCode,
-			"error":       errorMsg,
+			"error":       friendlyMsg,
 			"stderr_tail": stderrTail,
 			"logs_tail":   logsTail,
 			"detected_by": "go_supervisor",

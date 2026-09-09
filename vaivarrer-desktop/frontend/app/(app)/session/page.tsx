@@ -2,20 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  Bot,
-  CheckCircle2,
-  Loader2,
-  Monitor,
-  RotateCcw,
-  Square,
-  TriangleAlert,
-  Zap,
-} from "lucide-react";
-import { toast } from "sonner";
+import { ArrowLeft, Loader2, Monitor, RotateCcw, Square } from "lucide-react";
 
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -35,7 +23,11 @@ import {
   emitLicenseExpired,
 } from "@/lib/api";
 import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
-import { StartWithWindow, StartWithSessionAndWindow, Stop as StopBot } from "@/wailsjs/go/bot/Service";
+import {
+  StartWithWindow,
+  StartWithSessionAndWindow,
+  Stop as StopBot,
+} from "@/wailsjs/go/bot/Service";
 import { FocusWindow } from "@/wailsjs/go/app/Service";
 import { GetConfig } from "@/wailsjs/go/config/Service";
 import { EventsOff, EventsOn } from "@/wailsjs/runtime/runtime";
@@ -55,10 +47,24 @@ type SessionState =
   | "stopped"
   | "error";
 
+interface ErrorStep {
+  text: string;
+  kbd?: string;
+  strong?: string;
+  text2?: string;
+  strong2?: string;
+}
+
 interface StructuredError {
+  code?: number;
+  category: "screen" | "window" | "license" | "model" | "generic";
+  badge: string;
   title: string;
   message: string;
+  steps: ErrorStep[];
   hint: string;
+  rawError?: string;
+  stderrTail?: string;
 }
 
 export default function SessionPage() {
@@ -106,9 +112,18 @@ export default function SessionPage() {
 
         if (!current) {
           setErrorInfo({
+            category: "generic",
+            badge: "Configuração de Servidor",
             title: "Nenhum Servidor Selecionado",
             message:
               "Precisas de selecionar um servidor antes de iniciar a automação.",
+            steps: [
+              {
+                text: "Clica abaixo para voltar ao ",
+                strong: "Centro de Controlo.",
+              },
+              { text: "Escolhe o teu servidor da lista e clica em Iniciar." },
+            ],
             hint: "Volta ao Centro de Controlo e escolhe o teu servidor.",
           });
           setSessionState("error");
@@ -120,8 +135,18 @@ export default function SessionPage() {
       } catch (err: any) {
         if (!isMounted) return;
         setErrorInfo({
+          category: "generic",
+          badge: "Conexão",
           title: "Erro de Configuração",
           message: "Não foi possível carregar os dados de conexão do servidor.",
+          steps: [
+            { text: "Verifica se estás conectado à Internet." },
+            {
+              text: "Clica em ",
+              strong: "Tentar Novamente",
+              text2: " para recarregar as definições.",
+            },
+          ],
           hint: "Verifica a tua ligação à internet e tenta novamente.",
         });
         setSessionState("error");
@@ -166,8 +191,14 @@ export default function SessionPage() {
       const licenseKey = await getClientLicenseKey();
       if (!licenseKey) {
         setErrorInfo({
+          category: "license",
+          badge: "Autenticação",
           title: "Sessão Expirada",
           message: "Não foi encontrada uma licença válida no teu dispositivo.",
+          steps: [
+            { text: "Termina sessão na aplicação." },
+            { text: "Inicia sessão novamente para atualizar a tua licença." },
+          ],
           hint: "Termina sessão e volta a entrar na tua conta.",
         });
         setSessionState("error");
@@ -198,7 +229,13 @@ export default function SessionPage() {
         console.warn("Aviso ao registar sessão na API:", sessErr);
       }
 
-      await StartWithSessionAndWindow(licenseKey, API_URL, accessToken, sessionId, targetHwnd);
+      await StartWithSessionAndWindow(
+        licenseKey,
+        API_URL,
+        accessToken,
+        sessionId,
+        targetHwnd,
+      );
 
       botRunningRef.current = true;
       sessionActiveRef.current = true;
@@ -231,36 +268,144 @@ export default function SessionPage() {
     }
   }
 
-  // 6. Conversor de erros técnicos para mensagens humanas
-  function handleExitFailure(rawError: string, exitCode?: number) {
+  // 6. Conversor de erros técnicos para mensagens humanas e acionáveis
+  function handleExitFailure(
+    rawError: string,
+    exitCode?: number,
+    stderrTail?: string,
+  ) {
     botRunningRef.current = false;
     sessionActiveRef.current = false;
     setFinalDuration(formatElapsed(elapsed));
 
-    if (exitCode === 10 || rawError.includes("[SCREEN_ERROR]")) {
+    const combinedError = `${rawError || ""} ${stderrTail || ""}`;
+
+    if (
+      exitCode === 10 ||
+      combinedError.includes("[SCREEN_ERROR]") ||
+      combinedError.includes("Windowed=1") ||
+      combinedError.includes("Windowed=2") ||
+      combinedError.toLowerCase().includes("modo 'janela'")
+    ) {
       setErrorInfo({
-        title: "Modo de Ecrã Incorreto no FiveM",
+        code: 10,
+        category: "screen",
+        badge: "Anti-Cheat Protection • Erro #10",
+        title: "Modo de Ecrã Incompatível no FiveM",
         message:
-          "O FiveM tem de estar em Ecrã Inteiro Exclusivo para o anti-cheat não bloquear o rato.",
-        hint: "No FiveM vai a: ESC → Definições → Gráficos → Tipo de Ecrã → escolhe 'Ecrã Inteiro' (Fullscreen).",
+          "O FiveM tem de estar configurado para Ecrã Inteiro Exclusivo.",
+        steps: [
+          {
+            kbd: "ESC",
+            text: "No FiveM, prime a tecla ",
+            strong: "ESC para abrir o menu do jogo.",
+          },
+          {
+            text: "Navega até ",
+            strong: "Definições (Settings) → Gráficos (Graphics).",
+          },
+          {
+            text: "No campo ",
+            strong: "Tipo de Ecrã (Screen Type)",
+            text2: ", seleciona ",
+            strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
+          },
+          {
+            text: "Aplica as definições no jogo e clica abaixo em ",
+            strong: "Tentar Novamente.",
+          },
+        ],
+        hint: "ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro' (Exclusive Fullscreen)",
+        rawError,
+        stderrTail,
       });
-    } else if (exitCode === 6 || rawError.includes("[WINDOW_ERROR]")) {
+    } else if (
+      exitCode === 6 ||
+      combinedError.includes("[WINDOW_ERROR]") ||
+      combinedError.toLowerCase().includes("nenhuma janela")
+    ) {
       setErrorInfo({
-        title: "Janela do Jogo Não Detetada",
-        message: "O agente não conseguiu ligar-se à janela do jogo.",
-        hint: "Certifica-te de que o FiveM está aberto e visível no teu monitor antes de iniciar.",
+        code: 6,
+        category: "window",
+        badge: "Janela do Jogo • Erro #06",
+        title: "Janela do FiveM Não Encontrada",
+        message:
+          "O agente procurou o processo do jogo no Windows mas não encontrou nenhuma janela aberta ou focada do FiveM / GTA V.",
+        steps: [
+          {
+            text: "Abre o cliente do ",
+            strong: "FiveM",
+            text2: " e entra no servidor da cidade.",
+          },
+          {
+            text: "Certifica-te de que a janela do jogo ",
+            strong: "está aberta e visível no teu ecrã.",
+          },
+          {
+            text: "Clica em ",
+            strong: "Tentar Novamente",
+            text2: " para associar o agente ao jogo.",
+          },
+        ],
+        hint: "O FiveM tem de estar aberto e visível no monitor antes de iniciar a automação.",
+        rawError,
+        stderrTail,
       });
-    } else if (exitCode === 3 || rawError.includes("[MODEL_ERROR]")) {
+    } else if (
+      exitCode === 3 ||
+      combinedError.includes("[MODEL_ERROR]") ||
+      combinedError.toLowerCase().includes("modelo")
+    ) {
       setErrorInfo({
-        title: "Erro no Modelo Neural",
-        message: "Não foi possível carregar os componentes de visão necessários.",
+        code: 3,
+        category: "model",
+        badge: "Motor de Visão • Erro #03",
+        title: "Falha no Modelo de Visão IA",
+        message:
+          "Não foi possível carregar os módulos neurais necessários para o processamento de visão do bot.",
+        steps: [
+          { text: "Verifica se a tua ligação à Internet está estável." },
+          {
+            text: "Certifica-te de que o antivírus não moveu ficheiros temporários para quarentena.",
+          },
+          {
+            text: "Clica em ",
+            strong: "Tentar Novamente",
+            text2: " para recarregar o modelo de contingência.",
+          },
+        ],
         hint: "Verifica a tua ligação ou tenta reiniciar o agente.",
+        rawError,
+        stderrTail,
       });
-    } else if (rawError.includes("[LICENSE_ERROR]")) {
+    } else if (
+      exitCode === 2 ||
+      combinedError.includes("[LICENSE_ERROR]") ||
+      combinedError.toLowerCase().includes("licença") ||
+      combinedError.toLowerCase().includes("hwid")
+    ) {
       setErrorInfo({
+        code: 2,
+        category: "license",
+        badge: "Validação • Erro #02",
         title: "Verificação de Licença Rejeitada",
-        message: "A tua chave de acesso não foi autorizada pelo servidor ou a licença expirou.",
+        message:
+          "A tua chave de acesso não foi autorizada pelo servidor ou este computador (HWID) não corresponde ao registado.",
+        steps: [
+          {
+            text: "Confirma se a tua licença está ativa no ",
+            strong: "portal web.",
+          },
+          {
+            text: "Se trocaste de hardware ou motherboard, solicita o reset de HWID ao suporte.",
+          },
+          {
+            text: "Termina sessão na aplicação e volta a autenticar-te com a tua conta.",
+          },
+        ],
         hint: "Verifica se a tua licença está ativa ou contacta o suporte.",
+        rawError,
+        stderrTail,
       });
       emitLicenseExpired({
         message: "A tua licença expirou ou não foi autorizada pelo servidor.",
@@ -268,9 +413,30 @@ export default function SessionPage() {
       });
     } else {
       setErrorInfo({
-        title: "O Agente Encontrou um Erro",
-        message: "Ocorreu uma falha durante a execução da automação. Os registos foram guardados para suporte.",
+        code: exitCode,
+        category: "generic",
+        badge: exitCode
+          ? `Encerramento Anormal • Código ${exitCode}`
+          : "Falha na Automação",
+        title: "O Agente Encontrou uma Falha",
+        message:
+          "Ocorreu uma falha inesperada durante a execução da automação. Tenta reiniciar a sessão.",
+        steps: [
+          {
+            text: "Verifica se o FiveM ainda está ativo e sem erros no teu computador.",
+          },
+          {
+            text: "Contacta o suporte caso a falha persista após reiniciar.",
+          },
+          {
+            text: "Clica em ",
+            strong: "Tentar Novamente",
+            text2: " para reiniciar a sessão.",
+          },
+        ],
         hint: "Reinicia o agente ou verifica se o FiveM está ativo.",
+        rawError,
+        stderrTail,
       });
     }
 
@@ -282,7 +448,9 @@ export default function SessionPage() {
     if (typeof window === "undefined" || !(window as any).runtime) return;
 
     let lastError = "";
+    let lastStderr = "";
     let userStoppedByQ = false;
+    let isTerminatingWithError = false;
 
     const offBotLog = EventsOn("bot:log", (payload: any) => {
       const line = typeof payload === "string" ? payload : "";
@@ -295,13 +463,15 @@ export default function SessionPage() {
       const line =
         typeof payload === "string" ? payload : JSON.stringify(payload);
       lastError = line;
+      lastStderr += (lastStderr ? "\n" : "") + line;
       if (
         line.includes("[SCREEN_ERROR]") ||
         line.includes("[WINDOW_ERROR]") ||
         line.includes("[LICENSE_ERROR]") ||
         line.includes("[MODEL_ERROR]")
       ) {
-        handleExitFailure(line);
+        isTerminatingWithError = true;
+        handleExitFailure(line, undefined, lastStderr);
       }
     });
 
@@ -309,6 +479,7 @@ export default function SessionPage() {
       const ok = !!payload?.ok;
       const code = payload?.code;
       const error = payload?.error || lastError || "";
+      const stderrTail = payload?.stderr_tail || lastStderr || "";
       const stoppedByUser = !!payload?.stopped_by_user;
       const isQExit =
         userStoppedByQ ||
@@ -316,7 +487,10 @@ export default function SessionPage() {
         code === -1073740771 ||
         error.includes("0xc000041d");
 
-      if (ok || code === 0 || stoppedByUser || isQExit || !botRunningRef.current) {
+      const isNormalCleanExit =
+        (ok && (code === 0 || code === undefined)) || stoppedByUser || isQExit;
+
+      if (isNormalCleanExit && !isTerminatingWithError) {
         // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
         botRunningRef.current = false;
         sessionActiveRef.current = false;
@@ -324,7 +498,8 @@ export default function SessionPage() {
         setSessionState("stopped");
         void CloseOpenSessionBestEffort();
       } else {
-        handleExitFailure(error, code);
+        isTerminatingWithError = true;
+        handleExitFailure(error, code, stderrTail);
       }
     });
 
@@ -389,7 +564,7 @@ export default function SessionPage() {
           className="gap-2 text-xs text-muted-foreground hover:text-foreground -ml-2"
         >
           <ArrowLeft className="size-3.5" />
-          <span>Voltar ao Centro de Controlo</span>
+          <span>Voltar</span>
         </Button>
 
         {selectedServer && (
@@ -565,37 +740,78 @@ export default function SessionPage() {
                 className="w-full sm:w-auto text-xs h-10 px-5 gap-2 font-semibold"
               >
                 <RotateCcw className="size-3.5" />
+                <span>Reiniciar</span>
               </Button>
             </div>
           </Card>
         )}
 
-        {/* ESTADO 5: CARTÃO DE ERRO CLARO E ACIONÁVEL */}
+        {/* ESTADO 5: CARTÃO DE ERRO */}
         {sessionState === "error" && errorInfo && (
-          <Card className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 sm:p-10 shadow-xs flex flex-col items-center text-center gap-5">
-            <div className="flex flex-col gap-1 max-w-md">
-              <h3 className="text-lg font-bold text-foreground">
+          <Card className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xs flex flex-col items-center text-center gap-6 animate-in fade-in zoom-in-95 duration-200">
+            {/* Título & Explicação */}
+            <div className="flex flex-col gap-1.5 max-w-md">
+              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-foreground">
                 {errorInfo.title}
               </h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                 {errorInfo.message}
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
+            {/* Caixa de Passos Práticos para Resolução */}
+            {errorInfo.steps && errorInfo.steps.length > 0 && (
+              <div className="w-full rounded-xl border border-border/70 bg-muted/40 p-4 text-left space-y-2.5 shadow-2xs">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
+                  Como Resolver
+                </div>
+                <ol className="space-y-2 text-xs text-muted-foreground">
+                  {errorInfo.steps.map((step, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted border border-border text-[11px] font-semibold text-foreground leading-none text-center tabular-nums select-none mt-0.5">
+                        {idx + 1}
+                      </span>
+                      <span className="leading-relaxed">
+                        {step.kbd && (
+                          <kbd className="inline-block font-mono font-bold text-foreground bg-background px-1.5 py-0.5 rounded border border-border text-[10px] mr-1.5 shadow-2xs">
+                            {step.kbd}
+                          </kbd>
+                        )}
+                        {step.text}
+                        {step.strong && (
+                          <strong className="font-semibold text-foreground">
+                            {step.strong}
+                          </strong>
+                        )}
+                        {step.text2}
+                        {step.strong2 && (
+                          <strong className="font-semibold text-foreground">
+                            {step.strong2}
+                          </strong>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            {/* Botões de Ação */}
+            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-1">
               <Button
                 variant="outline"
                 size="default"
                 onClick={handleGoBack}
-                className="w-full sm:w-auto text-xs h-10 px-5"
+                className="w-full sm:w-auto text-xs h-10 px-5 gap-2 cursor-pointer"
               >
-                Voltar
+                <ArrowLeft className="size-3.5" />
+                <span>Voltar</span>
               </Button>
 
               <Button
                 size="default"
                 onClick={handleRestart}
-                className="w-full sm:w-auto text-xs h-10 px-5 font-semibold"
+                className="w-full sm:w-auto text-xs h-10 px-6 font-semibold gap-2 cursor-pointer"
               >
                 <RotateCcw className="size-3.5" />
               </Button>
