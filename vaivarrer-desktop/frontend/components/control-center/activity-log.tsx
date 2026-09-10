@@ -56,7 +56,7 @@ export function ActivityLog() {
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const limit = 5;
 
   useEffect(() => {
     let active = true;
@@ -115,7 +115,13 @@ export function ActivityLog() {
     }
   }
 
-  const totalPages = Math.ceil(total / limit) || 1;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  useEffect(() => {
+    if (total > 0 && page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [total, totalPages, page]);
 
   return (
     <Card className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -264,7 +270,7 @@ export function ActivityLog() {
         </ScrollArea>
       </CardContent>
 
-      {total > limit && (
+      {total > 0 && (
         <div className="border-t border-border px-4 py-2.5 flex items-center justify-between bg-muted/20 text-xs">
           <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1">
             Página{" "}
@@ -277,14 +283,17 @@ export function ActivityLog() {
               value={totalPages}
               className="text-foreground font-semibold"
             />
+            <span className="text-muted-foreground/70 ml-1">
+              ({total} {total === 1 ? "sessão" : "sessões"})
+            </span>
           </div>
           <div className="flex items-center gap-1.5">
             <Button
               variant="outline"
               size="sm"
               className="h-7 px-2.5 text-xs"
-              disabled={page === 1 || loading || isRefreshing}
-              onClick={() => setPage((p) => p - 1)}
+              disabled={page <= 1 || loading || isRefreshing}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
               Anterior
             </Button>
@@ -293,7 +302,7 @@ export function ActivityLog() {
               size="sm"
               className="h-7 px-2.5 text-xs"
               disabled={page >= totalPages || loading || isRefreshing}
-              onClick={() => setPage((p) => p + 1)}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
               Próxima
             </Button>

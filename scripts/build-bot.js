@@ -37,6 +37,9 @@ if (!fs.existsSync(modelInPython) && fs.existsSync(modelInBotBin)) {
   console.log(`📦 Modelo dev sincronizado para o diretório Python: ${modelInPython}`);
 }
 
+process.env.ULTRALYTICS_AUTOINSTALL = 'False';
+process.env.YOLO_VERBOSE = 'False';
+
 console.log('\n[2/2] Packaging directly with PyInstaller (without PyArmor, console enabled for testing)...');
 const pyinstallerArgs = [
   '-m', 'PyInstaller',
@@ -53,6 +56,7 @@ const pyinstallerArgs = [
   '--collect-all', 'ultralytics',
   '--hidden-import=ultralytics',
   '--hidden-import=torch',
+  '--collect-all', 'cv2',
   '--hidden-import=cv2',
   '--hidden-import=mss',
   '--hidden-import=keyboard',

@@ -76,11 +76,14 @@ jobs:
           pip install --upgrade pip
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
-          pip install pyarmor pyinstaller
+          pip install pyarmor pyinstaller pyinstaller-hooks-contrib
 
       # ─── 8. Obfuscate & Build Python Bot ────────────────────────────────────
       - name: Build Python Bot (PyArmor + PyInstaller)
         run: node scripts/build-bot.js
+        env:
+          ULTRALYTICS_AUTOINSTALL: "False"
+          YOLO_VERBOSE: "False"
         shell: pwsh
 
       # ─── 9. Install Wails CLI v2 ────────────────────────────────────────────

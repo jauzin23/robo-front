@@ -428,7 +428,7 @@ export default function SessionPage() {
           : "Falha na Automação",
         title: "O Agente Encontrou uma Falha",
         message:
-          "Ocorreu uma falha inesperada durante a execução da automação. Tenta reiniciar a sessão.",
+          "Ocorreu uma falha inesperada durante a execução da automação. Se o problema persistir, contacta o suporte.",
         steps: [
           {
             text: "Verifica se o FiveM ainda está ativo e sem erros no teu computador.",
