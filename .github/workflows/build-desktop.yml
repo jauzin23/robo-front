@@ -78,10 +78,10 @@ jobs:
       - name: Install Python dependencies
         working-directory: vaivarrer-desktop/python
         run: |
-          pip install --upgrade pip
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -r requirements.txt
-          pip install pyarmor pyinstaller pyinstaller-hooks-contrib
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt
+          python -m pip install pyarmor pyinstaller pyinstaller-hooks-contrib
 
       # ─── 9. Obfuscate & Build Python Bot ────────────────────────────────────
       - name: Build Python Bot (PyArmor + PyInstaller)
@@ -91,7 +91,13 @@ jobs:
           YOLO_VERBOSE: "False"
         shell: pwsh
 
-      # ─── 10. Build Wails app ────────────────────────────────────────────────
+      # ─── 10. Verify Python Bot Executable ───────────────────────────────────
+      - name: Verify Python Bot Executable
+        run: |
+          & vaivarrer-desktop/backend/bot/bin/vaivarrer-bot.exe --help
+        shell: pwsh
+
+      # ─── 11. Build Wails app ────────────────────────────────────────────────
       - name: Build Wails desktop app
         working-directory: vaivarrer-desktop
         run: |

@@ -7,7 +7,7 @@ import { LogOut, User } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
-import { clienteMe, type ClientePerfil, clearClientTokens } from "@/lib/api";
+import { clienteMe, getCachedProfile, type ClientePerfil, clearClientTokens } from "@/lib/api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ export function LogoSvg({
 export function AppHeader() {
   const pathname = usePathname();
   const router = useRouter();
-  const [profile, setProfile] = useState<ClientePerfil | null>(null);
+  const [profile, setProfile] = useState<ClientePerfil | null>(getCachedProfile);
 
   const fetchProfile = () => {
     clienteMe()
@@ -113,10 +113,6 @@ export function AppHeader() {
           <Link
             href="/"
             style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
-            onClick={(e) => {
-              e.preventDefault();
-              window.location.href = "/";
-            }}
             className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus-visible:outline-hidden"
           >
             <LogoSvg className="size-5 shrink-0" />
@@ -149,14 +145,6 @@ export function AppHeader() {
                       href={item.href}
                       prefetch={true}
                       style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (item.href === "/") {
-                          window.location.href = "/";
-                        } else {
-                          router.push(item.href);
-                        }
-                      }}
                       className={cn(
                         "relative rounded-md px-3 py-1 text-xs font-medium transition-colors no-drag",
                         active

@@ -214,6 +214,7 @@ type Service struct {
 	app      *application.App
 	window   *application.WebviewWindow
 	provider *VaiVarrerAPIProvider
+	isReady  bool
 	mu       sync.Mutex
 }
 
@@ -250,6 +251,13 @@ func (s *Service) GetAppVersion() string {
 		return "v1.0.0"
 	}
 	return s.version
+}
+
+// IsReady indica se a verificação prévia de arranque já terminou e a aplicação está no ecrã principal
+func (s *Service) IsReady() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.isReady
 }
 
 // CheckForAppUpdate verifica se há nova versão da aplicação via API proxy
@@ -331,6 +339,9 @@ func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 
 		showApp := func() {
 			time.Sleep(300 * time.Millisecond)
+			s.mu.Lock()
+			s.isReady = true
+			s.mu.Unlock()
 			app.Event.Emit("app:updater:ready", nil)
 			win.SetMinSize(380, 200)
 			win.SetResizable(true)

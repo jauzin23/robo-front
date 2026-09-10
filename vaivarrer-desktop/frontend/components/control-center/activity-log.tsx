@@ -6,11 +6,14 @@ import {
   History,
   ChevronLeft,
   ChevronRight,
-  CheckCircle2,
-  Layers,
 } from "lucide-react";
-import { clienteSessoes, type ClienteSessao } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
+import {
+  clienteSessoes,
+  getModels,
+  resolveImageUrl,
+  type ClienteSessao,
+  type ServerInfo,
+} from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -19,6 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -78,11 +82,37 @@ const PAGE_SIZE = 5;
 
 export function ActivityLog() {
   const [sessions, setSessions] = useState<ClienteSessao[]>([]);
+  const [servers, setServers] = useState<ServerInfo[]>([]);
   const [total, setTotal] = useState(0);
   const [initialLoading, setInitialLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [page, setPage] = useState(1);
+
+  // Carrega a lista de servidores em memória para mapear logos por nome (fallback)
+  useEffect(() => {
+    let active = true;
+    getModels()
+      .then((srvs) => {
+        if (active && Array.isArray(srvs)) {
+          setServers(srvs);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const serverLogoMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of servers) {
+      if (s.name && s.logo_url) {
+        map.set(s.name.toLowerCase().trim(), s.logo_url);
+      }
+    }
+    return map;
+  }, [servers]);
 
   // Cache em memória para troca de página instantânea (0ms)
   const cacheRef = useRef<
@@ -171,11 +201,6 @@ export function ActivityLog() {
     await loadPage(page, true);
   };
 
-  const activeCount = useMemo(
-    () => sessions.filter((s) => s.estado === "ativa").length,
-    [sessions],
-  );
-
   // Intervalo numérico inteligente de páginas
   const paginationRange = useMemo(() => {
     const delta = 1;
@@ -210,24 +235,10 @@ export function ActivityLog() {
         {/* Cabeçalho Limpo */}
         <CardHeader className="flex flex-row items-center justify-between border-b border-border p-4 sm:p-5">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary border border-primary/20">
-              <History className="size-4.5" />
-            </div>
             <div>
-              <div className="flex items-center gap-2">
-                <CardTitle className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                  Histórico de Sessões
-                </CardTitle>
-                {activeCount > 0 && (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-500/40 bg-emerald-500/10 text-emerald-500 text-[10px] font-semibold gap-1 px-1.5 py-0.5 animate-pulse"
-                  >
-                    <span className="size-1.5 rounded-full bg-emerald-500" />
-                    {activeCount} Ativa
-                  </Badge>
-                )}
-              </div>
+              <CardTitle className="text-sm sm:text-base font-bold tracking-tight text-foreground">
+                Histórico de Sessões
+              </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Registo de execuções do agente de automação.
               </p>
@@ -264,17 +275,14 @@ export function ActivityLog() {
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 border-b border-border text-muted-foreground font-medium select-none">
                 <tr>
-                  <th className="h-9 px-5 text-left font-medium w-[35%]">
+                  <th className="h-9 px-5 text-left font-medium w-[50%]">
                     Servidor
                   </th>
                   <th className="h-9 px-4 text-left font-medium w-[30%]">
                     Início
                   </th>
-                  <th className="h-9 px-4 text-left font-medium w-[18%]">
+                  <th className="h-9 px-5 text-right font-medium w-[20%]">
                     Duração
-                  </th>
-                  <th className="h-9 px-5 text-right font-medium w-[17%]">
-                    Estado
                   </th>
                 </tr>
               </thead>
@@ -289,23 +297,26 @@ export function ActivityLog() {
                   Array.from({ length: PAGE_SIZE }).map((_, idx) => (
                     <tr key={`skeleton-${idx}`} className="h-12">
                       <td className="px-5 py-3">
-                        <Skeleton className="h-4 w-32 rounded-md" />
+                        <div className="flex items-center gap-2.5">
+                          <Skeleton className="size-7 rounded-full shrink-0" />
+                          <div className="space-y-1">
+                            <Skeleton className="h-3.5 w-28 rounded-md" />
+                            <Skeleton className="h-2.5 w-16 rounded-md" />
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
-                        <Skeleton className="h-4 w-28 rounded-md" />
-                      </td>
-                      <td className="px-4 py-3">
-                        <Skeleton className="h-4 w-16 rounded-md" />
+                        <Skeleton className="h-4 w-24 rounded-md" />
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <Skeleton className="h-5 w-18 ml-auto rounded-full" />
+                        <Skeleton className="h-4 w-16 ml-auto rounded-md" />
                       </td>
                     </tr>
                   ))
                 ) : sessions.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={3}
                       className="py-14 text-center text-xs text-muted-foreground"
                     >
                       <div className="flex flex-col items-center justify-center gap-2">
@@ -320,34 +331,39 @@ export function ActivityLog() {
                   </tr>
                 ) : (
                   sessions.map((s) => {
-                    const isRunning = s.estado === "ativa";
+                    const rawLogo =
+                      s.servidor_logo_url ||
+                      (s.servidor
+                        ? serverLogoMap.get(s.servidor.toLowerCase().trim())
+                        : undefined);
+                    const logoSrc = resolveImageUrl(rawLogo);
+                    const serverInitials = (s.servidor || "VV")
+                      .substring(0, 2)
+                      .toUpperCase();
+
                     return (
                       <tr
                         key={s.id}
-                        className={cn(
-                          "transition-colors hover:bg-muted/40",
-                          isRunning && "bg-emerald-500/[0.03]",
-                        )}
+                        className="transition-colors hover:bg-muted/40"
                       >
                         {/* Servidor */}
                         <td className="px-5 py-3 font-semibold text-foreground">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div
-                              className={cn(
-                                "flex size-7 shrink-0 items-center justify-center rounded-md border text-[10px] font-bold uppercase",
-                                isRunning
-                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-                                  : "border-border bg-muted text-muted-foreground",
-                              )}
-                            >
-                              {(s.servidor || "VV").slice(0, 2).toUpperCase()}
-                            </div>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Avatar className="size-7 border border-border ring-1 ring-border/50 shrink-0">
+                              <AvatarImage
+                                src={logoSrc}
+                                alt={s.servidor || "Servidor"}
+                                className="object-cover"
+                              />
+                              <AvatarFallback className="bg-secondary text-[10px] font-bold text-foreground">
+                                {serverInitials}
+                              </AvatarFallback>
+                            </Avatar>
                             <div className="flex flex-col min-w-0">
                               <span className="truncate text-xs font-semibold text-foreground">
                                 {s.servidor || "Servidor Personalizado"}
                               </span>
                               <span className="text-[10px] font-normal text-muted-foreground flex items-center gap-1">
-                                <Layers className="size-2.5" />
                                 {s.janela_processo || "FiveM"}
                               </span>
                             </div>
@@ -369,39 +385,8 @@ export function ActivityLog() {
                         </td>
 
                         {/* Duração */}
-                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
-                          <span
-                            className={cn(
-                              isRunning
-                                ? "text-emerald-500 font-semibold"
-                                : "text-foreground font-medium",
-                            )}
-                          >
-                            {formatDuration(s.duracao_segundos)}
-                          </span>
-                        </td>
-
-                        {/* Estado */}
-                        <td className="px-5 py-3 text-right">
-                          <div className="flex justify-end">
-                            {isRunning ? (
-                              <Badge
-                                variant="outline"
-                                className="font-mono text-[10px] uppercase gap-1.5 border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-bold px-2 py-0.5"
-                              >
-                                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                Ativa
-                              </Badge>
-                            ) : (
-                              <Badge
-                                variant="secondary"
-                                className="font-mono text-[10px] uppercase gap-1 text-muted-foreground bg-muted/70 font-medium px-2 py-0.5"
-                              >
-                                <CheckCircle2 className="size-3 text-muted-foreground/80" />
-                                Concluída
-                              </Badge>
-                            )}
-                          </div>
+                        <td className="px-5 py-3 text-right font-mono text-[11px] tabular-nums text-foreground font-medium">
+                          {formatDuration(s.duracao_segundos)}
                         </td>
                       </tr>
                     );

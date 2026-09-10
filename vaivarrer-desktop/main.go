@@ -2,6 +2,9 @@ package main
 
 import (
 	"embed"
+	"io/fs"
+	"net/http"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -14,7 +17,41 @@ var assets embed.FS
 var appIcon []byte
 
 // Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
-var Version = "v0.1.10"
+var Version = "v0.1.11"
+
+func createAssetHandler(assets embed.FS) http.Handler {
+	subFS, err := fs.Sub(assets, "frontend/out")
+	if err != nil {
+		subFS = assets
+	}
+	baseHandler := application.AssetFileServerFS(assets)
+
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		reqPath := req.URL.Path
+		isRSC := req.URL.Query().Has("_rsc") || req.Header.Get("RSC") == "1"
+
+		if isRSC {
+			targetFile := ""
+			if reqPath == "/" || reqPath == "" {
+				targetFile = "index.txt"
+			} else {
+				trimmed := strings.Trim(reqPath, "/")
+				targetFile = trimmed + ".txt"
+			}
+
+			if targetFile != "" {
+				if data, err := fs.ReadFile(subFS, targetFile); err == nil {
+					rw.Header().Set("Content-Type", "text/x-component; charset=utf-8")
+					rw.WriteHeader(http.StatusOK)
+					_, _ = rw.Write(data)
+					return
+				}
+			}
+		}
+
+		baseHandler.ServeHTTP(rw, req)
+	})
+}
 
 func main() {
 	appCoordinator := NewApp(Version)
@@ -32,7 +69,7 @@ func main() {
 			application.NewService(appCoordinator.Updater),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: createAssetHandler(assets),
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.vaivarrer.desktop",

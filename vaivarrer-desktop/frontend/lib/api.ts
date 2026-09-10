@@ -54,6 +54,7 @@ export function resolveImageUrl(url?: string | null): string | undefined {
 export async function clearClientTokens() {
   setAccessToken(null);
   inMemoryLicenseKey = null;
+  cachedProfile = null;
 
   // Limpeza de quaisquer chaves antigas de localStorage em texto simples
   if (typeof window !== "undefined") {
@@ -241,8 +242,8 @@ export type ClienteSessao = {
   fim_em: string | null;
   hwid: string;
   servidor?: string;
+  servidor_logo_url?: string | null;
   janela_processo?: string;
-  estado: "ativa" | "concluida";
   duracao_segundos: number;
 };
 
@@ -261,11 +262,20 @@ export type ClientePerfil = {
   expira_em?: string | null;
 };
 
-export type ClienteProfile = ClientePerfil;
+let cachedProfile: ClientePerfil | null = null;
 
-export async function clienteMe(): Promise<ClientePerfil> {
+export function getCachedProfile(): ClientePerfil | null {
+  return cachedProfile;
+}
+
+export async function clienteMe(forceRefresh = false): Promise<ClientePerfil> {
+  if (!forceRefresh && cachedProfile) {
+    return cachedProfile;
+  }
   const r = await withClientAuth("/cliente/me");
-  return r.json();
+  const data: ClientePerfil = await r.json();
+  cachedProfile = data;
+  return data;
 }
 
 export async function clienteAtualizarPerfil(input: {
@@ -276,7 +286,11 @@ export async function clienteAtualizarPerfil(input: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
   });
-  return r.json();
+  const data = await r.json();
+  if (cachedProfile) {
+    cachedProfile = { ...cachedProfile, ...data };
+  }
+  return data;
 }
 
 export async function getDesktopInstallationId() {
@@ -309,7 +323,14 @@ export type ServerInfo = {
   latest_bot: ServerBot | null;
 };
 
-export async function getModels(): Promise<ServerInfo[]> {
+let cachedModels: ServerInfo[] | null = null;
+
+export async function getModels(forceRefresh = false): Promise<ServerInfo[]> {
+  if (!forceRefresh && cachedModels) return cachedModels;
   const r = await withClientAuth("/models");
-  return r.json();
+  const data = await r.json();
+  if (Array.isArray(data)) {
+    cachedModels = data;
+  }
+  return data;
 }

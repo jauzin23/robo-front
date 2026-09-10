@@ -9,8 +9,23 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+let hasInitiallyChecked = false;
+
+function checkInitialReady(): boolean {
+  if (hasInitiallyChecked) return true;
+  if (typeof window !== "undefined") {
+    try {
+      if (sessionStorage.getItem("vaivarrer_updater_ready") === "true") {
+        hasInitiallyChecked = true;
+        return true;
+      }
+    } catch {}
+  }
+  return false;
+}
+
 export function UpdaterGuard({ children }: { children: React.ReactNode }) {
-  const [isReady, setIsReady] = useState(false);
+  const [isReady, setIsReady] = useState(checkInitialReady);
   const [statusText, setStatusText] = useState("A procurar atualizações...");
   const [isDownloading, setIsDownloading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -19,16 +34,26 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isReady) return;
+
+    const markReady = () => {
+      hasInitiallyChecked = true;
+      try {
+        sessionStorage.setItem("vaivarrer_updater_ready", "true");
+      } catch {}
+      setIsReady(true);
+    };
+
     // Fallback: se em 2.5s não houver evento (ex: dev no browser), entra na app
     const fallbackTimer = setTimeout(() => {
-      setIsReady(true);
+      markReady();
     }, 2500);
 
     try {
       // Quando a verificação/atualização termina, o Go backend emite "app:updater:ready"
       const unsubReady = Events.On("app:updater:ready", () => {
         clearTimeout(fallbackTimer);
-        setIsReady(true);
+        markReady();
       });
 
       // Atualização iniciada

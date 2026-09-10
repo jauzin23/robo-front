@@ -49,6 +49,11 @@ func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow)
 		_ = a.Auth.CloseOpenSessionBestEffort()
 	}
 
+	// Alerta Windows sonoro e pulsação da barra de tarefas em caso de falha fatal
+	a.Bot.OnFatalError = func() {
+		a.App.AlertFatalError()
+	}
+
 	cleanVersion := strings.TrimPrefix(strings.TrimSpace(a.version), "v")
 	apiProvider := &updater.VaiVarrerAPIProvider{
 		BaseURL: "https://vaivarrer.jauzin23.com",

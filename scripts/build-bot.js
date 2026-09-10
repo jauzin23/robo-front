@@ -8,6 +8,9 @@ const pythonDir = path.join(desktopDir, 'python');
 const botBinDir = path.join(desktopDir, 'backend', 'bot', 'bin');
 
 function getPythonExe() {
+  if (process.env.PYTHON_EXE && fs.existsSync(process.env.PYTHON_EXE)) {
+    return process.env.PYTHON_EXE;
+  }
   const venvPaths = [
     path.join(desktopDir, 'venv', 'Scripts', 'python.exe'),
     path.join(rootDir, 'ai-trainer', 'venv', 'Scripts', 'python.exe'),
@@ -23,7 +26,20 @@ function getPythonExe() {
 }
 
 const pythonExe = getPythonExe();
-console.log(`[1/2] Using Python: ${pythonExe}`);
+console.log(`[1/3] Using Python: ${pythonExe}`);
+
+console.log('🔍 Checking Python dependencies (cv2, ultralytics, torch, mss, win32gui, cryptography)...');
+const checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography; print("DEPS_OK")'], {
+  cwd: pythonDir,
+  encoding: 'utf8',
+  shell: false
+});
+if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS_OK')) {
+  console.error('❌ Missing critical Python dependencies before packaging:');
+  console.error(checkRes.stderr || checkRes.stdout || 'Unknown error checking dependencies');
+  process.exit(1);
+}
+console.log('✅ Python dependencies verified successfully.');
 
 if (!fs.existsSync(botBinDir)) {
   fs.mkdirSync(botBinDir, { recursive: true });
@@ -40,7 +56,7 @@ if (!fs.existsSync(modelInPython) && fs.existsSync(modelInBotBin)) {
 process.env.ULTRALYTICS_AUTOINSTALL = 'False';
 process.env.YOLO_VERBOSE = 'False';
 
-console.log('\n[2/2] Packaging directly with PyInstaller (without PyArmor, console enabled for testing)...');
+console.log('\n[2/3] Packaging directly with PyInstaller (with full cv2, torch, ultralytics collection)...');
 const pyinstallerArgs = [
   '-m', 'PyInstaller',
   '--onefile',
@@ -57,6 +73,9 @@ const pyinstallerArgs = [
   '--hidden-import=ultralytics',
   '--hidden-import=torch',
   '--collect-all', 'cv2',
+  '--collect-binaries', 'cv2',
+  '--collect-data', 'cv2',
+  '--copy-metadata', 'opencv-python',
   '--hidden-import=cv2',
   '--hidden-import=mss',
   '--hidden-import=keyboard',
@@ -92,7 +111,21 @@ for (const p of cleanPaths) {
 const targetExe = path.join(botBinDir, 'vaivarrer-bot.exe');
 if (fs.existsSync(targetExe)) {
   const stats = fs.statSync(targetExe);
-  console.log(`\n✅ Bot successfully compiled and obfuscated: ${targetExe} (${(stats.size / (1024 * 1024)).toFixed(2)} MB)`);
+  console.log(`\n✅ Bot successfully compiled: ${targetExe} (${(stats.size / (1024 * 1024)).toFixed(2)} MB)`);
+
+  // Validação pós-compilação: executar --help para garantir que não ocorrem erros de importação
+  console.log('\n[3/3] Verifying generated executable (--help test)...');
+  const testRes = spawnSync(targetExe, ['--help'], {
+    encoding: 'utf8',
+    timeout: 60000
+  });
+  if (testRes.status !== 0) {
+    console.error('❌ Generated bot executable failed verification test (--help exited with error):');
+    if (testRes.error) console.error('Process Error:', testRes.error);
+    console.error(testRes.stderr || testRes.stdout);
+    process.exit(1);
+  }
+  console.log('✅ Bot executable verified: launches cleanly without import errors.');
 
   // Sincronizar cópia direta para %LOCALAPPDATA%\VaiVarrer\bin para testes imediatos no desktop
   try {

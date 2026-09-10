@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { ActivityLog } from "@/components/control-center/activity-log";
 import { StartControl } from "@/components/control-center/start-control";
-import { clienteMe } from "@/lib/api";
+import { clienteMe, getCachedProfile } from "@/lib/api";
 import { AuroraText } from "@/components/ui/aurora-text";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ControlCenterPage() {
-  const [nome, setNome] = useState("");
-  const [loading, setLoading] = useState(true);
+  const cached = getCachedProfile();
+  const [nome, setNome] = useState(() => cached?.nome_utilizador ?? "");
+  const [loading, setLoading] = useState(() => !cached);
 
   useEffect(() => {
     void clienteMe()

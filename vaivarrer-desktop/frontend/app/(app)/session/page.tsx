@@ -387,6 +387,33 @@ export default function SessionPage() {
         stderrTail,
       });
     } else if (
+      combinedError.includes("ModuleNotFoundError") ||
+      combinedError.includes("ImportError") ||
+      combinedError.includes("Failed to execute script")
+    ) {
+      setErrorInfo({
+        code: exitCode || 1,
+        category: "generic",
+        badge: "Motor de Execução • Erro #01",
+        title: "Módulo do Motor em Falta",
+        message:
+          "O executável do bot não encontrou componentes essenciais de visão (ex: OpenCV / cv2). A aplicação deve ser reinstalada ou atualizada.",
+        steps: [
+          {
+            text: "Certifica-te de que estás a utilizar a versão mais recente do VaiVarrer.",
+          },
+          {
+            text: "Se o problema persistir, reinstala o programa através do instalador oficial.",
+          },
+          {
+            text: "Contacta o suporte caso o erro se mantenha.",
+          },
+        ],
+        hint: "Atualiza a aplicação para a versão mais recente.",
+        rawError,
+        stderrTail,
+      });
+    } else if (
       exitCode === 2 ||
       combinedError.includes("[LICENSE_ERROR]") ||
       combinedError.toLowerCase().includes("licença") ||
@@ -453,72 +480,76 @@ export default function SessionPage() {
 
   // 7. Eventos do Wails (escuta erros e saída)
   useEffect(() => {
-    if (typeof window === "undefined" || !(window as any).runtime) return;
+    if (typeof window === "undefined") return;
 
     let lastError = "";
     let lastStderr = "";
     let userStoppedByQ = false;
     let isTerminatingWithError = false;
 
-    const offBotLog = Events.On("bot:log", (ev: any) => {
-      const payload = ev?.data ?? ev;
-      const line = typeof payload === "string" ? payload : "";
-      if (line.includes("Tecla Q premida")) {
-        userStoppedByQ = true;
-      }
-    });
+    try {
+      const offBotLog = Events.On("bot:log", (ev: any) => {
+        const payload = ev?.data ?? ev;
+        const line = typeof payload === "string" ? payload : "";
+        if (line.includes("Tecla Q premida")) {
+          userStoppedByQ = true;
+        }
+      });
 
-    const offBotErr = Events.On("bot:error", (ev: any) => {
-      const payload = ev?.data ?? ev;
-      const line =
-        typeof payload === "string" ? payload : JSON.stringify(payload);
-      lastError = line;
-      lastStderr += (lastStderr ? "\n" : "") + line;
-      if (
-        line.includes("[SCREEN_ERROR]") ||
-        line.includes("[WINDOW_ERROR]") ||
-        line.includes("[LICENSE_ERROR]") ||
-        line.includes("[MODEL_ERROR]")
-      ) {
-        isTerminatingWithError = true;
-        handleExitFailure(line, undefined, lastStderr);
-      }
-    });
+      const offBotErr = Events.On("bot:error", (ev: any) => {
+        const payload = ev?.data ?? ev;
+        const line =
+          typeof payload === "string" ? payload : JSON.stringify(payload);
+        lastError = line;
+        lastStderr += (lastStderr ? "\n" : "") + line;
+        if (
+          line.includes("[SCREEN_ERROR]") ||
+          line.includes("[WINDOW_ERROR]") ||
+          line.includes("[LICENSE_ERROR]") ||
+          line.includes("[MODEL_ERROR]")
+        ) {
+          isTerminatingWithError = true;
+          handleExitFailure(line, undefined, lastStderr);
+        }
+      });
 
-    const offBotExit = Events.On("bot:exit", (ev: any) => {
-      const payload = ev?.data ?? ev;
-      const ok = !!payload?.ok;
-      const code = payload?.code;
-      const error = payload?.error || lastError || "";
-      const stderrTail = payload?.stderr_tail || lastStderr || "";
-      const stoppedByUser = !!payload?.stopped_by_user;
-      const isQExit =
-        userStoppedByQ ||
-        code === 0xc000041d ||
-        code === -1073740771 ||
-        error.includes("0xc000041d");
+      const offBotExit = Events.On("bot:exit", (ev: any) => {
+        const payload = ev?.data ?? ev;
+        const ok = !!payload?.ok;
+        const code = payload?.code;
+        const error = payload?.error || lastError || "";
+        const stderrTail = payload?.stderr_tail || lastStderr || "";
+        const stoppedByUser = !!payload?.stopped_by_user;
+        const isQExit =
+          userStoppedByQ ||
+          code === 0xc000041d ||
+          code === -1073740771 ||
+          error.includes("0xc000041d");
 
-      const isNormalCleanExit =
-        (ok && (code === 0 || code === undefined)) || stoppedByUser || isQExit;
+        const isNormalCleanExit =
+          (ok && (code === 0 || code === undefined)) || stoppedByUser || isQExit;
 
-      if (isNormalCleanExit && !isTerminatingWithError) {
-        // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
-        botRunningRef.current = false;
-        sessionActiveRef.current = false;
-        setFinalDuration(formatElapsed(elapsed));
-        setSessionState("stopped");
-        void CloseOpenSessionBestEffort();
-      } else {
-        isTerminatingWithError = true;
-        handleExitFailure(error, code, stderrTail);
-      }
-    });
+        if (isNormalCleanExit && !isTerminatingWithError) {
+          // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
+          botRunningRef.current = false;
+          sessionActiveRef.current = false;
+          setFinalDuration(formatElapsed(elapsed));
+          setSessionState("stopped");
+          void CloseOpenSessionBestEffort();
+        } else {
+          isTerminatingWithError = true;
+          handleExitFailure(error, code, stderrTail);
+        }
+      });
 
-    return () => {
-      offBotLog();
-      offBotErr();
-      offBotExit();
-    };
+      return () => {
+        offBotLog();
+        offBotErr();
+        offBotExit();
+      };
+    } catch {
+      // Modo preview no browser
+    }
   }, [elapsed]);
 
   // 8. GARANTIA ABSOLUTA DE PARAGEM: Cleanup ao desmontar a página e ao fechar a janela
@@ -545,7 +576,7 @@ export default function SessionPage() {
     if (botRunningRef.current) {
       await handleStopBot();
     }
-    window.location.href = "/";
+    router.push("/");
   };
 
   const handleRestart = () => {

@@ -15,3 +15,6 @@ func (s *Service) GetOpenWindows() []WindowEntry {
 func (s *Service) FocusWindow(hwnd uintptr) bool {
 	return false
 }
+
+func (s *Service) AlertFatalError() {}
+func (s *Service) StopAlert() {}

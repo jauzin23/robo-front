@@ -19,13 +19,13 @@ export function clienteSessoesRoutes({ db }) {
     const offset = Math.max(parseInt(req.query?.offset ?? "0", 10) || 0, 0);
     const r = await db.query(
       `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+              (SELECT gs.logo_url FROM gta_servers gs WHERE LOWER(TRIM(gs.name)) = LOWER(TRIM(s.servidor)) ORDER BY gs.ativo DESC, gs.id LIMIT 1) AS servidor_logo_url,
               COALESCE(
                 NULLIF(s.janela_processo, 'Desconhecida'),
                 (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
                 'FiveM'
               ) AS janela_processo,
               EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
-              CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado,
               COUNT(*) OVER() as full_count
        FROM sessoes s
        WHERE s.id_utilizador = $3

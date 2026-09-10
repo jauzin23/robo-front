@@ -38,7 +38,8 @@ type Service struct {
 	stderrLines  []string
 	combinedLogs []string
 
-	OnExit func()
+	OnExit       func()
+	OnFatalError func()
 }
 
 func New(cfg *config.Service) *Service {
@@ -209,6 +210,14 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
 			s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
 
+			// Alertar imediatamente utilizador com som nativo do Windows e pulsação da barra de tarefas
+			s.mu.Lock()
+			onFatal := s.OnFatalError
+			s.mu.Unlock()
+			if onFatal != nil {
+				onFatal()
+			}
+
 			if onExit != nil {
 				onExit()
 			}
@@ -320,6 +329,12 @@ func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 	}
 	if exitCode == 3 || strings.Contains(stderrTail, "[MODEL_ERROR]") {
 		return "Falha ao carregar o modelo de visão neural."
+	}
+	if strings.Contains(stderrTail, "ModuleNotFoundError") || strings.Contains(stderrTail, "ImportError") || strings.Contains(stderrTail, "Failed to execute script") {
+		if strings.Contains(stderrTail, "cv2") {
+			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
+		}
+		return "Erro de inicialização do motor: dependência interna em falta. Por favor reinstala ou atualiza a aplicação."
 	}
 	for _, line := range strings.Split(stderrTail, "\n") {
 		trimmed := strings.TrimSpace(line)

@@ -8,6 +8,7 @@ import {
   restoreSession,
   clienteMe,
   clearClientTokens,
+  getClientAccessToken,
   LICENSE_EXPIRED_EVENT,
 } from "@/lib/api";
 import {
@@ -24,8 +25,21 @@ import { ShieldAlert, LogOut, Lock } from "lucide-react";
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [allowed, setAllowed] = useState(false);
-  const [checked, setChecked] = useState(false);
+
+  const hasSavedToken = () => {
+    if (typeof window === "undefined") return false;
+    try {
+      return !!(
+        getClientAccessToken() ||
+        sessionStorage.getItem("cliente_session_access_token")
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const [allowed, setAllowed] = useState(hasSavedToken);
+  const [checked, setChecked] = useState(hasSavedToken);
 
   // Expulsion state
   const [isExpiredModalOpen, setIsExpiredModalOpen] = useState(false);
@@ -85,6 +99,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       if (!ok) {
         await clearClientTokens();
+        setAllowed(false);
         router.replace("/login");
       } else {
         setAllowed(true);
@@ -131,10 +146,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!checked || (!allowed && !isExpiredModalOpen)) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground font-sans">
-        <div className="flex items-center gap-2.5">
-          <div className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <span>A verificar sessão...</span>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background text-sm text-muted-foreground font-sans select-none">
+        <div className="flex flex-col items-center gap-3">
+          <img
+            src="/app-logo.png"
+            alt="VaiVarrer"
+            className="size-10 object-contain opacity-80 animate-pulse"
+          />
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="size-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            <span>A autenticar...</span>
+          </div>
         </div>
       </div>
     );
