@@ -207,15 +207,14 @@ func (pw *progressWriter) Write(p []byte) (int, error) {
 }
 
 type Service struct {
-	ctx           context.Context
-	config        *config.Service
-	version       string
-	apiURL        string
-	app           *application.App
-	window        *application.WebviewWindow
-	updaterWindow *application.WebviewWindow
-	provider      *VaiVarrerAPIProvider
-	mu            sync.Mutex
+	ctx      context.Context
+	config   *config.Service
+	version  string
+	apiURL   string
+	app      *application.App
+	window   *application.WebviewWindow
+	provider *VaiVarrerAPIProvider
+	mu       sync.Mutex
 }
 
 func New(cfg *config.Service, version string) *Service {
@@ -238,12 +237,6 @@ func (s *Service) SetWindow(w *application.WebviewWindow) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.window = w
-}
-
-func (s *Service) SetUpdaterWindow(w *application.WebviewWindow) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.updaterWindow = w
 }
 
 func (s *Service) SetApp(a *application.App) {
@@ -314,28 +307,10 @@ func (s *Service) InstallAppUpdate(installerPath string) error {
 	return s.app.Updater.Restart(context.Background())
 }
 
-// showMainWindow abre a janela principal e fecha a janela do updater
-func (s *Service) showMainWindow() {
-	s.mu.Lock()
-	mainWin := s.window
-	updWin := s.updaterWindow
-	s.updaterWindow = nil
-	s.mu.Unlock()
-
-	if updWin != nil {
-		updWin.Close()
-	}
-	if mainWin != nil {
-		mainWin.SetSize(1024, 768)
-		mainWin.Center()
-		mainWin.Show()
-		mainWin.Focus()
-	}
-}
-
 // StartPreLaunchUpdateCheck verifica atualizações antes de abrir a janela principal.
-// Usa uma janela dedicada (updaterWindow) tipo Discord para mostrar o progresso,
-// sem diálogos nativos. O frontend controla a UX via eventos Wails.
+// O arranque inicia com a janela no tamanho splash (320x340, estilo Discord).
+// Se não houver atualização, expande suavemente para 1024x768 e entra na app.
+// Se houver atualização, descarrega automaticamente com progresso e reinicia.
 func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 	if apiURL == "" {
 		apiURL = "https://vaivarrer.jauzin23.com"
@@ -343,99 +318,47 @@ func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 	s.apiURL = apiURL
 
 	go func() {
-		// Pausa mínima para estabilização das janelas
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 
 		s.mu.Lock()
 		app := s.app
-		updWin := s.updaterWindow
+		win := s.window
 		s.mu.Unlock()
 
-		// Se não há janela do updater ou app, abrir diretamente a janela principal
-		if app == nil || updWin == nil {
-			s.showMainWindow()
+		if app == nil || win == nil {
 			return
 		}
 
-		// Mostrar a janela do updater pequena e centrada
-		updWin.Center()
-		updWin.Show()
-		updWin.Focus()
+		showApp := func() {
+			time.Sleep(300 * time.Millisecond)
+			app.Event.Emit("app:updater:ready", nil)
+			win.SetMinSize(380, 200)
+			win.SetResizable(true)
+			win.SetSize(1024, 768)
+			win.Center()
+			win.Focus()
+		}
 
-		// Sinalizar ao frontend que estamos a verificar
-		app.Event.Emit("app:updater:checking", nil)
+		if app.Updater == nil {
+			showApp()
+			return
+		}
 
-		// Verificar se há atualização disponível
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 
-		var rel *updater.Release
-		if app.Updater != nil {
-			var err error
-			rel, err = app.Updater.Check(ctx)
-			if err != nil {
-				// Erro a verificar — abrir app normalmente
-				app.Event.Emit("app:updater:no-update", nil)
-				time.Sleep(300 * time.Millisecond)
-				s.showMainWindow()
-				return
-			}
-		}
-
-		if rel == nil {
-			// Sem atualização — fechar updater e abrir app
-			app.Event.Emit("app:updater:no-update", nil)
-			time.Sleep(300 * time.Millisecond)
-			s.showMainWindow()
+		rel, err := app.Updater.Check(ctx)
+		if err != nil || rel == nil {
+			// Sem atualização ou offline — avançar de imediato para a app
+			showApp()
 			return
 		}
 
-		// Há atualização: notificar o frontend com a versão disponível
-		app.Event.Emit("app:updater:available", map[string]any{
-			"version":  rel.Version,
-			"current":  s.GetAppVersion(),
-		})
-
-		// Canal para receber decisão do utilizador via eventos do frontend
-		accepted := make(chan bool, 1)
-
-		cancelAccept := app.Event.On("user:accept-update", func(event *application.CustomEvent) {
-			select {
-			case accepted <- true:
-			default:
-			}
-		})
-		cancelReject := app.Event.On("user:reject-update", func(event *application.CustomEvent) {
-			select {
-			case accepted <- false:
-			default:
-			}
-		})
-		defer cancelAccept()
-		defer cancelReject()
-
-		// Aguardar decisão do utilizador (máximo 5 minutos)
-		var userAccepted bool
-		select {
-		case userAccepted = <-accepted:
-		case <-time.After(5 * time.Minute):
-			// Timeout — abrir app normalmente
-			s.showMainWindow()
-			return
-		}
-
-		if !userAccepted {
-			// Utilizador rejeitou — abrir app normalmente
-			s.showMainWindow()
-			return
-		}
-
-		// Utilizador aceitou: iniciar download com progresso
+		// Atualização encontrada — descarregar com progresso na janela splash
 		app.Event.Emit("app:update:started", map[string]any{
 			"version": rel.Version,
 		})
 
-		// Subscrever eventos de progresso do Wails updater
 		cancelProg := app.Event.On(updater.EventDownloadProgress, func(event *application.CustomEvent) {
 			if prog, ok := event.Data.(updater.Progress); ok {
 				pct := 0
@@ -456,9 +379,9 @@ func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 		defer dlCancel()
 
 		if err := app.Updater.DownloadAndInstall(dlCtx); err != nil {
-			app.Event.Emit("app:update:error", fmt.Sprintf("Falha ao transferir: %v", err))
-			time.Sleep(4 * time.Second)
-			s.showMainWindow()
+			app.Event.Emit("app:update:error", fmt.Sprintf("Falha ao atualizar: %v", err))
+			time.Sleep(2 * time.Second)
+			showApp()
 			return
 		}
 

@@ -14,7 +14,7 @@ var assets embed.FS
 var appIcon []byte
 
 // Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
-var Version = "v0.1.9"
+var Version = "v0.1.10"
 
 func main() {
 	appCoordinator := NewApp(Version)
@@ -38,12 +38,9 @@ func main() {
 			UniqueID: "com.vaivarrer.desktop",
 			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
 				if appInstance := application.Get(); appInstance != nil {
-					if w, ok := appInstance.Window.Get("main"); ok && w.IsVisible() {
+					if w, ok := appInstance.Window.Get("main"); ok {
 						w.Restore()
 						w.Focus()
-					} else if upd, ok := appInstance.Window.Get("updater"); ok && upd.IsVisible() {
-						upd.Restore()
-						upd.Focus()
 					}
 				}
 			},
@@ -56,32 +53,14 @@ func main() {
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "VaiVarrer",
-		Width:            1024,
-		Height:           768,
-		MinWidth:         380,
-		MinHeight:        200,
-		Hidden:           true,
+		Width:            320,
+		Height:           340,
+		MinWidth:         320,
+		MinHeight:        340,
+		DisableResize:    true,
+		Hidden:           false,
 		Frameless:        true,
-		BackgroundColour: application.NewRGBA(27, 38, 54, 255),
-		Windows: application.WindowsWindow{
-			Theme:            application.Dark,
-			ResizeDebounceMS: 10,
-		},
-	})
-
-	updaterWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "updater",
-		Title:            "VaiVarrer",
-		URL:              "/?updater=1",
-		Width:            420,
-		Height:           180,
-		MinWidth:         420,
-		MinHeight:        180,
-		MaxWidth:         420,
-		MaxHeight:        180,
-		Hidden:           true,
-		Frameless:        true,
-		BackgroundColour: application.NewRGBA(27, 38, 54, 255),
+		BackgroundColour: application.NewRGBA(17, 18, 20, 255),
 		Windows: application.WindowsWindow{
 			Theme:            application.Dark,
 			ResizeDebounceMS: 0,
@@ -92,13 +71,7 @@ func main() {
 		app.Quit()
 	})
 
-	updaterWindow.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !mainWindow.IsVisible() {
-			app.Quit()
-		}
-	})
-
-	appCoordinator.setup(app, mainWindow, updaterWindow)
+	appCoordinator.setup(app, mainWindow)
 
 	if err := app.Run(); err != nil {
 		println("Error:", err.Error())

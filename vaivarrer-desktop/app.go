@@ -38,7 +38,7 @@ func NewApp(version string) *App {
 	}
 }
 
-func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow, updaterWindow *application.WebviewWindow) {
+func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow) {
 	// Limpar qualquer sessão órfã de encerramentos abruptos anteriores
 	go func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()
@@ -61,10 +61,9 @@ func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow,
 	})
 
 	a.Updater.SetWindow(mainWindow)
-	a.Updater.SetUpdaterWindow(updaterWindow)
 	a.Updater.SetApp(app)
 
-	// Verificação de atualizações pré-arranque (antes de abrir a janela principal)
+	// Verificação de atualizações pré-arranque
 	a.Updater.StartPreLaunchUpdateCheck("https://vaivarrer.jauzin23.com")
 }
 
