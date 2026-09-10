@@ -767,18 +767,13 @@ export default function ServidoresPage() {
                             : "border-muted text-muted-foreground bg-muted/40 hover:bg-muted"
                         }`}
                       >
-                        <span className="relative flex size-1.5">
-                          {srv.ativo && (
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                          )}
-                          <span
-                            className={`relative inline-flex size-1.5 rounded-full ${
-                              srv.ativo
-                                ? "bg-emerald-500"
-                                : "bg-muted-foreground"
-                            }`}
-                          ></span>
-                        </span>
+                        <span
+                          className={`size-1.5 rounded-full ${
+                            srv.ativo
+                              ? "bg-emerald-500"
+                              : "bg-muted-foreground"
+                          }`}
+                        />
                         {srv.ativo ? "Ativo" : "Inativo"}
                       </button>
                       <Button
@@ -1416,7 +1411,7 @@ export default function ServidoresPage() {
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
                 <div
-                  className="h-full bg-linear-to-r from-primary to-emerald-400 transition-all duration-200 rounded-full"
+                  className="h-full bg-primary transition-all duration-200 rounded-full"
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>

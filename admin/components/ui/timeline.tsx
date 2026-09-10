@@ -30,7 +30,7 @@ interface TimelineProps extends useRender.ComponentProps<"div"> {
   defaultValue?: number
   value?: number
   onValueChange?: (value: number) => void
-  orientation?: "horizontal" | "vertical"
+  orientation?: "horizontal" | "vertical" | "centered"
 }
 
 function Timeline({
@@ -59,7 +59,7 @@ function Timeline({
 
   const defaultProps = {
     className: cn(
-      "group/timeline flex data-[orientation=horizontal]:w-full data-[orientation=horizontal]:flex-row data-[orientation=vertical]:flex-col",
+      "group/timeline relative flex data-[orientation=horizontal]:w-full data-[orientation=horizontal]:flex-row data-[orientation=vertical]:flex-col data-[orientation=centered]:flex-col data-[orientation=centered]:w-full",
       className
     ),
     "data-orientation": orientation,
@@ -111,7 +111,7 @@ function TimelineDate({
 }: TimelineDateProps) {
   const defaultProps = {
     className: cn(
-      "mb-0.5 block font-mono text-[11px] text-muted-foreground",
+      "mb-1 block font-mono text-[11px] text-muted-foreground",
       className
     ),
     "data-slot": "timeline-date",
@@ -146,18 +146,28 @@ function TimelineHeader({
 }
 
 // TimelineIndicator
-type TimelineIndicatorProps = useRender.ComponentProps<"div">
+type TimelineIndicatorProps = useRender.ComponentProps<"div"> & {
+  side?: "left" | "right" | "center"
+}
 
 function TimelineIndicator({
   className,
   children,
   render,
+  side,
   ...props
 }: TimelineIndicatorProps) {
   const defaultProps = {
     "aria-hidden": true,
     className: cn(
-      "group-data-[orientation=horizontal]/timeline:-top-6 group-data-[orientation=horizontal]/timeline:-translate-y-1/2 group-data-[orientation=vertical]/timeline:-left-6 group-data-[orientation=vertical]/timeline:-translate-x-1/2 absolute size-3.5 rounded-full border-2 border-primary/40 bg-background group-data-[orientation=vertical]/timeline:top-1 group-data-[orientation=horizontal]/timeline:left-0 group-data-completed/timeline-item:border-primary group-data-completed/timeline-item:bg-primary/20",
+      "absolute size-4 rounded-full border-2 border-primary/40 bg-background transition-colors",
+      // Horizontal
+      "group-data-[orientation=horizontal]/timeline:-top-6 group-data-[orientation=horizontal]/timeline:-translate-y-1/2 group-data-[orientation=horizontal]/timeline:left-0",
+      // Vertical standard
+      "group-data-[orientation=vertical]/timeline:-left-6 group-data-[orientation=vertical]/timeline:-translate-x-1/2 group-data-[orientation=vertical]/timeline:top-1",
+      // Centered: on mobile left-4, on desktop center (left-1/2)
+      "group-data-[orientation=centered]/timeline:left-4 group-data-[orientation=centered]/timeline:-translate-x-1/2 group-data-[orientation=centered]/timeline:top-3 md:group-data-[orientation=centered]/timeline:left-1/2",
+      "group-data-completed/timeline-item:border-primary group-data-completed/timeline-item:bg-primary/20",
       className
     ),
     "data-slot": "timeline-indicator",
@@ -174,10 +184,12 @@ function TimelineIndicator({
 // TimelineItem
 interface TimelineItemProps extends useRender.ComponentProps<"div"> {
   step: number
+  side?: "left" | "right"
 }
 
 function TimelineItem({
   step,
+  side,
   className,
   render,
   children,
@@ -187,10 +199,22 @@ function TimelineItem({
 
   const defaultProps = {
     className: cn(
-      "group/timeline-item relative flex flex-1 flex-col gap-0.5 group-data-[orientation=vertical]/timeline:ms-7 group-data-[orientation=horizontal]/timeline:mt-8 group-data-[orientation=horizontal]/timeline:not-last:pe-8 group-data-[orientation=vertical]/timeline:not-last:pb-4 has-[+[data-completed]]:**:data-[slot=timeline-separator]:bg-primary/40",
+      "group/timeline-item relative flex flex-1 flex-col gap-1",
+      // Vertical standard
+      "group-data-[orientation=vertical]/timeline:ms-7 group-data-[orientation=vertical]/timeline:not-last:pb-6",
+      // Horizontal standard
+      "group-data-[orientation=horizontal]/timeline:mt-8 group-data-[orientation=horizontal]/timeline:not-last:pe-8",
+      // Centered layout
+      "group-data-[orientation=centered]/timeline:w-full group-data-[orientation=centered]/timeline:pl-10 group-data-[orientation=centered]/timeline:not-last:pb-8",
+      side === "left" &&
+        "md:group-data-[orientation=centered]/timeline:w-[calc(50%-1.75rem)] md:group-data-[orientation=centered]/timeline:self-start md:group-data-[orientation=centered]/timeline:pl-0 md:group-data-[orientation=centered]/timeline:pr-2 md:group-data-[orientation=centered]/timeline:items-end md:group-data-[orientation=centered]/timeline:text-right",
+      side === "right" &&
+        "md:group-data-[orientation=centered]/timeline:w-[calc(50%-1.75rem)] md:group-data-[orientation=centered]/timeline:self-end md:group-data-[orientation=centered]/timeline:ml-auto md:group-data-[orientation=centered]/timeline:pl-6",
+      "has-[+[data-completed]]:**:data-[slot=timeline-separator]:bg-primary/40",
       className
     ),
     "data-completed": step <= activeStep || undefined,
+    "data-side": side,
     "data-slot": "timeline-item",
     children,
   }
@@ -212,7 +236,13 @@ function TimelineSeparator({
   const defaultProps = {
     "aria-hidden": true,
     className: cn(
-      "group-data-[orientation=horizontal]/timeline:-top-6 group-data-[orientation=horizontal]/timeline:-translate-y-1/2 group-data-[orientation=vertical]/timeline:-left-6 group-data-[orientation=vertical]/timeline:-translate-x-1/2 absolute self-start bg-border/80 group-last/timeline-item:hidden group-data-[orientation=horizontal]/timeline:h-0.5 group-data-[orientation=vertical]/timeline:h-[calc(100%-0.8rem)] group-data-[orientation=horizontal]/timeline:w-[calc(100%-0.8rem)] group-data-[orientation=vertical]/timeline:w-0.5 group-data-[orientation=horizontal]/timeline:translate-x-3.5 group-data-[orientation=vertical]/timeline:translate-y-4",
+      "absolute self-start bg-border/80 group-last/timeline-item:hidden transition-colors",
+      // Horizontal
+      "group-data-[orientation=horizontal]/timeline:-top-6 group-data-[orientation=horizontal]/timeline:-translate-y-1/2 group-data-[orientation=horizontal]/timeline:h-0.5 group-data-[orientation=horizontal]/timeline:w-[calc(100%-0.8rem)] group-data-[orientation=horizontal]/timeline:translate-x-3.5",
+      // Vertical
+      "group-data-[orientation=vertical]/timeline:-left-6 group-data-[orientation=vertical]/timeline:-translate-x-1/2 group-data-[orientation=vertical]/timeline:w-0.5 group-data-[orientation=vertical]/timeline:h-[calc(100%-0.8rem)] group-data-[orientation=vertical]/timeline:translate-y-4",
+      // Centered: mobile left-4, desktop center
+      "group-data-[orientation=centered]/timeline:left-4 group-data-[orientation=centered]/timeline:-translate-x-1/2 group-data-[orientation=centered]/timeline:w-0.5 group-data-[orientation=centered]/timeline:h-full group-data-[orientation=centered]/timeline:translate-y-5 md:group-data-[orientation=centered]/timeline:left-1/2",
       className
     ),
     "data-slot": "timeline-separator",
@@ -234,7 +264,7 @@ function TimelineTitle({
   ...props
 }: useRender.ComponentProps<"h3">) {
   const defaultProps = {
-    className: cn("font-medium text-xs text-foreground", className),
+    className: cn("font-semibold text-sm text-foreground", className),
     "data-slot": "timeline-title",
     children,
   }

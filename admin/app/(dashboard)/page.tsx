@@ -202,18 +202,14 @@ export default function DashboardPage() {
                       {s.estado === "ativa" ? (
                         <Badge
                           variant="outline"
-                          className="gap-1.5 border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
+                          className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
                         >
-                          <span className="relative flex size-1.5">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
-                          </span>
                           Ativa
                         </Badge>
                       ) : (
                         <Badge
                           variant="secondary"
-                          className="text-muted-foreground"
+                          className="text-muted-foreground font-medium"
                         >
                           Concluída
                         </Badge>

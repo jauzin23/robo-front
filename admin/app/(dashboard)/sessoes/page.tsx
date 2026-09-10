@@ -236,26 +236,21 @@ export default function SessoesPage() {
               {isAtiva ? (
                 <Badge
                   variant="outline"
-                  className="gap-1.5 border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
+                  className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
                 >
-                  <span className="relative flex size-1.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500"></span>
-                  </span>
                   Em Execução
                 </Badge>
               ) : (
-                <Badge variant="secondary" className="gap-1 text-muted-foreground">
-                  <CheckCircle2Icon className="size-3 text-muted-foreground" />
+                <Badge variant="secondary" className="text-muted-foreground font-medium">
                   Concluída
                 </Badge>
               )}
               {temErro && (
                 <Badge
                   variant="destructive"
-                  className="gap-1 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-400 font-semibold"
+                  className="text-xs font-semibold"
                 >
-                  <AlertTriangleIcon className="size-3 text-red-600 dark:text-red-400" />
+                  <AlertTriangleIcon className="size-3" />
                   Falha / Erro
                 </Badge>
               )}
@@ -362,23 +357,23 @@ export default function SessoesPage() {
         </div>
 
         {/* Filter Toggle */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center bg-muted/40 p-1 rounded-xl border text-xs">
           <button
             onClick={() => setAtivasOnly(false)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               !ativasOnly
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "bg-background text-foreground shadow-xs font-semibold"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Todas as Sessões
           </button>
           <button
             onClick={() => setAtivasOnly(true)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               ativasOnly
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "bg-background text-foreground shadow-xs font-semibold"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Apenas Ativas
