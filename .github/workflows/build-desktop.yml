@@ -69,7 +69,12 @@ jobs:
         working-directory: vaivarrer-desktop/frontend
         run: npm ci
 
-      # ─── 7. Install Python deps + PyArmor + PyInstaller ─────────────────────
+      # ─── 7. Build frontend ──────────────────────────────────────────────────
+      - name: Build frontend
+        working-directory: vaivarrer-desktop/frontend
+        run: npm run build
+
+      # ─── 8. Install Python deps + PyArmor + PyInstaller ─────────────────────
       - name: Install Python dependencies
         working-directory: vaivarrer-desktop/python
         run: |
@@ -78,17 +83,13 @@ jobs:
           pip install -r requirements.txt
           pip install pyarmor pyinstaller pyinstaller-hooks-contrib
 
-      # ─── 8. Obfuscate & Build Python Bot ────────────────────────────────────
+      # ─── 9. Obfuscate & Build Python Bot ────────────────────────────────────
       - name: Build Python Bot (PyArmor + PyInstaller)
         run: node scripts/build-bot.js
         env:
           ULTRALYTICS_AUTOINSTALL: "False"
           YOLO_VERBOSE: "False"
         shell: pwsh
-
-      # ─── 9. Install Wails CLI v3 ────────────────────────────────────────────
-      - name: Install Wails CLI v3
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.96
 
       # ─── 10. Build Wails app ────────────────────────────────────────────────
       - name: Build Wails desktop app

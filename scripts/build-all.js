@@ -29,8 +29,6 @@ if (botRes.status !== 0) {
   process.exit(botRes.status || 1);
 }
 
-// 2. Build Desktop App with Wails
-console.log("\n─── STEP 2: Building Desktop App (Wails) ───");
 const wailsJsonPath = path.join(desktopDir, "wails.json");
 if (fs.existsSync(wailsJsonPath)) {
   try {
@@ -56,21 +54,54 @@ if (fs.existsSync(frontendPkgPath)) {
   }
 }
 
+const configYmlPath = path.join(desktopDir, "build", "config.yml");
+if (fs.existsSync(configYmlPath)) {
+  try {
+    let content = fs.readFileSync(configYmlPath, "utf8");
+    content = content.replace(/version:\s*["'][^"']+["']/g, `version: "${cleanVersion}"`);
+    fs.writeFileSync(configYmlPath, content, "utf8");
+    console.log(`📌 build/config.yml sincronizado com a versão: ${cleanVersion}`);
+  } catch (err) {
+    console.warn(`[AVISO] Falha ao atualizar build/config.yml: ${err.message}`);
+  }
+}
+
+// 2. Build Frontend
+console.log("\n─── STEP 2: Building Frontend ───");
+const frontendDir = path.join(desktopDir, "frontend");
+const frontendBuildRes = spawnSync("npm", ["run", "build"], {
+  cwd: frontendDir,
+  stdio: "inherit",
+  shell: true,
+});
+if (frontendBuildRes.status !== 0) {
+  console.error("\nStep 2 (Frontend Build) failed.");
+  process.exit(frontendBuildRes.status || 1);
+}
+
+// 3. Build Desktop App (Go / Wails v3)
+console.log("\n─── STEP 3: Building Desktop App (Go) ───");
+const buildBinDir = path.join(desktopDir, "build", "bin");
+if (!fs.existsSync(buildBinDir)) {
+  fs.mkdirSync(buildBinDir, { recursive: true });
+}
+
 try {
   execSync(
-    `wails build -platform windows/amd64 -ldflags "-X main.Version=v${cleanVersion}"`,
+    `go build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=v${cleanVersion}" -o build/bin/vaivarrer.exe .`,
     {
       cwd: desktopDir,
       stdio: "inherit",
     },
   );
+  console.log("✅ Executável vaivarrer.exe compilado com sucesso.");
 } catch (err) {
-  console.error("\nStep 2 (Wails Desktop Build) failed.");
+  console.error("\nStep 3 (Desktop App Build) failed.");
   process.exit(1);
 }
 
-// 3. Build Inno Setup Installer
-console.log("\n─── STEP 3: Building Final Windows Installer ───");
+// 4. Build Inno Setup Installer
+console.log("\n─── STEP 4: Building Final Windows Installer ───");
 const installerRes = spawnSync(
   "node",
   [path.join(__dirname, "build-installer.js"), cleanVersion],
@@ -80,7 +111,7 @@ const installerRes = spawnSync(
   },
 );
 if (installerRes.status !== 0) {
-  console.error("\nStep 3 (Installer Build) failed.");
+  console.error("\nStep 4 (Installer Build) failed.");
   process.exit(installerRes.status || 1);
 }
 

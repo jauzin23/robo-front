@@ -1,4 +1,4 @@
-version: '3'
+version: "0.1.6"
 
 info:
   companyName: "VaiVarrer"
@@ -6,7 +6,7 @@ info:
   productIdentifier: "com.vaivarrer.desktop"
   description: "VaiVarrer Desktop Application"
   copyright: "Copyright © 2026 VaiVarrer"
-  version: "0.1.3"
+  version: "0.1.6"
 
 dev_mode:
   root_path: .

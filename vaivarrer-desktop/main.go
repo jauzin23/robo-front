@@ -10,7 +10,7 @@ import (
 var assets embed.FS
 
 // Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
-var Version = "v0.1.3"
+var Version = "v0.1.6"
 
 func main() {
 	appCoordinator := NewApp(Version)
