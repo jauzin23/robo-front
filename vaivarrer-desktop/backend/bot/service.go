@@ -19,7 +19,7 @@ import (
 	"vaivarrer-desktop/backend/config"
 	"vaivarrer-desktop/backend/paths"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type Service struct {
@@ -45,8 +45,19 @@ func New(cfg *config.Service) *Service {
 	return &Service{config: cfg}
 }
 
+func (s *Service) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+	s.ctx = ctx
+	return nil
+}
+
 func (s *Service) Startup(ctx context.Context) {
 	s.ctx = ctx
+}
+
+func (s *Service) emit(name string, data ...any) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(name, data...)
+	}
 }
 
 // Start lança o bot Python universal de forma 100% segura.
@@ -139,13 +150,13 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	s.cmd = cmd
 	s.mu.Unlock()
 
-	runtime.EventsEmit(s.ctx, "bot:log", "[INFO] Bot iniciado.")
+	s.emit("bot:log", "[INFO] Bot iniciado.")
 
 	// 4. Enviar payload encriptado e metadados via stdin (100% privado)
 	go func() {
 		defer stdin.Close()
 		if err := json.NewEncoder(stdin).Encode(modelPayload); err != nil {
-			runtime.EventsEmit(s.ctx, "bot:error", fmt.Sprintf("[ERRO] Falha ao enviar payload via stdin: %v", err))
+			s.emit("bot:error", fmt.Sprintf("[ERRO] Falha ao enviar payload via stdin: %v", err))
 		}
 	}()
 
@@ -172,7 +183,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			if onExit != nil {
 				onExit()
 			}
-			runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{
+			s.emit("bot:exit", map[string]any{
 				"ok":              true,
 				"code":            0,
 				"stopped_by_user": true,
@@ -202,7 +213,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 				onExit()
 			}
 
-			runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{
+			s.emit("bot:exit", map[string]any{
 				"ok":          false,
 				"error":       friendlyMsg,
 				"raw_error":   err.Error(),
@@ -215,7 +226,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		if onExit != nil {
 			onExit()
 		}
-		runtime.EventsEmit(s.ctx, "bot:exit", map[string]any{"ok": true, "code": 0})
+		s.emit("bot:exit", map[string]any{"ok": true, "code": 0})
 	}()
 
 	return nil
@@ -259,7 +270,7 @@ func (s *Service) Stop() error {
 		return nil
 	}
 	s.stoppingByUser = true
-	runtime.EventsEmit(s.ctx, "bot:log", "[INFO] A parar bot…")
+	s.emit("bot:log", "[INFO] A parar bot…")
 	err := s.cmd.Process.Kill()
 	return err
 }
@@ -271,14 +282,14 @@ func (s *Service) IsRunning() bool {
 }
 
 func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
-	if r == nil || s.ctx == nil {
+	if r == nil {
 		return
 	}
 	defer r.Close()
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		line := sc.Text()
-		runtime.EventsEmit(s.ctx, event, line)
+		s.emit(event, line)
 
 		s.logMu.Lock()
 		tag := "[OUT]"

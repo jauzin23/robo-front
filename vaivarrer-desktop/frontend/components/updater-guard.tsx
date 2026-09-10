@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Download, AlertCircle, Sparkles } from "lucide-react";
-import { EventsOn, EventsOff } from "@/wailsjs/runtime/runtime";
+import { Events } from "@wailsio/runtime";
 import { Progress } from "@/components/ui/progress";
 
 function formatBytes(bytes: number): string {
@@ -21,58 +21,61 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !(window as any).runtime?.EventsOn) {
-      return;
-    }
-
-    EventsOn("app:updater:active", (data: any) => {
-      setIsPreLaunch(true);
-      setDownloading(true);
-      setError(null);
-      if (data?.version) setVersion(data.version);
-    });
-
-    EventsOn("app:update:started", (data: any) => {
-      setDownloading(true);
-      setError(null);
-      if (data?.version) setVersion(data.version);
-    });
-
-    EventsOn("app:update:progress", (data: any) => {
-      if (data && typeof data.progress === "number") {
+    try {
+      const unsubActive = Events.On("app:updater:active", (ev: any) => {
+        const data = ev?.data ?? ev;
+        setIsPreLaunch(true);
         setDownloading(true);
-        setProgress(data.progress);
-        if (typeof data.downloaded === "number") setDownloaded(data.downloaded);
-        if (typeof data.total === "number") setTotal(data.total);
-        if (data.version) setVersion(data.version);
-      }
-    });
-
-    EventsOn("app:update:installing", (data: any) => {
-      setInstalling(true);
-      setProgress(100);
-      if (data?.version) setVersion(data.version);
-    });
-
-    EventsOn("app:update:error", (msg: any) => {
-      setError(typeof msg === "string" ? msg : "Erro ao descarregar atualização");
-      setTimeout(() => {
-        if (!isPreLaunch) {
-          setDownloading(false);
-        }
         setError(null);
-      }, 6000);
-    });
+        if (data?.version) setVersion(data.version);
+      });
 
-    return () => {
-      if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
-        EventsOff("app:updater:active");
-        EventsOff("app:update:started");
-        EventsOff("app:update:progress");
-        EventsOff("app:update:installing");
-        EventsOff("app:update:error");
-      }
-    };
+      const unsubStarted = Events.On("app:update:started", (ev: any) => {
+        const data = ev?.data ?? ev;
+        setDownloading(true);
+        setError(null);
+        if (data?.version) setVersion(data.version);
+      });
+
+      const unsubProgress = Events.On("app:update:progress", (ev: any) => {
+        const data = ev?.data ?? ev;
+        if (data && typeof data.progress === "number") {
+          setDownloading(true);
+          setProgress(data.progress);
+          if (typeof data.downloaded === "number") setDownloaded(data.downloaded);
+          if (typeof data.total === "number") setTotal(data.total);
+          if (data.version) setVersion(data.version);
+        }
+      });
+
+      const unsubInstalling = Events.On("app:update:installing", (ev: any) => {
+        const data = ev?.data ?? ev;
+        setInstalling(true);
+        setProgress(100);
+        if (data?.version) setVersion(data.version);
+      });
+
+      const unsubError = Events.On("app:update:error", (ev: any) => {
+        const msg = ev?.data ?? ev;
+        setError(typeof msg === "string" ? msg : "Erro ao descarregar atualização");
+        setTimeout(() => {
+          if (!isPreLaunch) {
+            setDownloading(false);
+          }
+          setError(null);
+        }, 6000);
+      });
+
+      return () => {
+        unsubActive();
+        unsubStarted();
+        unsubProgress();
+        unsubInstalling();
+        unsubError();
+      };
+    } catch {
+      // Browser preview mode
+    }
   }, [isPreLaunch]);
 
   // Se o utilizador aceitou atualizar antes do arranque, renderizar a mini-janela dedicada
@@ -124,7 +127,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
                 <Download className="size-3.5 text-primary animate-bounce" />
               )}
               {installing
-                ? "A iniciar instalador..."
+                ? "A aplicar atualização..."
                 : `A descarregar ${version || "atualização"}...`}
             </span>
             <span className="font-mono text-xs font-semibold text-primary">
@@ -137,12 +140,12 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
             <span>
               {installing
-                ? "A aplicação vai reiniciar..."
+                ? "A reiniciar automaticamente..."
                 : total > 0
                   ? `${formatBytes(downloaded)} de ${formatBytes(total)}`
                   : "A transferir ficheiros..."}
             </span>
-            <span>{installing ? "A concluir" : `${progress}%`}</span>
+            <span>{installing ? "Concluído" : `${progress}%`}</span>
           </div>
 
           {error && (
@@ -154,7 +157,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
 
         {/* Rodapé informativo */}
         <div className="text-center text-[10px] text-muted-foreground border-t border-border/40 pt-2">
-          O instalador abrirá automaticamente para aplicar a versão {version}.
+          A atualização será aplicada instantaneamente e a aplicação reiniciará.
         </div>
       </div>
     );

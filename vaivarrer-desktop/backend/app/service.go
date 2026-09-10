@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type Service struct {
@@ -14,14 +14,14 @@ func New() *Service {
 	return &Service{}
 }
 
-func (s *Service) Startup(ctx context.Context) {
+func (s *Service) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	s.ctx = ctx
+	return nil
 }
 
 func (s *Service) Exit() {
-	if s.ctx == nil {
-		return
+	if app := application.Get(); app != nil {
+		app.Quit()
 	}
-	runtime.Quit(s.ctx)
 }
 

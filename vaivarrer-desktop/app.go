@@ -1,7 +1,7 @@
 package main
 
 import (
-	"context"
+	"strings"
 
 	backendApp "vaivarrer-desktop/backend/app"
 	"vaivarrer-desktop/backend/auth"
@@ -9,17 +9,20 @@ import (
 	"vaivarrer-desktop/backend/config"
 	"vaivarrer-desktop/backend/deps"
 	"vaivarrer-desktop/backend/updater"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	pkgUpdater "github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 type App struct {
-	ctx context.Context
-
 	App     *backendApp.Service
 	Deps    *deps.Service
 	Bot     *bot.Service
 	Auth    *auth.Service
 	Config  *config.Service
 	Updater *updater.Service
+
+	version string
 }
 
 func NewApp(version string) *App {
@@ -31,35 +34,40 @@ func NewApp(version string) *App {
 		Auth:    auth.New(),
 		Config:  cfg,
 		Updater: updater.New(cfg, version),
+		version: version,
 	}
 }
 
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-	a.App.Startup(ctx)
-	a.Deps.Startup(ctx)
-	a.Bot.Startup(ctx)
-	a.Auth.Startup(ctx)
-	a.Updater.Startup(ctx)
-
-	// Clean up any stale session from prior abrupt termination
+func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow) {
+	// Limpar qualquer sessão órfã de encerramentos abruptos anteriores
 	go func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()
 	}()
 
-	// Link bot termination to session closure
+	// Associar o encerramento do bot ao fecho da sessão na API
 	a.Bot.OnExit = func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()
 	}
+
+	cleanVersion := strings.TrimPrefix(strings.TrimSpace(a.version), "v")
+	apiProvider := &updater.VaiVarrerAPIProvider{
+		BaseURL: "https://vaivarrer.jauzin23.com",
+	}
+
+	_ = app.Updater.Init(pkgUpdater.Config{
+		CurrentVersion: cleanVersion,
+		Providers:      []pkgUpdater.Provider{apiProvider},
+		Window:         pkgUpdater.WindowNone,
+	})
+
+	a.Updater.SetWindow(mainWindow)
+	a.Updater.SetApp(app)
 
 	// Verificação de atualizações pré-arranque (antes de abrir a janela principal)
 	a.Updater.StartPreLaunchUpdateCheck("https://vaivarrer.jauzin23.com")
 }
 
-func (a *App) shutdown(ctx context.Context) {
-	// 1. Explicitly stop the bot if it's running
+func (a *App) shutdown() {
 	_ = a.Bot.Stop()
-	
-	// 2. Best effort to close the session on the server
 	_ = a.Auth.CloseOpenSessionBestEffort()
 }

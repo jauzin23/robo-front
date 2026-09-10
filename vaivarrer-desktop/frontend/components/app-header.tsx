@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
-import { EventsOn, EventsOff, WindowToggleMaximise } from "@/wailsjs/runtime/runtime";
+import { Events, Window } from "@wailsio/runtime";
 import { WindowControls } from "@/components/window-controls";
 
 const NAV = [
@@ -62,20 +62,17 @@ export function AppHeader() {
   useEffect(() => {
     fetchProfile();
 
-    if (typeof window === "undefined" || !(window as any).runtime?.EventsOn) {
-      return;
+    try {
+      const off = Events.On("profile-updated", () => {
+        fetchProfile();
+      });
+
+      return () => {
+        off();
+      };
+    } catch {
+      // Browser preview mode
     }
-
-    const off = EventsOn("profile-updated", () => {
-      fetchProfile();
-    });
-
-    return () => {
-      if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
-        EventsOff("profile-updated");
-      }
-      void off;
-    };
   }, []);
 
   const displayName = profile?.nome_utilizador ?? "Utilizador";
@@ -100,7 +97,7 @@ export function AppHeader() {
       return;
     }
     try {
-      WindowToggleMaximise();
+      Window.ToggleMaximise();
     } catch {}
   };
 
@@ -142,6 +139,7 @@ export function AppHeader() {
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={true}
                       className={cn(
                         "relative rounded-md px-3 py-1 text-xs font-medium transition-colors",
                         active

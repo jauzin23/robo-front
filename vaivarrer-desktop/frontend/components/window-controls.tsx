@@ -1,12 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  WindowMinimise,
-  WindowToggleMaximise,
-  WindowIsMaximised,
-  Quit,
-} from "@/wailsjs/runtime/runtime";
+import { Window, Application } from "@wailsio/runtime";
 import { cn } from "@/lib/utils";
 
 export function WindowControls({ className }: { className?: string }) {
@@ -15,22 +10,18 @@ export function WindowControls({ className }: { className?: string }) {
   React.useEffect(() => {
     // Check initial maximized state
     try {
-      if (typeof window !== "undefined" && (window as any).runtime?.WindowIsMaximised) {
-        WindowIsMaximised().then((max) => {
-          if (typeof max === "boolean") setIsMaximized(max);
-        }).catch(() => {});
-      }
+      Window.IsMaximised().then((max: boolean) => {
+        if (typeof max === "boolean") setIsMaximized(max);
+      }).catch(() => {});
     } catch {
       // Browser preview mode fallback
     }
 
     const handleResize = () => {
       try {
-        if (typeof window !== "undefined" && (window as any).runtime?.WindowIsMaximised) {
-          WindowIsMaximised().then((max) => {
-            if (typeof max === "boolean") setIsMaximized(max);
-          }).catch(() => {});
-        }
+        Window.IsMaximised().then((max: boolean) => {
+          if (typeof max === "boolean") setIsMaximized(max);
+        }).catch(() => {});
       } catch {
         // Browser fallback
       }
@@ -42,26 +33,26 @@ export function WindowControls({ className }: { className?: string }) {
 
   const handleMinimize = () => {
     try {
-      WindowMinimise();
+      Window.Minimise();
     } catch (e) {
-      console.log("[WindowControls] WindowMinimise", e);
+      console.log("[WindowControls] Window.Minimise", e);
     }
   };
 
   const handleToggleMaximize = () => {
     try {
-      WindowToggleMaximise();
+      Window.ToggleMaximise();
       setIsMaximized((prev) => !prev);
     } catch (e) {
-      console.log("[WindowControls] WindowToggleMaximise", e);
+      console.log("[WindowControls] Window.ToggleMaximise", e);
     }
   };
 
   const handleClose = () => {
     try {
-      Quit();
+      Application.Quit();
     } catch (e) {
-      console.log("[WindowControls] Quit", e);
+      console.log("[WindowControls] Application.Quit", e);
     }
   };
 

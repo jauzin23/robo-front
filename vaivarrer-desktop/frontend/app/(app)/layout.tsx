@@ -45,13 +45,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       // Parar qualquer bot em execução imediatamente
       try {
-        const { Stop: StopBot } = await import("@/wailsjs/go/bot/Service");
+        const { Stop: StopBot } = await import("@/bindings/vaivarrer-desktop/backend/bot/service");
         await StopBot();
       } catch (_) {}
 
       // Fechar sessão em aberto no backend
       try {
-        const { CloseOpenSessionBestEffort } = await import("@/wailsjs/go/auth/Service");
+        const { CloseOpenSessionBestEffort } = await import("@/bindings/vaivarrer-desktop/backend/auth/service");
         await CloseOpenSessionBestEffort();
       } catch (_) {}
 

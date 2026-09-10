@@ -1,0 +1,32 @@
+version: '3'
+
+info:
+  companyName: "VaiVarrer"
+  productName: "VaiVarrer"
+  productIdentifier: "com.vaivarrer.desktop"
+  description: "VaiVarrer Desktop Application"
+  copyright: "Copyright © 2026 VaiVarrer"
+  version: "0.1.3"
+
+dev_mode:
+  root_path: .
+  log_level: info
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - bin
+      - out
+      - .next
+      - frontend
+    file:
+      - "*.log"
+    watched_extension:
+      - "*.go"
+    git_ignore: true
+  executes:
+    - cmd: npm --prefix frontend run dev
+      type: background
+    - cmd: go run .
+      type: primary

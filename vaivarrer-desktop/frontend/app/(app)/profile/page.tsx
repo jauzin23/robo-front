@@ -37,14 +37,14 @@ import {
   type ClientePerfil,
 } from "@/lib/api";
 import { copyToClipboard } from "@/lib/utils";
-import { EventsEmit } from "@/wailsjs/runtime/runtime";
+import { Events } from "@wailsio/runtime";
 import {
   GetAppVersion,
   CheckForAppUpdate,
   DownloadAppUpdate,
   InstallAppUpdate,
-} from "@/wailsjs/go/updater/Service";
-import { updater } from "@/wailsjs/go/models";
+} from "@/bindings/vaivarrer-desktop/backend/updater/service";
+import type { ReleaseInfo } from "@/bindings/vaivarrer-desktop/backend/updater/models";
 
 export default function ProfilePage() {
   const [copiedKey, setCopiedKey] = useState(false);
@@ -55,7 +55,7 @@ export default function ProfilePage() {
   const [appVersion, setAppVersion] = useState("v1.0.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateAvailable, setUpdateAvailable] =
-    useState<updater.ReleaseInfo | null>(null);
+    useState<ReleaseInfo | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
 
   useEffect(() => {
@@ -146,12 +146,9 @@ export default function ProfilePage() {
         nome_utilizador: username.trim(),
       });
       setPerfil((prev) => ({ ...(prev ?? updated), ...updated }));
-      if (
-        typeof window !== "undefined" &&
-        (window as any).runtime?.EventsEmit
-      ) {
-        EventsEmit("profile-updated");
-      }
+      try {
+        void Events.Emit("profile-updated");
+      } catch (_) {}
       toast.success("Perfil atualizado com sucesso!");
     } catch (err: any) {
       toast.error(err.message || "Falha ao guardar alteracoes");

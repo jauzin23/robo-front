@@ -5,7 +5,7 @@ import {
   SilentLogin,
   GetSavedLicenseKey,
   GetHWID,
-} from "@/wailsjs/go/auth/Service";
+} from "@/bindings/vaivarrer-desktop/backend/auth/service";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "https://vaivarrer.jauzin23.com";
 
@@ -241,6 +241,7 @@ export type ClienteSessao = {
   fim_em: string | null;
   hwid: string;
   servidor?: string;
+  janela_processo?: string;
   estado: "ativa" | "concluida";
   duracao_segundos: number;
 };

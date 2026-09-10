@@ -22,15 +22,15 @@ import {
   resolveImageUrl,
   emitLicenseExpired,
 } from "@/lib/api";
-import { CloseOpenSessionBestEffort } from "@/wailsjs/go/auth/Service";
+import { CloseOpenSessionBestEffort } from "@/bindings/vaivarrer-desktop/backend/auth/service";
 import {
   StartWithWindow,
   StartWithSessionAndWindow,
   Stop as StopBot,
-} from "@/wailsjs/go/bot/Service";
-import { FocusWindow } from "@/wailsjs/go/app/Service";
-import { GetConfig } from "@/wailsjs/go/config/Service";
-import { EventsOff, EventsOn } from "@/wailsjs/runtime/runtime";
+} from "@/bindings/vaivarrer-desktop/backend/bot/service";
+import { FocusWindow } from "@/bindings/vaivarrer-desktop/backend/app/service";
+import { GetConfig } from "@/bindings/vaivarrer-desktop/backend/config/service";
+import { Events } from "@wailsio/runtime";
 
 function formatElapsed(ms: number) {
   const total = Math.floor(ms / 1000);
@@ -460,14 +460,16 @@ export default function SessionPage() {
     let userStoppedByQ = false;
     let isTerminatingWithError = false;
 
-    const offBotLog = EventsOn("bot:log", (payload: any) => {
+    const offBotLog = Events.On("bot:log", (ev: any) => {
+      const payload = ev?.data ?? ev;
       const line = typeof payload === "string" ? payload : "";
       if (line.includes("Tecla Q premida")) {
         userStoppedByQ = true;
       }
     });
 
-    const offBotErr = EventsOn("bot:error", (payload: any) => {
+    const offBotErr = Events.On("bot:error", (ev: any) => {
+      const payload = ev?.data ?? ev;
       const line =
         typeof payload === "string" ? payload : JSON.stringify(payload);
       lastError = line;
@@ -483,7 +485,8 @@ export default function SessionPage() {
       }
     });
 
-    const offBotExit = EventsOn("bot:exit", (payload: any) => {
+    const offBotExit = Events.On("bot:exit", (ev: any) => {
+      const payload = ev?.data ?? ev;
       const ok = !!payload?.ok;
       const code = payload?.code;
       const error = payload?.error || lastError || "";
@@ -512,14 +515,9 @@ export default function SessionPage() {
     });
 
     return () => {
-      if (typeof window !== "undefined" && (window as any).runtime?.EventsOff) {
-        EventsOff("bot:log");
-        EventsOff("bot:error");
-        EventsOff("bot:exit");
-      }
-      void offBotLog;
-      void offBotErr;
-      void offBotExit;
+      offBotLog();
+      offBotErr();
+      offBotExit();
     };
   }, [elapsed]);
 

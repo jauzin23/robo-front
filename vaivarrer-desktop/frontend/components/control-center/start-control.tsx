@@ -22,12 +22,13 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { getModels, type ServerInfo, resolveImageUrl } from "@/lib/api";
-import { CheckStatus } from "@/wailsjs/go/updater/Service";
-import { GetConfig, SetSelectedServer } from "@/wailsjs/go/config/Service";
-import { GetOpenWindows } from "@/wailsjs/go/app/Service";
-import type { app } from "@/wailsjs/go/models";
-
-type WindowEntry = app.WindowEntry;
+import { CheckStatus } from "@/bindings/vaivarrer-desktop/backend/updater/service";
+import {
+  GetConfig,
+  SetSelectedServer,
+} from "@/bindings/vaivarrer-desktop/backend/config/service";
+import { GetOpenWindows } from "@/bindings/vaivarrer-desktop/backend/app/service";
+import type { WindowEntry } from "@/bindings/vaivarrer-desktop/backend/app";
 
 export function StartControl() {
   const router = useRouter();
@@ -334,7 +335,7 @@ export function StartControl() {
               </div>
               <CommandList>
                 <CommandEmpty>Nenhuma janela encontrada.</CommandEmpty>
-                <CommandGroup heading="Janelas Abertas">
+                <CommandGroup>
                   {windows.map((win) => (
                     <CommandItem
                       key={win.hwnd}

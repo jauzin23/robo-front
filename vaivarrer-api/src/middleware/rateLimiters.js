@@ -14,6 +14,7 @@ export const rateLimiters = {
   refresh: createLimiter({ windowMs: 60_000, limit: 20 }),
   updatesCheck: createLimiter({ windowMs: 60_000, limit: 10 }),
   updatesDownload: createLimiter({ windowMs: 15 * 60_000, limit: 5 }),
+  updatesInstaller: createLimiter({ windowMs: 15 * 60_000, limit: 3 }),
   modelsList: createLimiter({ windowMs: 60_000, limit: 30 }),
   modelPayload: createLimiter({ windowMs: 60_000, limit: 5 }),
   heartbeat: createLimiter({ windowMs: 60_000, limit: 30 }),
