@@ -545,7 +545,7 @@ export default function SessionPage() {
     if (botRunningRef.current) {
       await handleStopBot();
     }
-    router.push("/");
+    window.location.href = "/";
   };
 
   const handleRestart = () => {

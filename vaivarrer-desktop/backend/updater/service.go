@@ -319,10 +319,11 @@ func (s *Service) showMainWindow() {
 	s.mu.Lock()
 	mainWin := s.window
 	updWin := s.updaterWindow
+	s.updaterWindow = nil
 	s.mu.Unlock()
 
 	if updWin != nil {
-		updWin.Hide()
+		updWin.Close()
 	}
 	if mainWin != nil {
 		mainWin.SetSize(1024, 768)

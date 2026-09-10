@@ -105,7 +105,7 @@ export default function LoginPage() {
       setClientLicenseKey(licenseKey);
       await setClientTokens(data.accessToken, data.refreshToken, licenseKey);
       toast.success("Sessão iniciada", { description: "Bem-vindo de volta." });
-      router.push("/");
+      window.location.replace("/");
     } catch (err: any) {
       const isKeyError =
         err.message.includes("Chave") ||

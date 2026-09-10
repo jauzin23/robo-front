@@ -215,7 +215,7 @@ func (s *Service) CloseOpenSessionBestEffort() error {
 		return fmt.Errorf("sem refresh token")
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 3 * time.Second}
 
 	// 1. Refresh para obter access token válido
 	refreshReq, err := http.NewRequest("POST", baseURL+"/auth/refresh", nil)

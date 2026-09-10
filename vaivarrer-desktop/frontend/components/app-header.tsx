@@ -115,7 +115,7 @@ export function AppHeader() {
             style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
             onClick={(e) => {
               e.preventDefault();
-              router.push("/");
+              window.location.href = "/";
             }}
             className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus-visible:outline-hidden"
           >
@@ -151,7 +151,11 @@ export function AppHeader() {
                       style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
                       onClick={(e) => {
                         e.preventDefault();
-                        router.push(item.href);
+                        if (item.href === "/") {
+                          window.location.href = "/";
+                        } else {
+                          router.push(item.href);
+                        }
                       }}
                       className={cn(
                         "relative rounded-md px-3 py-1 text-xs font-medium transition-colors no-drag",

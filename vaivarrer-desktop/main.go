@@ -4,6 +4,7 @@ import (
 	"embed"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/out
@@ -13,7 +14,7 @@ var assets embed.FS
 var appIcon []byte
 
 // Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
-var Version = "v0.1.8"
+var Version = "v0.1.9"
 
 func main() {
 	appCoordinator := NewApp(Version)
@@ -37,9 +38,12 @@ func main() {
 			UniqueID: "com.vaivarrer.desktop",
 			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
 				if appInstance := application.Get(); appInstance != nil {
-					if w, ok := appInstance.Window.Get("main"); ok {
+					if w, ok := appInstance.Window.Get("main"); ok && w.IsVisible() {
 						w.Restore()
 						w.Focus()
+					} else if upd, ok := appInstance.Window.Get("updater"); ok && upd.IsVisible() {
+						upd.Restore()
+						upd.Focus()
 					}
 				}
 			},
@@ -82,6 +86,16 @@ func main() {
 			Theme:            application.Dark,
 			ResizeDebounceMS: 0,
 		},
+	})
+
+	mainWindow.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		app.Quit()
+	})
+
+	updaterWindow.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !mainWindow.IsVisible() {
+			app.Quit()
+		}
 	})
 
 	appCoordinator.setup(app, mainWindow, updaterWindow)
