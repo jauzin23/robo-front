@@ -96,7 +96,10 @@ jobs:
         working-directory: vaivarrer-desktop
         run: |
           $ver = "v${{ steps.get_version.outputs.version }}"
+          $cleanVer = "${{ steps.get_version.outputs.version }}"
           Write-Host "Building desktop app for version $ver"
+          python ../scripts/generate-icons.py
+          go run ./scripts/generate-syso.go --version="$cleanVer"
           New-Item -ItemType Directory -Force -Path build/bin | Out-Null
           go build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=$ver" -o build/bin/vaivarrer.exe .
           Copy-Item build/bin/vaivarrer.exe build/bin/vaivarrer-windows-amd64.exe

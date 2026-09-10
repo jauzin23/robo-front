@@ -9,6 +9,9 @@ import (
 //go:embed all:frontend/out
 var assets embed.FS
 
+//go:embed build/appicon.png
+var appIcon []byte
+
 // Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
 var Version = "v0.1.6"
 
@@ -18,6 +21,7 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "VaiVarrer",
 		Description: "VaiVarrer Desktop Application",
+		Icon:        appIcon,
 		Services: []application.Service{
 			application.NewService(appCoordinator.App),
 			application.NewService(appCoordinator.Deps),

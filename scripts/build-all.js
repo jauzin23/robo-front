@@ -86,6 +86,22 @@ if (!fs.existsSync(buildBinDir)) {
   fs.mkdirSync(buildBinDir, { recursive: true });
 }
 
+// Gerar ícones e recursos Windows (.syso) para garantir ícone no executável
+try {
+  console.log("🎨 Gerando ícones e recurso Windows (.syso)...");
+  execSync("python scripts/generate-icons.py", {
+    cwd: rootDir,
+    stdio: "inherit",
+  });
+  execSync(`go run ./scripts/generate-syso.go --version="${cleanVersion}"`, {
+    cwd: desktopDir,
+    stdio: "inherit",
+  });
+} catch (err) {
+  console.error("Falha ao preparar recursos de ícone do Windows:", err.message);
+  process.exit(1);
+}
+
 try {
   execSync(
     `go build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=v${cleanVersion}" -o build/bin/vaivarrer.exe .`,

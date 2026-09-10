@@ -112,6 +112,15 @@ export function AppHeader() {
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
+            style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
+            onClick={(e) => {
+              if (pathname === "/") {
+                e.preventDefault();
+                return;
+              }
+              e.preventDefault();
+              router.push("/");
+            }}
             className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus-visible:outline-hidden"
           >
             <LogoSvg className="size-5 shrink-0" />
@@ -129,7 +138,10 @@ export function AppHeader() {
                 className="h-3.5 w-px bg-border"
               />
 
-              <nav className="flex items-center gap-1 no-drag">
+              <nav
+                className="flex items-center gap-1 no-drag"
+                style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
+              >
                 {NAV.map((item) => {
                   const active =
                     item.href === "/"
@@ -140,8 +152,17 @@ export function AppHeader() {
                       key={item.href}
                       href={item.href}
                       prefetch={true}
+                      style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
+                      onClick={(e) => {
+                        if (item.href === "/" && pathname === "/") {
+                          e.preventDefault();
+                          return;
+                        }
+                        e.preventDefault();
+                        router.push(item.href);
+                      }}
                       className={cn(
-                        "relative rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                        "relative rounded-md px-3 py-1 text-xs font-medium transition-colors no-drag",
                         active
                           ? "text-foreground font-semibold"
                           : "text-muted-foreground hover:text-foreground hover:bg-secondary/40",
@@ -150,7 +171,7 @@ export function AppHeader() {
                       {active && (
                         <motion.div
                           layoutId="active-nav-tab"
-                          className="absolute inset-0 rounded-md bg-secondary shadow-xs"
+                          className="absolute inset-0 rounded-md bg-secondary shadow-xs pointer-events-none"
                           transition={{
                             type: "spring",
                             stiffness: 500,
@@ -168,7 +189,10 @@ export function AppHeader() {
         </div>
 
         {/* Right: User Profile + Window Controls */}
-        <div className="flex items-center gap-2 no-drag">
+        <div
+          className="flex items-center gap-2 no-drag"
+          style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
+        >
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

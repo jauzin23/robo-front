@@ -182,4 +182,10 @@
   input::-ms-clear {
     display: none;
   }
+
+  /* Prevenir captura de drag pelo Wails em áreas interativas */
+  .no-drag,
+  [data-no-drag] {
+    --wails-draggable: no-drag !important;
+  }
 }
