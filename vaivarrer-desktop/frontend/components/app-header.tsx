@@ -114,10 +114,6 @@ export function AppHeader() {
             href="/"
             style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
             onClick={(e) => {
-              if (pathname === "/") {
-                e.preventDefault();
-                return;
-              }
               e.preventDefault();
               router.push("/");
             }}
@@ -154,10 +150,6 @@ export function AppHeader() {
                       prefetch={true}
                       style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
                       onClick={(e) => {
-                        if (item.href === "/" && pathname === "/") {
-                          e.preventDefault();
-                          return;
-                        }
                         e.preventDefault();
                         router.push(item.href);
                       }}

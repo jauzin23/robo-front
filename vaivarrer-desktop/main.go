@@ -13,7 +13,7 @@ var assets embed.FS
 var appIcon []byte
 
 // Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
-var Version = "v0.1.6"
+var Version = "v0.1.8"
 
 func main() {
 	appCoordinator := NewApp(Version)
@@ -56,7 +56,7 @@ func main() {
 		Height:           768,
 		MinWidth:         380,
 		MinHeight:        200,
-		Hidden:           false,
+		Hidden:           true,
 		Frameless:        true,
 		BackgroundColour: application.NewRGBA(27, 38, 54, 255),
 		Windows: application.WindowsWindow{
@@ -65,7 +65,26 @@ func main() {
 		},
 	})
 
-	appCoordinator.setup(app, mainWindow)
+	updaterWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "updater",
+		Title:            "VaiVarrer",
+		URL:              "/?updater=1",
+		Width:            420,
+		Height:           180,
+		MinWidth:         420,
+		MinHeight:        180,
+		MaxWidth:         420,
+		MaxHeight:        180,
+		Hidden:           true,
+		Frameless:        true,
+		BackgroundColour: application.NewRGBA(27, 38, 54, 255),
+		Windows: application.WindowsWindow{
+			Theme:            application.Dark,
+			ResizeDebounceMS: 0,
+		},
+	})
+
+	appCoordinator.setup(app, mainWindow, updaterWindow)
 
 	if err := app.Run(); err != nil {
 		println("Error:", err.Error())

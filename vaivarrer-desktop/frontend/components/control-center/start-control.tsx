@@ -63,29 +63,20 @@ export function StartControl() {
     let active = true;
     setLoadingServers(true);
 
-    const hasConfigService =
-      typeof window !== "undefined" &&
-      (window as any).go?.config?.Service?.GetConfig;
-    const configPromise = hasConfigService
-      ? GetConfig().catch(() => ({ selectedServerId: "" }))
-      : Promise.resolve({ selectedServerId: "" });
-
-    Promise.all([configPromise, getModels()])
+    Promise.all([
+      GetConfig().catch(() => ({ selectedServerId: "" })),
+      getModels(),
+    ])
       .then(async ([cfg, srvs]) => {
         if (!active) return;
         setServers(srvs);
 
-        const hasUpdaterService =
-          typeof window !== "undefined" &&
-          (window as any).go?.updater?.Service?.CheckStatus;
         const statuses: Record<string, string> = {};
         await Promise.all(
           srvs.map(async (s) => {
-            statuses[s.id] = hasUpdaterService
-              ? await CheckStatus(s.id, s.latest_bot?.version ?? "").catch(
-                  () => "ready",
-                )
-              : "ready";
+            statuses[s.id] = await CheckStatus(s.id, s.latest_bot?.version ?? "").catch(
+              () => "ready",
+            );
           }),
         );
         if (!active) return;
@@ -100,12 +91,7 @@ export function StartControl() {
           const firstReady = srvs.find((s) => statuses[s.id] === "ready");
           if (firstReady) {
             setSelectedServerId(firstReady.id);
-            if (
-              typeof window !== "undefined" &&
-              (window as any).go?.config?.Service?.SetSelectedServer
-            ) {
-              await SetSelectedServer(firstReady.id).catch(() => {});
-            }
+            await SetSelectedServer(firstReady.id).catch(() => {});
           }
         }
       })
@@ -125,19 +111,14 @@ export function StartControl() {
   const loadWindows = async () => {
     try {
       setLoadingWindows(true);
-      if (
-        typeof window !== "undefined" &&
-        (window as any).go?.app?.Service?.GetOpenWindows
-      ) {
-        const list = await GetOpenWindows();
-        setWindows(list || []);
+      const list = await GetOpenWindows();
+      setWindows(list || []);
 
-        const gameWin = list?.find((w) => w.is_game);
-        if (gameWin) {
-          setSelectedHwnd(gameWin.hwnd);
-        } else if (list && list.length > 0 && !selectedHwnd) {
-          setSelectedHwnd(list[0].hwnd);
-        }
+      const gameWin = list?.find((w) => w.is_game);
+      if (gameWin) {
+        setSelectedHwnd(gameWin.hwnd);
+      } else if (list && list.length > 0 && !selectedHwnd) {
+        setSelectedHwnd(list[0].hwnd);
       }
     } catch (e) {
       console.warn("Não foi possível enumerar janelas:", e);

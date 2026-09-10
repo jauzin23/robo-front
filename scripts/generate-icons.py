@@ -5,7 +5,9 @@ from PIL import Image
 def main():
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     desktop_dir = os.path.join(root_dir, "vaivarrer-desktop")
-    logo_path = os.path.join(desktop_dir, "logo.png")
+    logo_path = os.path.join(desktop_dir, "frontend", "public", "app-logo.png")
+    if not os.path.exists(logo_path):
+        logo_path = os.path.join(desktop_dir, "logo.png")
     ico_dest = os.path.join(desktop_dir, "build", "windows", "icon.ico")
     appicon_dest = os.path.join(desktop_dir, "build", "appicon.png")
 
