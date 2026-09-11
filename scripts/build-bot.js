@@ -11,17 +11,35 @@ function getPythonExe() {
   if (process.env.PYTHON_EXE && fs.existsSync(process.env.PYTHON_EXE)) {
     return process.env.PYTHON_EXE;
   }
+  if (process.env.pythonLocation) {
+    const locExe = path.join(process.env.pythonLocation, process.platform === 'win32' ? 'python.exe' : 'bin/python');
+    if (fs.existsSync(locExe)) {
+      return locExe;
+    }
+  }
   const venvPaths = [
     path.join(desktopDir, 'venv', 'Scripts', 'python.exe'),
     path.join(rootDir, 'ai-trainer', 'venv', 'Scripts', 'python.exe'),
-    'python'
+    path.join(desktopDir, 'venv', 'bin', 'python'),
+    path.join(rootDir, 'ai-trainer', 'venv', 'bin', 'python')
   ];
 
   for (const p of venvPaths) {
-    if (p === 'python' || fs.existsSync(p)) {
+    if (fs.existsSync(p)) {
       return p;
     }
   }
+
+  try {
+    const cmd = process.platform === 'win32' ? 'where.exe' : 'which';
+    const whereRes = spawnSync(cmd, ['python'], { encoding: 'utf8', shell: false });
+    if (whereRes.status === 0 && whereRes.stdout) {
+      const candidates = whereRes.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const valid = candidates.find(c => !c.toLowerCase().includes('windowsapps') && fs.existsSync(c));
+      if (valid) return valid;
+    }
+  } catch (_) {}
+
   return 'python';
 }
 

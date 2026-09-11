@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +34,7 @@ import {
   clienteAtualizarPerfil,
   clienteMe,
   getClientAccessToken,
+  resolveImageUrl,
   type ClientePerfil,
 } from "@/lib/api";
 import { copyToClipboard } from "@/lib/utils";
@@ -187,8 +188,15 @@ export default function ProfilePage() {
 
       {/* Identity strip */}
       <div className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 shadow-xs">
-        <Avatar className="size-12 rounded-xl border border-border shrink-0">
-          <AvatarFallback className="text-sm font-bold bg-primary/10 text-primary rounded-xl">
+        <Avatar className="size-12 border border-border ring-1 ring-border/50 shrink-0">
+          {(perfil as any)?.avatar_url || (perfil as any)?.foto_url ? (
+            <AvatarImage
+              src={resolveImageUrl((perfil as any)?.avatar_url || (perfil as any)?.foto_url)}
+              alt={perfil?.nome_utilizador || "Avatar"}
+              className="object-cover"
+            />
+          ) : null}
+          <AvatarFallback className="text-sm font-bold bg-primary/10 text-primary">
             {initials}
           </AvatarFallback>
         </Avatar>
