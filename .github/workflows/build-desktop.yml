@@ -78,6 +78,7 @@ jobs:
       # ─── 8. Install Python deps + PyArmor + PyInstaller ─────────────────────
       - name: Install Python dependencies
         working-directory: vaivarrer-desktop/python
+        run: |
           $py = "${{ steps.setup_python.outputs.python-path }}"
           & $py -m pip install --upgrade pip setuptools wheel
           if ($LASTEXITCODE -ne 0) { throw "Falha no upgrade do pip" }
