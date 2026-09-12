@@ -29,6 +29,35 @@ function createOriginMatcher(pattern) {
   return (origin) => regex.test(origin);
 }
 
+/**
+ * Verifica se o hostname pertence a redes locais, privadas ou VPNs (Tailscale).
+ */
+function isPrivateOrLocalHostname(hostname) {
+  const clean = hostname.replace(/^\[|\]$/g, "");
+  if (
+    clean === "localhost" ||
+    clean === "127.0.0.1" ||
+    clean === "::1" ||
+    clean.endsWith(".localhost") ||
+    clean.endsWith(".ts.net")
+  ) {
+    return true;
+  }
+
+  const parts = clean.split(".").map(Number);
+  if (parts.length === 4 && parts.every(p => !isNaN(p) && p >= 0 && p <= 255)) {
+    const [a, b] = parts;
+    if (a === 127) return true;                       // Loopback
+    if (a === 10) return true;                        // RFC 1918 (10.0.0.0/8)
+    if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918 (172.16.0.0/12)
+    if (a === 192 && b === 168) return true;          // RFC 1918 (192.168.0.0/16)
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT / Tailscale (100.64.0.0/10)
+    if (a === 169 && b === 254) return true;          // Link-local
+  }
+
+  return false;
+}
+
 export function buildServer() {
   const env    = getEnv();
   const db     = createPool(env.DATABASE_URL);
@@ -61,11 +90,9 @@ export function buildServer() {
           const url = new URL(origin);
           const hostname = url.hostname;
 
-          // 3. Permite SEMPRE origens desktop e locais (Wails, Electron, localhost) em dev e produção
+          // 3. Permite SEMPRE origens desktop, locais, redes privadas e VPN (Tailscale, LAN, localhost, Wails)
           if (
-            hostname === "localhost" ||
-            hostname === "127.0.0.1" ||
-            hostname.endsWith(".localhost") || // apanha wails.localhost e subdomínios locais
+            isPrivateOrLocalHostname(hostname) ||
             url.protocol === "wails:" ||
             url.protocol === "tauri:" ||
             url.protocol === "app:"
