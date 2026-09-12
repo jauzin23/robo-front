@@ -78,12 +78,17 @@ jobs:
       # ─── 8. Install Python deps + PyArmor + PyInstaller ─────────────────────
       - name: Install Python dependencies
         working-directory: vaivarrer-desktop/python
-        run: |
           $py = "${{ steps.setup_python.outputs.python-path }}"
           & $py -m pip install --upgrade pip setuptools wheel
+          if ($LASTEXITCODE -ne 0) { throw "Falha no upgrade do pip" }
           & $py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar torch CPU" }
           & $py -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar requirements.txt" }
+          & $py -m pip install opencv-python ultralytics
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao assegurar opencv-python" }
           & $py -m pip install pyarmor pyinstaller pyinstaller-hooks-contrib
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar pyinstaller" }
         shell: pwsh
 
       # ─── 9. Obfuscate & Build Python Bot ────────────────────────────────────

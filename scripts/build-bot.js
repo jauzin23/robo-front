@@ -47,11 +47,23 @@ const pythonExe = getPythonExe();
 console.log(`[1/3] Using Python: ${pythonExe}`);
 
 console.log('🔍 Checking Python dependencies (cv2, ultralytics, torch, mss, win32gui, cryptography)...');
-const checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography; print("DEPS_OK")'], {
+let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography; print("DEPS_OK")'], {
   cwd: pythonDir,
   encoding: 'utf8',
   shell: false
 });
+if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS_OK')) {
+  console.log('⚠️ Missing Python dependencies detected. Running automatic pip install fallback...');
+  spawnSync(pythonExe, ['-m', 'pip', 'install', 'torch', 'torchvision', '--index-url', 'https://download.pytorch.org/whl/cpu'], { cwd: pythonDir, stdio: 'inherit' });
+  spawnSync(pythonExe, ['-m', 'pip', 'install', '-r', path.join(pythonDir, 'requirements.txt')], { cwd: pythonDir, stdio: 'inherit' });
+  spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'ultralytics'], { cwd: pythonDir, stdio: 'inherit' });
+
+  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography; print("DEPS_OK")'], {
+    cwd: pythonDir,
+    encoding: 'utf8',
+    shell: false
+  });
+}
 if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS_OK')) {
   console.error('❌ Missing critical Python dependencies before packaging:');
   console.error(checkRes.stderr || checkRes.stdout || 'Unknown error checking dependencies');
