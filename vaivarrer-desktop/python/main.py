@@ -55,13 +55,18 @@ import subprocess
 import urllib.request
 import urllib.error
 
-import cv2
-import numpy as np
-import mss
-import win32gui
-import torch
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from ultralytics import YOLO
+try:
+    import cv2
+    import numpy as np
+    import mss
+    import win32gui
+    import torch
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from ultralytics import YOLO
+except ImportError as e:
+    sys.stderr.write(f"[MODEL_ERROR] Dependencia essencial em falta ou corrompida: {e}\n")
+    sys.stderr.flush()
+    sys.exit(3)
 
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False

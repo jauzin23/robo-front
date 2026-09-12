@@ -27,6 +27,7 @@ import {
   StartWithWindow,
   StartWithSessionAndWindow,
   Stop as StopBot,
+  IsRunning,
 } from "@/bindings/vaivarrer-desktop/backend/bot/service";
 import { FocusWindow } from "@/bindings/vaivarrer-desktop/backend/app/service";
 import { GetConfig } from "@/bindings/vaivarrer-desktop/backend/config/service";
@@ -84,6 +85,7 @@ export default function SessionPage() {
   // Refs para prevenir stale closures e garantir limpeza de recursos
   const botRunningRef = useRef(false);
   const sessionActiveRef = useRef(false);
+  const elapsedRef = useRef(0);
 
   // 1. Carregar servidor selecionado, HWND alvo e iniciar fluxo
   useEffect(() => {
@@ -179,7 +181,9 @@ export default function SessionPage() {
   useEffect(() => {
     if (sessionState !== "running" || startedAt === null) return;
     const interval = setInterval(() => {
-      setElapsed(Date.now() - startedAt);
+      const nowElapsed = Date.now() - startedAt;
+      elapsedRef.current = nowElapsed;
+      setElapsed(nowElapsed);
     }, 250);
     return () => clearInterval(interval);
   }, [sessionState, startedAt]);
@@ -478,7 +482,7 @@ export default function SessionPage() {
     setSessionState("error");
   }
 
-  // 7. Eventos do Wails (escuta erros e saída)
+  // 7. Eventos do Wails (escuta persistente de erros e saída)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -487,9 +491,14 @@ export default function SessionPage() {
     let userStoppedByQ = false;
     let isTerminatingWithError = false;
 
+    const unbox = (ev: any) => {
+      const raw = ev?.data !== undefined ? ev.data : ev;
+      return Array.isArray(raw) ? raw[0] : raw;
+    };
+
     try {
       const offBotLog = Events.On("bot:log", (ev: any) => {
-        const payload = ev?.data ?? ev;
+        const payload = unbox(ev);
         const line = typeof payload === "string" ? payload : "";
         if (line.includes("Tecla Q premida")) {
           userStoppedByQ = true;
@@ -497,7 +506,7 @@ export default function SessionPage() {
       });
 
       const offBotErr = Events.On("bot:error", (ev: any) => {
-        const payload = ev?.data ?? ev;
+        const payload = unbox(ev);
         const line =
           typeof payload === "string" ? payload : JSON.stringify(payload);
         lastError = line;
@@ -506,7 +515,9 @@ export default function SessionPage() {
           line.includes("[SCREEN_ERROR]") ||
           line.includes("[WINDOW_ERROR]") ||
           line.includes("[LICENSE_ERROR]") ||
-          line.includes("[MODEL_ERROR]")
+          line.includes("[MODEL_ERROR]") ||
+          line.includes("ModuleNotFoundError") ||
+          line.includes("ImportError")
         ) {
           isTerminatingWithError = true;
           handleExitFailure(line, undefined, lastStderr);
@@ -514,7 +525,7 @@ export default function SessionPage() {
       });
 
       const offBotExit = Events.On("bot:exit", (ev: any) => {
-        const payload = ev?.data ?? ev;
+        const payload = unbox(ev);
         const ok = !!payload?.ok;
         const code = payload?.code;
         const error = payload?.error || lastError || "";
@@ -524,7 +535,7 @@ export default function SessionPage() {
           userStoppedByQ ||
           code === 0xc000041d ||
           code === -1073740771 ||
-          error.includes("0xc000041d");
+          (typeof error === "string" && error.includes("0xc000041d"));
 
         const isNormalCleanExit =
           (ok && (code === 0 || code === undefined)) || stoppedByUser || isQExit;
@@ -533,7 +544,7 @@ export default function SessionPage() {
           // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
           botRunningRef.current = false;
           sessionActiveRef.current = false;
-          setFinalDuration(formatElapsed(elapsed));
+          setFinalDuration(formatElapsed(elapsedRef.current));
           setSessionState("stopped");
           void CloseOpenSessionBestEffort();
         } else {
@@ -550,7 +561,33 @@ export default function SessionPage() {
     } catch {
       // Modo preview no browser
     }
-  }, [elapsed]);
+  }, []);
+
+  // 8. Watchdog ativo de processo: garante deteção imediata de crash ou encerramento
+  useEffect(() => {
+    if (sessionState !== "running") return;
+
+    const watchdog = setInterval(async () => {
+      try {
+        const running = await IsRunning();
+        if (!running && botRunningRef.current) {
+          // O processo encerrou no backend Go mas a interface ainda não recebeu o evento
+          botRunningRef.current = false;
+          sessionActiveRef.current = false;
+          setFinalDuration(formatElapsed(elapsedRef.current));
+          handleExitFailure(
+            "O motor de automação encerrou inesperadamente.",
+            1,
+            "O supervisor do sistema detetou que o executável do bot não está em execução.",
+          );
+        }
+      } catch {
+        // Modo browser dev
+      }
+    }, 1000);
+
+    return () => clearInterval(watchdog);
+  }, [sessionState]);
 
   // 8. GARANTIA ABSOLUTA DE PARAGEM: Cleanup ao desmontar a página e ao fechar a janela
   useEffect(() => {

@@ -162,12 +162,23 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	}()
 
 	// 5. Streaming de logs para o frontend e buffering em memória para diagnóstico de erros/crashes
-	go s.streamWithBuffer("bot:log", stdout, false)
-	go s.streamWithBuffer("bot:error", stderr, true)
+	var streamWg sync.WaitGroup
+	streamWg.Add(2)
+	go func() {
+		defer streamWg.Done()
+		s.streamWithBuffer("bot:log", stdout, false)
+	}()
+	go func() {
+		defer streamWg.Done()
+		s.streamWithBuffer("bot:error", stderr, true)
+	}()
 
 	// 6. Goroutine para capturar o término do processo e código de saída
 	go func() {
 		err := cmd.Wait()
+
+		// Garantir que todos os logs de stdout e stderr foram lidos dos pipes antes de prosseguir
+		streamWg.Wait()
 
 		s.mu.Lock()
 		s.cmd = nil
@@ -328,11 +339,26 @@ func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 		return "Erro na validação da licença ou hardware (HWID) não autorizado."
 	}
 	if exitCode == 3 || strings.Contains(stderrTail, "[MODEL_ERROR]") {
-		return "Falha ao carregar o modelo de visão neural."
+		if strings.Contains(stderrTail, "cv2") || strings.Contains(stderrTail, "OpenCV") {
+			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
+		}
+		for _, line := range strings.Split(stderrTail, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "[MODEL_ERROR]") {
+				return trimmed
+			}
+		}
+		return "Falha ao carregar o modelo de visão neural ou dependências de IA."
 	}
 	if strings.Contains(stderrTail, "ModuleNotFoundError") || strings.Contains(stderrTail, "ImportError") || strings.Contains(stderrTail, "Failed to execute script") {
-		if strings.Contains(stderrTail, "cv2") {
+		if strings.Contains(stderrTail, "cv2") || strings.Contains(stderrTail, "OpenCV") {
 			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
+		}
+		for _, line := range strings.Split(stderrTail, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "ModuleNotFoundError:") || strings.HasPrefix(trimmed, "ImportError:") {
+				return fmt.Sprintf("Dependência em falta no executável: %s. Por favor reinstala ou atualiza a aplicação.", trimmed)
+			}
 		}
 		return "Erro de inicialização do motor: dependência interna em falta. Por favor reinstala ou atualiza a aplicação."
 	}
@@ -345,7 +371,15 @@ func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 			return trimmed
 		}
 	}
-	if defaultErr != "" {
+	// Tentar extrair a última linha de erro/exceção Python no traceback
+	lines := strings.Split(stderrTail, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.Contains(trimmed, "Error:") || strings.Contains(trimmed, "Exception:") {
+			return fmt.Sprintf("Erro do motor Python: %s", trimmed)
+		}
+	}
+	if defaultErr != "" && defaultErr != "exit status 1" {
 		return defaultErr
 	}
 	return fmt.Sprintf("Processo encerrou anormalmente com código %d", exitCode)

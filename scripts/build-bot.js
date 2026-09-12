@@ -74,6 +74,19 @@ if (!fs.existsSync(modelInPython) && fs.existsSync(modelInBotBin)) {
 process.env.ULTRALYTICS_AUTOINSTALL = 'False';
 process.env.YOLO_VERBOSE = 'False';
 
+// Detetar se está instalado opencv-python ou opencv-python-headless
+let opencvPkg = 'opencv-python';
+try {
+  const cvPkgCheck = spawnSync(pythonExe, ['-c', 'import importlib.metadata as m; pkgs = [p.metadata["Name"] for p in m.distributions() if p.metadata and "Name" in p.metadata]; print("opencv-python-headless" if "opencv-python-headless" in pkgs else "opencv-python")'], {
+    encoding: 'utf8',
+    shell: false
+  });
+  if (cvPkgCheck.status === 0 && cvPkgCheck.stdout && cvPkgCheck.stdout.trim()) {
+    opencvPkg = cvPkgCheck.stdout.trim();
+  }
+} catch (_) {}
+console.log(`📦 OpenCV metadata package detected: ${opencvPkg}`);
+
 console.log('\n[2/3] Packaging directly with PyInstaller (with full cv2, torch, ultralytics collection)...');
 const pyinstallerArgs = [
   '-m', 'PyInstaller',
@@ -93,7 +106,8 @@ const pyinstallerArgs = [
   '--collect-all', 'cv2',
   '--collect-binaries', 'cv2',
   '--collect-data', 'cv2',
-  '--copy-metadata', 'opencv-python',
+  '--collect-submodules', 'cv2',
+  '--copy-metadata', opencvPkg,
   '--hidden-import=cv2',
   '--hidden-import=mss',
   '--hidden-import=keyboard',
@@ -109,7 +123,7 @@ const pyinstallerArgs = [
 const pyinstallerRes = spawnSync(pythonExe, pyinstallerArgs, {
   cwd: pythonDir,
   stdio: 'inherit',
-  shell: true
+  shell: false
 });
 
 if (pyinstallerRes.status !== 0) {
