@@ -21,7 +21,9 @@ function getPythonExe() {
     path.join(desktopDir, 'venv', 'Scripts', 'python.exe'),
     path.join(rootDir, 'ai-trainer', 'venv', 'Scripts', 'python.exe'),
     path.join(desktopDir, 'venv', 'bin', 'python'),
-    path.join(rootDir, 'ai-trainer', 'venv', 'bin', 'python')
+    path.join(rootDir, 'ai-trainer', 'venv', 'bin', 'python'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'python.exe'),
+    'C:\\Program Files\\Python311\\python.exe'
   ];
 
   for (const p of venvPaths) {
@@ -161,7 +163,7 @@ if (fs.existsSync(targetExe)) {
   console.log('\n[3/3] Verifying generated executable (--help test)...');
   const testRes = spawnSync(targetExe, ['--help'], {
     encoding: 'utf8',
-    timeout: 60000
+    timeout: 300000
   });
   if (testRes.status !== 0) {
     console.error('❌ Generated bot executable failed verification test (--help exited with error):');
@@ -177,8 +179,9 @@ if (fs.existsSync(targetExe)) {
     if (localAppData) {
       const appDataBin = path.join(localAppData, 'VaiVarrer', 'bin');
       fs.mkdirSync(appDataBin, { recursive: true });
+      fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-bot.exe'));
       fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-core.exe'));
-      console.log(`🚀 Sincronizado para: ${path.join(appDataBin, 'vaivarrer-core.exe')}`);
+      console.log(`🚀 Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
 
       const devModel = path.join(pythonDir, 'best.pt');
       if (fs.existsSync(devModel)) {

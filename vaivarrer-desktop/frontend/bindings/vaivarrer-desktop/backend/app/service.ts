@@ -23,6 +23,15 @@ export function GetOpenWindows(): $CancellablePromise<$models.WindowEntry[]> {
     });
 }
 
+export function PreflightCheck(hwnd: number): $CancellablePromise<$models.PreflightResult> {
+    return $Call.ByName("vaivarrer-desktop/backend/app.Service.PreflightCheck", hwnd)
+        .catch(() => $Call.ByName("app.Service.PreflightCheck", hwnd))
+        .catch(() => $Call.ByName("Service.PreflightCheck", hwnd))
+        .then(($result: any) => {
+            return $models.PreflightResult.createFrom($result);
+        });
+}
+
 // Private type creation functions
 const $$createType0 = $models.WindowEntry.createFrom;
 const $$createType1 = $Create.Array($$createType0);

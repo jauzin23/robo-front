@@ -18,6 +18,31 @@ console.log("====================================================\n");
 
 const startTime = Date.now();
 
+function getPythonExe() {
+  if (process.env.PYTHON_EXE && fs.existsSync(process.env.PYTHON_EXE)) {
+    return process.env.PYTHON_EXE;
+  }
+  const candidates = [
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'python.exe'),
+    'C:\\Program Files\\Python311\\python.exe',
+    path.join(desktopDir, 'venv', 'Scripts', 'python.exe'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return 'python';
+}
+
+function getNpmCmd() {
+  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
+}
+
+function getGoCmd() {
+  const custom = path.join(process.env.USERPROFILE || '', 'go-sdk', 'bin', 'go.exe');
+  if (fs.existsSync(custom)) return `"${custom}"`;
+  return 'go';
+}
+
 // 1. Build Python Bot
 console.log("─── STEP 1: Building Python Bot ───");
 const botRes = spawnSync("node", [path.join(__dirname, "build-bot.js")], {
@@ -28,6 +53,14 @@ if (botRes.status !== 0) {
   console.error("\nStep 1 (Bot Build) failed.");
   process.exit(botRes.status || 1);
 }
+
+const botExePath = path.join(desktopDir, "backend", "bot", "bin", "vaivarrer-bot.exe");
+if (!fs.existsSync(botExePath) || fs.statSync(botExePath).size <= 1024) {
+  console.error(`\n❌ ERRO CRÍTICO: ${botExePath} não foi gerado ou tem <= 1024 bytes.`);
+  console.error("A compilação do bot falhou ou gerou um binário dummy. Abortando.");
+  process.exit(1);
+}
+console.log(`✅ Motor Python verificado: ${(fs.statSync(botExePath).size / (1024 * 1024)).toFixed(1)} MB`);
 
 const wailsJsonPath = path.join(desktopDir, "wails.json");
 if (fs.existsSync(wailsJsonPath)) {
@@ -69,7 +102,7 @@ if (fs.existsSync(configYmlPath)) {
 // 2. Build Frontend
 console.log("\n─── STEP 2: Building Frontend ───");
 const frontendDir = path.join(desktopDir, "frontend");
-const frontendBuildRes = spawnSync("npm", ["run", "build"], {
+const frontendBuildRes = spawnSync(getNpmCmd(), ["run", "build"], {
   cwd: frontendDir,
   stdio: "inherit",
   shell: true,
@@ -89,22 +122,27 @@ if (!fs.existsSync(buildBinDir)) {
 // Gerar ícones e recursos Windows (.syso) para garantir ícone no executável
 try {
   console.log("🎨 Gerando ícones e recurso Windows (.syso)...");
-  execSync("python scripts/generate-icons.py", {
+  execSync(`"${getPythonExe()}" scripts/generate-icons.py`, {
     cwd: rootDir,
     stdio: "inherit",
   });
-  execSync(`go run ./scripts/generate-syso.go --version="${cleanVersion}"`, {
+  execSync(`${getGoCmd()} run ./scripts/generate-syso.go --version="${cleanVersion}"`, {
     cwd: desktopDir,
     stdio: "inherit",
   });
+  console.log("📦 Compilando mini-updater...");
+  execSync("node scripts/build-updater.js", {
+    cwd: rootDir,
+    stdio: "inherit",
+  });
 } catch (err) {
-  console.error("Falha ao preparar recursos de ícone do Windows:", err.message);
+  console.error("Falha ao preparar recursos ou mini-updater:", err.message);
   process.exit(1);
 }
 
 try {
   execSync(
-    `go build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=v${cleanVersion}" -o build/bin/vaivarrer.exe .`,
+    `${getGoCmd()} build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=v${cleanVersion}" -o build/bin/vaivarrer.exe .`,
     {
       cwd: desktopDir,
       stdio: "inherit",

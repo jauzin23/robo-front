@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Events, Application } from "@wailsio/runtime";
-import { X } from "lucide-react";
+import { Events, Application, Window } from "@wailsio/runtime";
+import { useUpdaterContext } from "@/components/updater-context";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 MB";
@@ -32,9 +32,14 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
   const [downloaded, setDownloaded] = useState(0);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  
+  const { setReady } = useUpdaterContext();
 
   useEffect(() => {
-    if (isReady) return;
+    if (isReady) {
+      setReady();
+      return;
+    }
 
     const markReady = () => {
       hasInitiallyChecked = true;
@@ -42,6 +47,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
         sessionStorage.setItem("vaivarrer_updater_ready", "true");
       } catch {}
       setIsReady(true);
+      setReady();
     };
 
     // Fallback: se em 2.5s não houver evento (ex: dev no browser), entra na app
@@ -103,15 +109,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
     } catch {
       // Browser preview mode
     }
-  }, []);
-
-  const handleClose = () => {
-    try {
-      Application.Quit();
-    } catch {
-      // Browser preview
-    }
-  };
+  }, [isReady, setReady]);
 
   // Se a aplicação está pronta, renderiza o layout principal
   if (isReady) {
@@ -120,25 +118,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
 
   // Splash de arranque limpo, minimalista (estilo Discord) — sem elementos pesados nem IA slop
   return (
-    <div
-      className="relative flex h-screen w-screen flex-col items-center justify-center bg-[#111214] text-zinc-200 select-none overflow-hidden"
-      style={{ "--wails-draggable": "drag" } as any}
-    >
-      {/* Botão fechar discreto no canto */}
-      <div
-        className="absolute top-2 right-2"
-        style={{ "--wails-draggable": "no-drag" } as any}
-      >
-        <button
-          type="button"
-          onClick={handleClose}
-          className="inline-flex size-6 items-center justify-center rounded text-zinc-500 hover:text-zinc-200 hover:bg-white/10 transition-colors"
-          title="Fechar"
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
-
+    <div className="relative flex h-full w-full flex-col items-center justify-center bg-[#111214] text-zinc-200 select-none overflow-hidden">
       {/* Conteúdo central */}
       <div className="flex flex-col items-center gap-4 px-6 text-center max-w-[280px]">
         <img
@@ -179,5 +159,4 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
 

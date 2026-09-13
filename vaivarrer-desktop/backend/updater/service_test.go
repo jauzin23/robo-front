@@ -3,21 +3,15 @@ package updater
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 func TestVaiVarrerAPIProvider_CheckAndDownload(t *testing.T) {
 	fakeBinaryContent := []byte("fake-vaivarrer-binary-content-v1.1.0")
-	hash := sha256.Sum256(fakeBinaryContent)
-	hashHex := hex.EncodeToString(hash[:])
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -52,10 +46,6 @@ func TestVaiVarrerAPIProvider_CheckAndDownload(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(info)
 
-		case "/updates/sha256":
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = fmt.Fprintf(w, "%s  vaivarrer-windows-amd64.exe\n", hashHex)
-
 		case "/updates/download":
 			filename := r.URL.Query().Get("filename")
 			if filename != "vaivarrer-windows-amd64.exe" {
@@ -78,31 +68,18 @@ func TestVaiVarrerAPIProvider_CheckAndDownload(t *testing.T) {
 	}
 
 	// 1. Check for update when outdated
-	rel, err := provider.Check(context.Background(), updater.CheckRequest{
-		CurrentVersion: "1.0.0",
-		Platform:       "windows",
-		Arch:           "amd64",
-	})
+	rel, err := provider.Check(context.Background(), "1.0.0")
 	if err != nil {
 		t.Fatalf("provider.Check failed: %v", err)
 	}
 	if rel == nil {
 		t.Fatalf("expected release, got nil")
 	}
-	if rel.Version != "1.1.0" {
-		t.Errorf("expected version 1.1.0, got %s", rel.Version)
+	if rel.Version != "v1.1.0" {
+		t.Errorf("expected version v1.1.0, got %s", rel.Version)
 	}
-	if rel.Artifact.Filename != "vaivarrer-windows-amd64.exe" {
-		t.Errorf("expected artifact filename vaivarrer-windows-amd64.exe, got %s", rel.Artifact.Filename)
-	}
-	if rel.Verification == nil {
-		t.Fatalf("expected verification to be populated")
-	}
-	if rel.Verification.DigestAlgo != "sha256" {
-		t.Errorf("expected digest algo sha256, got %s", rel.Verification.DigestAlgo)
-	}
-	if !bytes.Equal(rel.Verification.Digest, hash[:]) {
-		t.Errorf("expected digest %x, got %x", hash[:], rel.Verification.Digest)
+	if len(rel.Assets) == 0 || rel.Assets[0].Name != "vaivarrer-windows-amd64.exe" {
+		t.Errorf("expected asset vaivarrer-windows-amd64.exe, got %+v", rel.Assets)
 	}
 
 	// 2. Download and verify progress tracking
@@ -132,11 +109,7 @@ func TestVaiVarrerAPIProvider_CheckAndDownload(t *testing.T) {
 	}
 
 	// 3. Check for update when already at latest
-	relUpToDate, err := provider.Check(context.Background(), updater.CheckRequest{
-		CurrentVersion: "1.1.0",
-		Platform:       "windows",
-		Arch:           "amd64",
-	})
+	relUpToDate, err := provider.Check(context.Background(), "1.1.0")
 	if err != nil {
 		t.Fatalf("provider.Check for up-to-date version failed: %v", err)
 	}
@@ -169,11 +142,11 @@ func TestVaiVarrerAPIProvider_FallbackExecutable(t *testing.T) {
 		HTTPClient: server.Client(),
 	}
 
-	rel, err := provider.Check(context.Background(), updater.CheckRequest{CurrentVersion: "1.0.0"})
+	rel, err := provider.Check(context.Background(), "1.0.0")
 	if err != nil {
 		t.Fatalf("Check failed: %v", err)
 	}
-	if rel == nil || rel.Artifact.Filename != "vaivarrer.exe" {
+	if rel == nil || len(rel.Assets) == 0 || rel.Assets[0].Name != "vaivarrer.exe" {
 		t.Errorf("expected fallback to vaivarrer.exe, got %v", rel)
 	}
 }

@@ -40,6 +40,7 @@ interface RecentSessao {
   inicio_em: string;
   duracao_segundos: number;
   estado: string;
+  tem_erro?: boolean;
 }
 
 interface ServidorSummary {
@@ -199,12 +200,19 @@ export default function DashboardPage() {
                         {formatDuracao(s.duracao_segundos)}
                       </div>
 
-                      {s.estado === "ativa" ? (
+                      {s.estado === "ativa" && !s.tem_erro ? (
                         <Badge
                           variant="outline"
                           className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
                         >
                           Ativa
+                        </Badge>
+                      ) : s.tem_erro ? (
+                        <Badge
+                          variant="destructive"
+                          className="text-xs font-medium"
+                        >
+                          Erro / Falha
                         </Badge>
                       ) : (
                         <Badge

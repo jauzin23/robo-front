@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -11,8 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 // simulateWindowsReplaceTarget implements the exact Windows atomic binary swap logic used by Wails v3
@@ -89,19 +88,15 @@ func TestUpdater_EndToEndBinarySwap(t *testing.T) {
 	}
 
 	// 1. Check for update
-	rel, err := provider.Check(t.Context(), wailsupdater.CheckRequest{
-		CurrentVersion: "1.0.0",
-		Platform:       "windows",
-		Arch:           "amd64",
-	})
+	rel, err := provider.Check(context.Background(), "1.0.0")
 	if err != nil {
 		t.Fatalf("Check failed: %v", err)
 	}
 	if rel == nil {
 		t.Fatalf("expected release, got nil")
 	}
-	if rel.Version != "2.0.0" {
-		t.Errorf("expected version 2.0.0, got %s", rel.Version)
+	if rel.Version != "v2.0.0" {
+		t.Errorf("expected version v2.0.0, got %s", rel.Version)
 	}
 
 	// 2. Download into temp file
@@ -111,7 +106,7 @@ func TestUpdater_EndToEndBinarySwap(t *testing.T) {
 		t.Fatalf("failed to create temp download file: %v", err)
 	}
 
-	err = provider.Download(t.Context(), rel, f, nil)
+	err = provider.Download(context.Background(), rel, f, nil)
 	f.Close()
 	if err != nil {
 		t.Fatalf("Download failed: %v", err)

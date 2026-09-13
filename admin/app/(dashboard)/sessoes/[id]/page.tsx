@@ -160,6 +160,18 @@ function formatCrashOrError(errorRaw: string, meta?: any): string {
   if (exitCode === 3 || combined.includes("[model_error]")) {
     return "Falha ao carregar modelo de visão neural.";
   }
+  if (
+    combined.includes("nenhum executável") ||
+    combined.includes("missing_executable") ||
+    combined.includes("executável do bot") ||
+    combined.includes("motor do agente não encontrado") ||
+    combined.includes("executável indisponível")
+  ) {
+    return "Executável do motor do agente não encontrado no cliente (instalação incompleta ou ficheiro bloqueado/removido pelo antivírus).";
+  }
+  if (combined.includes("timeout") || combined.includes("tempo limite")) {
+    return "Tempo limite excedido durante a inicialização do motor do agente.";
+  }
   if (errorRaw === "unexpected_process_exit") {
     return "O processo do bot encerrou inesperadamente (terminado pelo utilizador ou SO).";
   }
@@ -522,25 +534,41 @@ export default function SessaoTimelinePage() {
         continue;
       }
 
-      // Caso 7: BOT_START / BOT_STOP
-      if (tipoUpper === "BOT_START") {
+      // Caso 7: BOT_START / BOT_STOP / SESSION_START / SESSION_STOP
+      if (tipoUpper === "BOT_START" || tipoUpper === "SESSION_START") {
         items.push({
           id: ev.id || `ev-${i}`,
           kind: "EVENT",
           tipo: ev.tipo,
-          title: "Inicialização do Agente",
+          title: tipoUpper === "SESSION_START" ? "Sessão Iniciada no Cliente" : "Inicialização do Agente",
           ts: ev.ts,
           startSec: evSec,
           meta,
         });
         continue;
       }
-      if (tipoUpper === "BOT_STOP") {
+      if (tipoUpper === "BOT_STOP" || tipoUpper === "SESSION_STOP") {
         items.push({
           id: ev.id || `ev-${i}`,
           kind: "EVENT",
           tipo: ev.tipo,
-          title: `Encerramento do Agente (${meta.reason || "Parado"})`,
+          title: tipoUpper === "SESSION_STOP" ? "Sessão Concluída no Cliente" : `Encerramento do Agente (${meta.reason || "Parado"})`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
+      if (tipoUpper === "TIMEOUT") {
+        errorsCount++;
+        const desc = "Tempo Limite de Sessão / Inatividade Excedido";
+        if (!lastCrashOrError) lastCrashOrError = { tipo: ev.tipo, message: desc, meta, ts: ev.ts, id: ev.id };
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: desc,
           ts: ev.ts,
           startSec: evSec,
           meta,
@@ -680,16 +708,23 @@ export default function SessaoTimelinePage() {
                 Timeline da Sessão
               </h1>
               {sessao && (
-                <Badge
-                  variant={sessao.estado === "ativa" ? "outline" : "secondary"}
-                  className={
-                    sessao.estado === "ativa"
-                      ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 font-medium"
-                      : "text-muted-foreground font-medium"
-                  }
-                >
-                  {sessao.estado === "ativa" ? "Em Execução" : "Concluída"}
-                </Badge>
+                sessao.estado === "ativa" ? (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 font-medium"
+                  >
+                    Em Execução
+                  </Badge>
+                ) : stats.crashesCount > 0 || stats.errorsCount > 0 ? (
+                  <Badge variant="destructive" className="gap-1 font-semibold">
+                    <AlertTriangleIcon className="size-3" />
+                    Falhada
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary" className="text-muted-foreground font-medium">
+                    Concluída
+                  </Badge>
+                )
               )}
             </div>
 

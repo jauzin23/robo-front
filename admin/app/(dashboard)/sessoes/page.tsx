@@ -233,25 +233,24 @@ export default function SessoesPage() {
           const temErro = Boolean(row.original.tem_erro);
           return (
             <div className="flex items-center gap-1.5 flex-wrap">
-              {isAtiva ? (
+              {isAtiva && !temErro ? (
                 <Badge
                   variant="outline"
                   className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
                 >
                   Em Execução
                 </Badge>
+              ) : temErro ? (
+                <Badge
+                  variant="destructive"
+                  className="text-xs font-semibold gap-1"
+                >
+                  <AlertTriangleIcon className="size-3" />
+                  Falhada
+                </Badge>
               ) : (
                 <Badge variant="secondary" className="text-muted-foreground font-medium">
                   Concluída
-                </Badge>
-              )}
-              {temErro && (
-                <Badge
-                  variant="destructive"
-                  className="text-xs font-semibold"
-                >
-                  <AlertTriangleIcon className="size-3" />
-                  Falha / Erro
                 </Badge>
               )}
             </div>

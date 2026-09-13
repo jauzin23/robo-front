@@ -33,3 +33,32 @@ export class WindowEntry {
         return new WindowEntry($$parsedSource as Partial<WindowEntry>);
     }
 }
+
+export class PreflightResult {
+    "ok": boolean;
+    "code": number;
+    "message": string;
+
+    /** Creates a new PreflightResult instance. */
+    constructor($$source: Partial<PreflightResult> = {}) {
+        if (!("ok" in $$source)) {
+            this["ok"] = false;
+        }
+        if (!("code" in $$source)) {
+            this["code"] = 0;
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PreflightResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PreflightResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PreflightResult($$parsedSource as Partial<PreflightResult>);
+    }
+}

@@ -107,6 +107,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	// 1. Pedir payload encriptado ao backend (modelo .pt encriptado com chave one-time)
 	modelPayload, err := s.fetchModelPayload(apiURL, accessToken, serverId)
 	if err != nil {
+		s.reportCrashToAPI(1, "Falha ao obter modelo encriptado da API", err.Error(), sessionId, apiURL, accessToken)
+		s.closeSessionAPI(sessionId, apiURL, accessToken)
 		return fmt.Errorf("falha ao obter modelo: %v", err)
 	}
 
@@ -125,6 +127,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	// 2. Localizar ou extrair executável do bot (embedded ou externo)
 	botExe, err := s.ensureExecutable()
 	if err != nil {
+		s.reportCrashToAPI(1, "Executável do motor de automação não encontrado", err.Error(), sessionId, apiURL, accessToken)
+		s.closeSessionAPI(sessionId, apiURL, accessToken)
 		return fmt.Errorf("executável do bot não encontrado: %w", err)
 	}
 
@@ -137,6 +141,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		s.reportCrashToAPI(1, "Falha ao criar stdin pipe", err.Error(), sessionId, apiURL, accessToken)
+		s.closeSessionAPI(sessionId, apiURL, accessToken)
 		return fmt.Errorf("falha ao criar stdin pipe: %v", err)
 	}
 
@@ -144,6 +150,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	stderr, _ := cmd.StderrPipe()
 
 	if err := cmd.Start(); err != nil {
+		s.reportCrashToAPI(1, "Falha ao iniciar processo do bot", err.Error(), sessionId, apiURL, accessToken)
+		s.closeSessionAPI(sessionId, apiURL, accessToken)
 		return fmt.Errorf("falha ao iniciar bot: %v", err)
 	}
 
@@ -192,6 +200,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 		if wasStoppedByUser {
 			s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
+			s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 			if onExit != nil {
 				onExit()
 			}
@@ -220,6 +229,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
 			s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
+			s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 
 			// Alertar imediatamente utilizador com som nativo do Windows e pulsação da barra de tarefas
 			s.mu.Lock()
@@ -243,6 +253,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			return
 		}
 
+		s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 		if onExit != nil {
 			onExit()
 		}
@@ -291,6 +302,19 @@ func (s *Service) Stop() error {
 	}
 	s.stoppingByUser = true
 	s.emit("bot:log", "[INFO] A parar bot…")
+
+	pid := s.cmd.Process.Pid
+	if pid > 0 {
+		// No Windows, matar toda a árvore de processos via taskkill /F /T para garantir que
+		// executáveis em PyInstaller (bootloader + child python) e subprocessos não fiquem órfãos em background.
+		killCmd := exec.Command("taskkill", "/F", "/T", "/PID", fmt.Sprintf("%d", pid))
+		killCmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+		}
+		_ = killCmd.Run()
+	}
+
 	err := s.cmd.Process.Kill()
 	return err
 }
@@ -441,10 +465,17 @@ func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string)
 		return
 	}
 
+	s.logMu.Lock()
+	logsCopy := make([]string, len(s.combinedLogs))
+	copy(logsCopy, s.combinedLogs)
+	s.logMu.Unlock()
+	logsTail := strings.Join(logsCopy, "\n")
+
 	payloadData := map[string]any{
 		"tipo": "BOT_STOP",
 		"meta": map[string]any{
 			"reason":      reason,
+			"logs_tail":   logsTail,
 			"detected_by": "go_supervisor",
 			"timestamp":   time.Now().UTC().Format(time.RFC3339),
 		},
@@ -458,6 +489,35 @@ func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string)
 
 	endpoint := fmt.Sprintf("%s/cliente/sessoes/%s/events", strings.TrimRight(apiURL, "/"), sessionId)
 	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(payloadBytes))
+	if err != nil {
+		return
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
+
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Do(req)
+	if err == nil && resp != nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+}
+
+// closeSessionAPI fecha a sessão aberta chamando a API backend diretamente.
+func (s *Service) closeSessionAPI(sessionId, apiURL, accessToken string) {
+	if apiURL == "" || accessToken == "" {
+		return
+	}
+
+	payload := []byte("{}")
+	if sessionId != "" {
+		payload, _ = json.Marshal(map[string]string{"sessionId": sessionId})
+	}
+
+	endpoint := fmt.Sprintf("%s/cliente/sessoes/fechar-aberta", strings.TrimRight(apiURL, "/"))
+	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return
 	}
@@ -496,12 +556,12 @@ func (s *Service) ensureExecutable() (string, error) {
 		return targetPath, nil
 	}
 
-	// 2. Fallback: Procurar executável externo para desenvolvimento local
+	// 2. Fallback: Procurar executável externo para desenvolvimento local ou instalação em pasta
 	candidate := paths.BotExecutablePath()
-	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 0 {
+	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 1024 {
 		return candidate, nil
 	}
 
-	return "", fmt.Errorf("nenhum executável do bot disponível (nem embedded nem externo em %s)", candidate)
+	return "", fmt.Errorf("o executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta (procurado em %s)", candidate)
 }
 

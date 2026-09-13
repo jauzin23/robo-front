@@ -36,6 +36,21 @@ const version =
   process.argv[2] || process.env.APP_VERSION || packageJson.version || "0.1.1";
 const cleanVersion = version.replace(/^v/, "");
 
+const botExePath = path.join(desktopDir, "backend", "bot", "bin", "vaivarrer-bot.exe");
+const vaivarrerExePath = path.join(desktopDir, "build", "bin", "vaivarrer.exe");
+const botExeValid = fs.existsSync(botExePath) && fs.statSync(botExePath).size > 1024;
+const vaivarrerHasEmbed = fs.existsSync(vaivarrerExePath) && fs.statSync(vaivarrerExePath).size > 50 * 1024 * 1024;
+
+if (!botExeValid && !vaivarrerHasEmbed) {
+  console.warn("\n⚠️  [AVISO CRÍTICO DE COMPILAÇÃO]");
+  console.warn("O motor de automação (vaivarrer-bot.exe) não foi compilado ou é apenas um placeholder dummy (<= 1KB).");
+  console.warn("O executável 'vaivarrer.exe' tem menos de 50MB, indicando que NÃO contém o bot embutido.");
+  console.warn("A aplicação instalada por este instalador NÃO conseguirá executar a automação sem o bot compilado!");
+  console.warn("Recomendação: execute 'node scripts/build-bot.js' antes de compilar o instalador.\n");
+} else {
+  console.log("✅ Motor de automação verificado para inclusão no instalador.");
+}
+
 console.log(`[1/2] Using Inno Setup Compiler: ${isccExe}`);
 console.log(`[2/2] Compiling Installer v${cleanVersion}...`);
 

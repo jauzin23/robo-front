@@ -4,6 +4,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -160,4 +161,52 @@ func (s *Service) StopAlert() {
 			w.Flash(false)
 		}
 	}
+}
+
+func (s *Service) PreflightCheck(hwnd int) PreflightResult {
+	// 1. Check window exists and is visible
+	if hwnd != 0 {
+		vis, _, _ := procIsWindowVisible.Call(uintptr(hwnd))
+		if vis == 0 {
+			return PreflightResult{OK: false, Code: 6, Message: "Nenhuma janela do FiveM / GTA V encontrada. Inicia o jogo antes de ligar o agente."}
+		}
+	}
+
+	// 2. Check fullscreen exclusive via CitizenFX XML config
+	ok, msg := checkFullscreenExclusive()
+	if !ok {
+		return PreflightResult{OK: false, Code: 10, Message: msg}
+	}
+
+	return PreflightResult{OK: true, Code: 0, Message: "OK"}
+}
+
+func checkFullscreenExclusive() (bool, string) {
+	paths := []string{
+		filepath.Join(os.Getenv("APPDATA"), "CitizenFX", "gta5_settings.xml"),
+		filepath.Join(os.Getenv("USERPROFILE"), "Documents", "Rockstar Games", "GTA V", "settings.xml"),
+	}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		
+		if idx := strings.Index(string(data), "<Windowed"); idx >= 0 {
+			chunk := string(data)[idx:]
+			if end := strings.Index(chunk, "/>"); end >= 0 {
+				chunk = chunk[:end]
+				if strings.Contains(chunk, `value="1"`) {
+					return false, "O FiveM está em modo 'Janela' (Windowed=1). Muda no FiveM para 'Ecrã Inteiro' (Fullscreen) para evitar bloqueio pelo anti-cheat."
+				}
+				if strings.Contains(chunk, `value="2"`) {
+					return false, "O FiveM está em modo 'Janela Sem Bordas' (Windowed=2). Vai a: ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro' (Exclusive Fullscreen)."
+				}
+				if strings.Contains(chunk, `value="0"`) {
+					return true, "Ecrã Inteiro Exclusivo (Windowed=0)"
+				}
+			}
+		}
+	}
+	return true, "Configurações de ecrã OK (ficheiro XML não encontrado, assumindo compatível)"
 }

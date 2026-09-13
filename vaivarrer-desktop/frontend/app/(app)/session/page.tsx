@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Monitor, RotateCcw, Square } from "lucide-react";
 
@@ -12,6 +12,9 @@ import { NumberTicker } from "@/components/ui/number-ticker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   clienteSessaoIniciar,
+  clienteSessaoFecharAberta,
+  clienteSessaoEnviarEvento,
+  clienteSessaoTerminar,
   getClientLicenseKey,
   getClientAccessToken,
   refreshClientAccessToken,
@@ -29,7 +32,7 @@ import {
   Stop as StopBot,
   IsRunning,
 } from "@/bindings/vaivarrer-desktop/backend/bot/service";
-import { FocusWindow } from "@/bindings/vaivarrer-desktop/backend/app/service";
+import { FocusWindow, PreflightCheck } from "@/bindings/vaivarrer-desktop/backend/app/service";
 import { GetConfig } from "@/bindings/vaivarrer-desktop/backend/config/service";
 import { Events } from "@wailsio/runtime";
 
@@ -43,7 +46,9 @@ function formatElapsed(ms: number) {
 
 type SessionState =
   | "initializing"
+  | "preflight"
   | "countdown"
+  | "launching"
   | "running"
   | "stopped"
   | "error";
@@ -82,10 +87,81 @@ export default function SessionPage() {
   const [countdown, setCountdown] = useState(5);
   const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
 
+  // Timeout tolerante de inicialização (90s para acomodar PyTorch/CUDA, HWID e extração)
+  const STARTUP_TIMEOUT_SECONDS = 90;
+  const STARTUP_TIMEOUT_MS = STARTUP_TIMEOUT_SECONDS * 1000;
+
   // Refs para prevenir stale closures e garantir limpeza de recursos
   const botRunningRef = useRef(false);
   const sessionActiveRef = useRef(false);
+  const isFailedRef = useRef(false);
   const elapsedRef = useRef(0);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentSessionIdRef = useRef<string>("");
+
+  const executePreflight = useCallback(async (hwnd: number): Promise<boolean> => {
+    setSessionState("preflight");
+    try {
+      const preflight = await PreflightCheck(hwnd);
+      if (preflight && !preflight.ok) {
+        const isScreen = preflight.code === 10;
+        const isWindow = preflight.code === 6;
+        setErrorInfo({
+          code: preflight.code,
+          category: isScreen ? "screen" : isWindow ? "window" : "generic",
+          badge: isScreen
+            ? "Modo de Ecrã • Verificação"
+            : isWindow
+            ? "Janela do Jogo • Verificação"
+            : "Pré-Verificação",
+          title: isScreen
+            ? "Modo de Ecrã Incompatível no FiveM"
+            : isWindow
+            ? "Janela do Jogo Não Encontrada"
+            : "Falha na Verificação Prévia",
+          message: preflight.message,
+          steps: isScreen
+            ? [
+                {
+                  kbd: "ESC",
+                  text: "No FiveM, prime a tecla ",
+                  strong: "ESC para abrir o menu do jogo.",
+                },
+                {
+                  text: "Navega até ",
+                  strong: "Definições (Settings) → Gráficos (Graphics).",
+                },
+                {
+                  text: "No campo ",
+                  strong: "Tipo de Ecrã (Screen Type)",
+                  text2: ", seleciona ",
+                  strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
+                },
+              ]
+            : isWindow
+            ? [
+                {
+                  text: "Inicia o ",
+                  strong: "FiveM / GTA V",
+                  text2: " antes de arrancar a automação.",
+                },
+                {
+                  text: "Aguarda que o jogo carregue e clica em ",
+                  strong: "Tentar Novamente",
+                  text2: ".",
+                },
+              ]
+            : [{ text: preflight.message }],
+          hint: preflight.message,
+        });
+        setSessionState("error");
+        return false;
+      }
+    } catch (err) {
+      console.warn("PreflightCheck ignorado ou erro IPC:", err);
+    }
+    return true;
+  }, []);
 
   // 1. Carregar servidor selecionado, HWND alvo e iniciar fluxo
   useEffect(() => {
@@ -93,11 +169,12 @@ export default function SessionPage() {
 
     async function loadAndPrepare() {
       try {
+        let parsedHwnd = 0;
         if (typeof window !== "undefined") {
           const storedHwnd = sessionStorage.getItem("target_hwnd");
           const storedTitle =
             sessionStorage.getItem("target_window_title") || "";
-          const parsedHwnd = storedHwnd ? parseInt(storedHwnd, 10) : 0;
+          parsedHwnd = storedHwnd ? parseInt(storedHwnd, 10) : 0;
           setTargetHwnd(parsedHwnd);
           setTargetWindowTitle(storedTitle);
 
@@ -133,7 +210,12 @@ export default function SessionPage() {
         }
 
         setSelectedServer(current);
-        setSessionState("countdown");
+
+        const ok = await executePreflight(parsedHwnd);
+        if (!isMounted) return;
+        if (ok) {
+          setSessionState("countdown");
+        }
       } catch (err: any) {
         if (!isMounted) return;
         setErrorInfo({
@@ -236,6 +318,14 @@ export default function SessionPage() {
         });
         if (sessaoResp?.id) {
           sessionId = sessaoResp.id;
+          currentSessionIdRef.current = sessaoResp.id;
+          void clienteSessaoEnviarEvento(sessaoResp.id, "SESSION_START", {
+            server: selectedServer?.name,
+            window: windowTitleToReport,
+            target_hwnd: targetHwnd,
+            stage: "launching",
+            timestamp: new Date().toISOString(),
+          });
         }
       } catch (sessErr) {
         console.warn("Aviso ao registar sessão na API:", sessErr);
@@ -249,20 +339,41 @@ export default function SessionPage() {
         targetHwnd,
       );
 
+      isFailedRef.current = false;
       botRunningRef.current = true;
       sessionActiveRef.current = true;
 
-      setStartedAt(Date.now());
-      setElapsed(0);
-      setSessionState("running");
+      setSessionState("launching");
+
+      if (watchdogRef.current) {
+        clearTimeout(watchdogRef.current);
+      }
+      watchdogRef.current = setTimeout(() => {
+        void handleExitFailure(
+          `Timeout: o agente não respondeu em ${STARTUP_TIMEOUT_SECONDS} segundos`,
+        );
+      }, STARTUP_TIMEOUT_MS);
     } catch (err: any) {
       const errMsg = err?.message || String(err);
-      handleExitFailure(errMsg);
+      void handleExitFailure(errMsg);
     }
   }
 
   // 5. Parar o bot de forma segura
   async function handleStopBot() {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+    const activeSessionId = currentSessionIdRef.current;
+    if (activeSessionId) {
+      void clienteSessaoEnviarEvento(activeSessionId, "BOT_STOP", {
+        reason: "USER_STOP_BUTTON",
+        duration_ms: elapsedRef.current,
+        timestamp: new Date().toISOString(),
+      });
+      void clienteSessaoTerminar(activeSessionId);
+    }
     try {
       botRunningRef.current = false;
       await StopBot();
@@ -274,6 +385,11 @@ export default function SessionPage() {
       } catch (e) {
         console.error("Erro ao fechar sessão:", e);
       }
+      if (activeSessionId) {
+        await clienteSessaoFecharAberta(activeSessionId).catch(() => {});
+      } else {
+        await clienteSessaoFecharAberta().catch(() => {});
+      }
       setFinalDuration(formatElapsed(elapsed));
       setSessionState("stopped");
       sessionActiveRef.current = false;
@@ -281,18 +397,112 @@ export default function SessionPage() {
   }
 
   // 6. Conversor de erros técnicos para mensagens humanas e acionáveis
-  function handleExitFailure(
+  async function handleExitFailure(
     rawError: string,
     exitCode?: number,
     stderrTail?: string,
   ) {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+    isFailedRef.current = true;
     botRunningRef.current = false;
     sessionActiveRef.current = false;
     setFinalDuration(formatElapsed(elapsed));
 
+    // CRITICAL: Garantir fecho forçado e imediato do processo do bot no SO (evita processos órfãos)
+    try {
+      await StopBot();
+    } catch (stopErr) {
+      console.error("Erro ao forçar encerramento do processo do bot:", stopErr);
+    }
+
+    const activeSessionId = currentSessionIdRef.current;
+    if (activeSessionId) {
+      // 1. Enviar evento de crash com diagnóstico detalhado para a timeline do admin
+      await clienteSessaoEnviarEvento(activeSessionId, "BOT_CRASH", {
+        error: rawError,
+        exit_code: exitCode,
+        stderr_tail: stderrTail,
+        stage: sessionState,
+        detected_by: "desktop_ui",
+        timestamp: new Date().toISOString(),
+      });
+      // 2. Terminar a sessão na API para não ficar 'ativa' no painel
+      await clienteSessaoTerminar(activeSessionId);
+    }
+
+    // Garantir fecho imediato da sessão aberta no backend e na API
+    void CloseOpenSessionBestEffort();
+    if (activeSessionId) {
+      await clienteSessaoFecharAberta(activeSessionId).catch(() => {});
+    } else {
+      await clienteSessaoFecharAberta().catch(() => {});
+    }
+
     const combinedError = `${rawError || ""} ${stderrTail || ""}`;
+    const lowerError = combinedError.toLowerCase();
 
     if (
+      lowerError.includes("executável") ||
+      lowerError.includes("não encontrado") ||
+      lowerError.includes("vaivarrer-bot.exe") ||
+      lowerError.includes("vaivarrer-core.exe") ||
+      lowerError.includes("dummy") ||
+      lowerError.includes("placeholder")
+    ) {
+      setErrorInfo({
+        code: exitCode || 1,
+        category: "generic",
+        badge: "Instalação • Ficheiro em Falta",
+        title: "Motor do Agente Não Encontrado",
+        message:
+          "O ficheiro executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta.",
+        steps: [
+          {
+            text: "Reinstala a aplicação utilizando o ",
+            strong: "instalador oficial mais recente.",
+          },
+          {
+            text: "Verifica se o ",
+            strong: "Antivírus / Windows Defender",
+            text2: " não colocou o motor de automação em quarentena.",
+          },
+          {
+            text: "Se o problema persistir após reinstalação, contacta o suporte.",
+          },
+        ],
+        hint: "Reinstala a aplicação para repor os ficheiros em falta.",
+        rawError,
+        stderrTail,
+      });
+    } else if (
+      lowerError.includes("timeout") ||
+      lowerError.includes("não respondeu em")
+    ) {
+      setErrorInfo({
+        code: exitCode || 1,
+        category: "generic",
+        badge: "Inicialização • Timeout",
+        title: "Tempo de Resposta Esgotado",
+        message:
+          `O motor de automação não respondeu dentro do limite de ${STARTUP_TIMEOUT_SECONDS} segundos durante o arranque. O processo foi terminado com segurança.`,
+        steps: [
+          {
+            text: "Verifica se o computador está sob carga pesada de CPU ou disco.",
+          },
+          {
+            text: "Clica em ",
+            strong: "Tentar Novamente",
+            text2: " para reiniciar o agente.",
+          },
+        ],
+        hint: "Verifica a carga do sistema e tenta novamente.",
+        rawError,
+        stderrTail,
+      });
+    } else if (
       exitCode === 10 ||
       combinedError.includes("[SCREEN_ERROR]") ||
       combinedError.includes("Windowed=1") ||
@@ -503,6 +713,12 @@ export default function SessionPage() {
         if (line.includes("Tecla Q premida")) {
           userStoppedByQ = true;
         }
+        if (watchdogRef.current) {
+          clearTimeout(watchdogRef.current);
+          watchdogRef.current = null;
+          setStartedAt(Date.now());
+          setSessionState("running");
+        }
       });
 
       const offBotErr = Events.On("bot:error", (ev: any) => {
@@ -525,6 +741,10 @@ export default function SessionPage() {
       });
 
       const offBotExit = Events.On("bot:exit", (ev: any) => {
+        if (isFailedRef.current) {
+          // Se já está em estado de falha/timeout, manter ecrã de erro e não sobrepor com 'stopped'
+          return;
+        }
         const payload = unbox(ev);
         const ok = !!payload?.ok;
         const code = payload?.code;
@@ -547,6 +767,7 @@ export default function SessionPage() {
           setFinalDuration(formatElapsed(elapsedRef.current));
           setSessionState("stopped");
           void CloseOpenSessionBestEffort();
+          void clienteSessaoFecharAberta().catch(() => {});
         } else {
           isTerminatingWithError = true;
           handleExitFailure(error, code, stderrTail);
@@ -592,31 +813,58 @@ export default function SessionPage() {
   // 8. GARANTIA ABSOLUTA DE PARAGEM: Cleanup ao desmontar a página e ao fechar a janela
   useEffect(() => {
     const handleBeforeUnload = () => {
-      if (botRunningRef.current) {
-        void StopBot();
-        void CloseOpenSessionBestEffort();
+      if (watchdogRef.current) {
+        clearTimeout(watchdogRef.current);
+        watchdogRef.current = null;
       }
+      void StopBot();
+      void CloseOpenSessionBestEffort();
+      void clienteSessaoFecharAberta().catch(() => {});
     };
 
     window.addEventListener("beforeunload", handleBeforeUnload);
 
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
-      if (botRunningRef.current) {
-        void StopBot();
-        void CloseOpenSessionBestEffort();
+      if (watchdogRef.current) {
+        clearTimeout(watchdogRef.current);
+        watchdogRef.current = null;
       }
+      void StopBot();
+      void CloseOpenSessionBestEffort();
+      void clienteSessaoFecharAberta().catch(() => {});
     };
   }, []);
 
   const handleGoBack = async () => {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+    isFailedRef.current = false;
+    try {
+      await StopBot();
+    } catch (_) {}
     if (botRunningRef.current) {
       await handleStopBot();
+    } else {
+      void CloseOpenSessionBestEffort();
+      void clienteSessaoFecharAberta().catch(() => {});
     }
     router.push("/");
   };
 
-  const handleRestart = () => {
+  const handleRestart = async () => {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+    isFailedRef.current = false;
+    try {
+      await StopBot();
+    } catch (_) {}
+    void CloseOpenSessionBestEffort();
+    void clienteSessaoFecharAberta().catch(() => {});
     setCountdown(5);
     setErrorInfo(null);
     setElapsed(0);
@@ -624,7 +872,10 @@ export default function SessionPage() {
     if (targetHwnd > 0) {
       void FocusWindow(targetHwnd);
     }
-    setSessionState("countdown");
+    const ok = await executePreflight(targetHwnd);
+    if (ok) {
+      setSessionState("countdown");
+    }
   };
 
   return (
@@ -664,16 +915,20 @@ export default function SessionPage() {
       </div>
 
       <div className="w-full max-w-lg">
-        {/* ESTADO 1: INICIALIZAÇÃO */}
-        {sessionState === "initializing" && (
+        {/* ESTADO 1: INICIALIZAÇÃO E PRÉ-VERIFICAÇÃO */}
+        {(sessionState === "initializing" || sessionState === "preflight") && (
           <Card className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4">
             <Loader2 className="size-8 animate-spin text-primary opacity-80" />
             <div className="flex flex-col gap-1">
               <h3 className="text-base font-semibold text-foreground">
-                A preparar agente...
+                {sessionState === "preflight"
+                  ? "A verificar requisitos..."
+                  : "A preparar agente..."}
               </h3>
               <p className="text-xs text-muted-foreground">
-                A carregar configurações de sessão.
+                {sessionState === "preflight"
+                  ? "A verificar janela do jogo e modo de ecrã."
+                  : "A carregar configurações de sessão."}
               </p>
             </div>
           </Card>
@@ -729,6 +984,21 @@ export default function SessionPage() {
             >
               Cancelar
             </Button>
+          </Card>
+        )}
+
+        
+        {sessionState === "launching" && (
+          <Card className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4">
+            <Loader2 className="size-8 animate-spin text-primary opacity-80" />
+            <div className="flex flex-col gap-1">
+              <h3 className="text-base font-semibold text-foreground">
+                A iniciar agente...
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                A aguardar resposta do processo...
+              </p>
+            </div>
           </Card>
         )}
 

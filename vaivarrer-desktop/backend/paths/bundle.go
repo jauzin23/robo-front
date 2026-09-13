@@ -77,7 +77,7 @@ func BotExecutablePath() string {
 	}
 
 	for _, c := range candidates {
-		if fi, err := os.Stat(c); err == nil && fi.Size() > 0 {
+		if fi, err := os.Stat(c); err == nil && fi.Size() > 1024 {
 			return c
 		}
 	}

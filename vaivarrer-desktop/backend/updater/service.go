@@ -1,13 +1,15 @@
 package updater
 
 import (
-	"bufio"
 	"context"
-	"encoding/hex"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +17,10 @@ import (
 	"vaivarrer-desktop/backend/config"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/updater"
 )
+
+//go:embed build/bin/vaivarrer-updater.exe
+var embeddedUpdater []byte
 
 // ReleaseAsset representa um ficheiro associado a uma release do GitHub
 type ReleaseAsset struct {
@@ -37,23 +41,18 @@ type ReleaseInfo struct {
 	Assets        []ReleaseAsset `json:"assets"`
 }
 
-// VaiVarrerAPIProvider implementa a interface updater.Provider do Wails v3
 type VaiVarrerAPIProvider struct {
 	BaseURL    string
 	HTTPClient *http.Client
 }
 
-func (p *VaiVarrerAPIProvider) Name() string {
-	return "vaivarrer-api"
-}
-
-func (p *VaiVarrerAPIProvider) Check(ctx context.Context, req updater.CheckRequest) (*updater.Release, error) {
+func (p *VaiVarrerAPIProvider) Check(ctx context.Context, currentVersion string) (*ReleaseInfo, error) {
 	client := p.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 
-	cleanCurrent := strings.TrimPrefix(strings.TrimSpace(req.CurrentVersion), "v")
+	cleanCurrent := strings.TrimPrefix(strings.TrimSpace(currentVersion), "v")
 	endpoint := fmt.Sprintf("%s/updates/check?current=%s", strings.TrimRight(p.BaseURL, "/"), cleanCurrent)
 
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
@@ -84,7 +83,7 @@ func (p *VaiVarrerAPIProvider) Check(ctx context.Context, req updater.CheckReque
 		return nil, nil
 	}
 
-	// Localizar o asset do binário Wails Bare
+	// Localizar o asset do binário
 	var targetAsset *ReleaseAsset
 	for i := range info.Assets {
 		name := strings.ToLower(info.Assets[i].Name)
@@ -94,7 +93,7 @@ func (p *VaiVarrerAPIProvider) Check(ctx context.Context, req updater.CheckReque
 		}
 	}
 	if targetAsset == nil {
-		// Fallback: qualquer .exe que não seja instalador Setup
+		// Fallback
 		for i := range info.Assets {
 			name := strings.ToLower(info.Assets[i].Name)
 			if strings.HasSuffix(name, ".exe") && !strings.Contains(name, "setup") {
@@ -107,58 +106,19 @@ func (p *VaiVarrerAPIProvider) Check(ctx context.Context, req updater.CheckReque
 	if targetAsset == nil {
 		return nil, fmt.Errorf("binário executável não encontrado nos assets da release %s", info.Version)
 	}
+	info.Assets = []ReleaseAsset{*targetAsset}
 
-	rel := &updater.Release{
-		Version: strings.TrimPrefix(info.Version, "v"),
-		Name:    info.Name,
-		Notes:   info.Body,
-		Artifact: updater.Artifact{
-			Filename: targetAsset.Name,
-			Size:     targetAsset.Size,
-			Platform: "windows",
-			Arch:     "amd64",
-		},
-	}
-
-	// Tentar obter checksum SHA256 do servidor proxy
-	shaURL := fmt.Sprintf("%s/updates/sha256", strings.TrimRight(p.BaseURL, "/"))
-	shaReq, errSha := http.NewRequestWithContext(ctx, "GET", shaURL, nil)
-	if errSha == nil {
-		if shaResp, errResp := client.Do(shaReq); errResp == nil {
-			if shaResp.StatusCode == http.StatusOK {
-				scanner := bufio.NewScanner(shaResp.Body)
-				for scanner.Scan() {
-					line := strings.TrimSpace(scanner.Text())
-					parts := strings.Fields(line)
-					if len(parts) >= 2 {
-						hashStr := parts[0]
-						filePattern := strings.ToLower(parts[1])
-						if strings.Contains(filePattern, "vaivarrer") && strings.HasSuffix(filePattern, ".exe") {
-							if digestBytes, errHex := hex.DecodeString(hashStr); errHex == nil && len(digestBytes) == 32 {
-								rel.Verification = &updater.Verification{
-									DigestAlgo: "sha256",
-									Digest:     digestBytes,
-								}
-								break
-							}
-						}
-					}
-				}
-			}
-			_ = shaResp.Body.Close()
-		}
-	}
-
-	return rel, nil
+	return &info, nil
 }
 
-func (p *VaiVarrerAPIProvider) Download(ctx context.Context, r *updater.Release, dst io.Writer, onProgress func(written, total int64)) error {
+func (p *VaiVarrerAPIProvider) Download(ctx context.Context, r *ReleaseInfo, dst io.Writer, onProgress func(written, total int64)) error {
 	client := p.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Minute}
 	}
 
-	endpoint := fmt.Sprintf("%s/updates/download?filename=%s", strings.TrimRight(p.BaseURL, "/"), r.Artifact.Filename)
+	filename := r.Assets[0].Name
+	endpoint := fmt.Sprintf("%s/updates/download?filename=%s", strings.TrimRight(p.BaseURL, "/"), filename)
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return err
@@ -175,8 +135,8 @@ func (p *VaiVarrerAPIProvider) Download(ctx context.Context, r *updater.Release,
 	}
 
 	total := resp.ContentLength
-	if total <= 0 && r.Artifact.Size > 0 {
-		total = r.Artifact.Size
+	if total <= 0 && r.Assets[0].Size > 0 {
+		total = r.Assets[0].Size
 	}
 
 	pw := &progressWriter{
@@ -211,7 +171,6 @@ type Service struct {
 	config   *config.Service
 	version  string
 	apiURL   string
-	app      *application.App
 	window   *application.WebviewWindow
 	provider *VaiVarrerAPIProvider
 	isReady  bool
@@ -223,9 +182,10 @@ func New(cfg *config.Service, version string) *Service {
 		version = "v1.0.0"
 	}
 	return &Service{
-		config:  cfg,
-		version: version,
-		apiURL:  "https://vaivarrer.jauzin23.com",
+		config:   cfg,
+		version:  version,
+		apiURL:   "https://vaivarrer.jauzin23.com",
+		provider: &VaiVarrerAPIProvider{BaseURL: "https://vaivarrer.jauzin23.com"},
 	}
 }
 
@@ -241,9 +201,7 @@ func (s *Service) SetWindow(w *application.WebviewWindow) {
 }
 
 func (s *Service) SetApp(a *application.App) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.app = a
+	// Kept for backward compatibility
 }
 
 func (s *Service) GetAppVersion() string {
@@ -253,158 +211,148 @@ func (s *Service) GetAppVersion() string {
 	return s.version
 }
 
-// IsReady indica se a verificação prévia de arranque já terminou e a aplicação está no ecrã principal
 func (s *Service) IsReady() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.isReady
 }
 
-// CheckForAppUpdate verifica se há nova versão da aplicação via API proxy
-func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) (*ReleaseInfo, error) {
-	if apiURL == "" {
-		apiURL = s.apiURL
-	}
-	if currentVersion == "" {
-		currentVersion = s.GetAppVersion()
-	}
-
-	p := &VaiVarrerAPIProvider{BaseURL: apiURL}
-	rel, err := p.Check(context.Background(), updater.CheckRequest{
-		CurrentVersion: currentVersion,
-		Platform:       "windows",
-		Arch:           "amd64",
-	})
-	if err != nil {
-		return nil, err
-	}
-	if rel == nil {
-		return nil, nil
-	}
-
-	return &ReleaseInfo{
-		Version: rel.Version,
-		Name:    rel.Name,
-		Body:    rel.Notes,
-		Assets: []ReleaseAsset{
-			{
-				Name: rel.Artifact.Filename,
-				Size: rel.Artifact.Size,
-			},
-		},
-	}, nil
+func (s *Service) checkForUpdate() (*ReleaseInfo, error) {
+	return s.provider.Check(context.Background(), s.GetAppVersion())
 }
 
-// DownloadAppUpdate compatibilidade para download manual via frontend
-func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInfo) (string, error) {
-	if s.app == nil || s.app.Updater == nil {
-		return "", fmt.Errorf("updater não inicializado")
-	}
-	err := s.app.Updater.DownloadAndInstall(context.Background())
+func (s *Service) downloadUpdate(rel *ReleaseInfo) (string, error) {
+	localAppData := os.Getenv("LOCALAPPDATA")
+	updateDir := filepath.Join(localAppData, "VaiVarrer", "updates")
+	os.MkdirAll(updateDir, 0755)
+	
+	outPath := filepath.Join(updateDir, "vaivarrer-new.exe")
+	f, err := os.Create(outPath)
 	if err != nil {
 		return "", err
 	}
-	return s.app.Updater.DownloadedPath(), nil
-}
+	defer f.Close()
 
-// InstallAppUpdate aciona o reinício com substituição atómica via helper mode
-func (s *Service) InstallAppUpdate(installerPath string) error {
-	if s.app == nil || s.app.Updater == nil {
-		return fmt.Errorf("updater não inicializado")
+	app := application.Get()
+	
+	err = s.provider.Download(context.Background(), rel, f, func(written, total int64) {
+		if app != nil {
+			pct := 0
+			if total > 0 {
+				pct = int(float64(written) / float64(total) * 100)
+			}
+			app.Event.Emit("app:update:progress", map[string]any{
+				"progress":   pct,
+				"downloaded": written,
+				"total":      total,
+				"version":    rel.Version,
+			})
+		}
+	})
+
+	if err != nil {
+		return "", err
 	}
-	return s.app.Updater.Restart(context.Background())
+	return outPath, nil
 }
 
-// StartPreLaunchUpdateCheck verifica atualizações antes de abrir a janela principal.
-// O arranque inicia com a janela no tamanho splash (320x340, estilo Discord).
-// Se não houver atualização, expande suavemente para 1024x768 e entra na app.
-// Se houver atualização, descarrega automaticamente com progresso e reinicia.
+func (s *Service) applyUpdate(newExePath string) error {
+	tempUpdater := filepath.Join(os.TempDir(), "vaivarrer-updater.exe")
+	err := os.WriteFile(tempUpdater, embeddedUpdater, 0755)
+	if err != nil {
+		return err
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.Command(tempUpdater,
+		"--wait-pid", fmt.Sprintf("%d", os.Getpid()),
+		"--source", newExePath,
+		"--target", exePath,
+		"--relaunch",
+	)
+	err = cmd.Start()
+	if err != nil {
+		return err
+	}
+
+	if app := application.Get(); app != nil {
+		app.Quit()
+	} else {
+		os.Exit(0)
+	}
+	return nil
+}
+
+func (s *Service) emitReady() {
+	s.mu.Lock()
+	s.isReady = true
+	s.mu.Unlock()
+	if app := application.Get(); app != nil {
+		app.Event.Emit("app:updater:ready", nil)
+	}
+	s.mu.Lock()
+	if s.window != nil {
+		s.window.Focus()
+	}
+	s.mu.Unlock()
+}
+
 func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
-	if apiURL == "" {
-		apiURL = "https://vaivarrer.jauzin23.com"
+	if apiURL != "" {
+		s.apiURL = apiURL
+		s.provider.BaseURL = apiURL
 	}
-	s.apiURL = apiURL
-
 	go func() {
 		time.Sleep(100 * time.Millisecond)
-
-		s.mu.Lock()
-		app := s.app
-		win := s.window
-		s.mu.Unlock()
-
-		if app == nil || win == nil {
+		app := application.Get()
+		if app == nil {
+			s.emitReady()
 			return
 		}
-
-		showApp := func() {
-			time.Sleep(300 * time.Millisecond)
-			s.mu.Lock()
-			s.isReady = true
-			s.mu.Unlock()
-			app.Event.Emit("app:updater:ready", nil)
-			win.SetMinSize(380, 200)
-			win.SetResizable(true)
-			win.SetSize(1024, 768)
-			win.Center()
-			win.Focus()
-		}
-
-		if app.Updater == nil {
-			showApp()
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
-
-		rel, err := app.Updater.Check(ctx)
+		// Check for update
+		rel, err := s.checkForUpdate()
 		if err != nil || rel == nil {
-			// Sem atualização ou offline — avançar de imediato para a app
-			showApp()
+			s.emitReady()
 			return
 		}
-
-		// Atualização encontrada — descarregar com progresso na janela splash
-		app.Event.Emit("app:update:started", map[string]any{
-			"version": rel.Version,
-		})
-
-		cancelProg := app.Event.On(updater.EventDownloadProgress, func(event *application.CustomEvent) {
-			if prog, ok := event.Data.(updater.Progress); ok {
-				pct := 0
-				if prog.Total > 0 {
-					pct = int(float64(prog.Written) / float64(prog.Total) * 100)
-				}
-				app.Event.Emit("app:update:progress", map[string]any{
-					"progress":   pct,
-					"downloaded": prog.Written,
-					"total":      prog.Total,
-					"version":    rel.Version,
-				})
-			}
-		})
-		defer cancelProg()
-
-		dlCtx, dlCancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer dlCancel()
-
-		if err := app.Updater.DownloadAndInstall(dlCtx); err != nil {
-			app.Event.Emit("app:update:error", fmt.Sprintf("Falha ao atualizar: %v", err))
+		// Emit update started
+		app.Event.Emit("app:update:started", map[string]any{"version": rel.Version})
+		// Download
+		path, err := s.downloadUpdate(rel)
+		if err != nil {
+			app.Event.Emit("app:update:error", fmt.Sprintf("Falha ao descarregar: %v", err))
 			time.Sleep(2 * time.Second)
-			showApp()
+			s.emitReady()
 			return
 		}
-
-		app.Event.Emit("app:update:installing", map[string]any{
-			"version": rel.Version,
-		})
-
+		app.Event.Emit("app:update:installing", map[string]any{"version": rel.Version})
 		time.Sleep(600 * time.Millisecond)
-
-		// Substituição binária e reinício
-		_ = app.Updater.Restart(context.Background())
+		if err := s.applyUpdate(path); err != nil {
+			app.Event.Emit("app:update:error", fmt.Sprintf("Falha ao instalar: %v", err))
+			time.Sleep(2 * time.Second)
+			s.emitReady()
+		}
+		// applyUpdate quits the app, so we don't reach here on success
 	}()
+}
+
+func (s *Service) CheckForAppUpdate(apiURL, accessToken, currentVersion string) (*ReleaseInfo, error) {
+	if apiURL != "" {
+		s.provider.BaseURL = apiURL
+	}
+	return s.checkForUpdate()
+}
+
+func (s *Service) DownloadAppUpdate(apiURL, accessToken string, info *ReleaseInfo) (string, error) {
+	return s.downloadUpdate(info)
+}
+
+func (s *Service) InstallAppUpdate(installerPath string) error {
+	return s.applyUpdate(installerPath)
 }
 
 func (s *Service) CheckStatus(serverId string, latestVersion string) string {

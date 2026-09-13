@@ -1,8 +1,6 @@
 package main
 
 import (
-	"strings"
-
 	backendApp "vaivarrer-desktop/backend/app"
 	"vaivarrer-desktop/backend/auth"
 	"vaivarrer-desktop/backend/bot"
@@ -11,7 +9,6 @@ import (
 	"vaivarrer-desktop/backend/updater"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	pkgUpdater "github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 type App struct {
@@ -53,17 +50,6 @@ func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow)
 	a.Bot.OnFatalError = func() {
 		a.App.AlertFatalError()
 	}
-
-	cleanVersion := strings.TrimPrefix(strings.TrimSpace(a.version), "v")
-	apiProvider := &updater.VaiVarrerAPIProvider{
-		BaseURL: "https://vaivarrer.jauzin23.com",
-	}
-
-	_ = app.Updater.Init(pkgUpdater.Config{
-		CurrentVersion: cleanVersion,
-		Providers:      []pkgUpdater.Provider{apiProvider},
-		Window:         pkgUpdater.WindowNone,
-	})
 
 	a.Updater.SetWindow(mainWindow)
 	a.Updater.SetApp(app)

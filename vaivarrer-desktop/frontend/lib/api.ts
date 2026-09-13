@@ -227,13 +227,55 @@ export async function clienteSessaoIniciar(input: {
   return r.json();
 }
 
-export async function clienteSessaoFecharAberta() {
-  const r = await withClientAuth("/cliente/sessoes/fechar-aberta", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({}),
-  });
-  return r.json();
+export async function clienteSessaoFecharAberta(sessionId?: string) {
+  try {
+    const r = await withClientAuth("/cliente/sessoes/fechar-aberta", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(sessionId ? { sessionId } : {}),
+    });
+    return await r.json();
+  } catch (err) {
+    console.warn("Aviso ao fechar sessão aberta:", err);
+    return null;
+  }
+}
+
+export async function clienteSessaoTerminar(sessionId: string) {
+  if (!sessionId) return null;
+  try {
+    const r = await withClientAuth(`/cliente/sessoes/${sessionId}/fechar`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    return await r.json();
+  } catch {
+    return clienteSessaoFecharAberta(sessionId);
+  }
+}
+
+export async function clienteSessaoEnviarEvento(
+  sessionId: string,
+  tipo: string,
+  meta?: any,
+) {
+  if (!sessionId) return null;
+  try {
+    const r = await withClientAuth(`/cliente/sessoes/${sessionId}/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        tipo,
+        meta: meta || {},
+        ts: new Date().toISOString(),
+      }),
+    });
+    return await r.json();
+  } catch (err) {
+    console.warn("Aviso ao enviar evento de sessão:", err);
+    return null;
+  }
 }
 
 export type ClienteSessao = {

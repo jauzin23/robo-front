@@ -80,9 +80,31 @@ export function clienteSessoesRoutes({ db }) {
   });
 
   router.post("/fechar-aberta", rateLimiters.sessoes, async (req, res) => {
+    const sessionId = req.body?.sessionId;
+    if (sessionId && typeof sessionId === "string" && /^[0-9a-f-]{36}$/.test(sessionId)) {
+      await db.query(
+        `UPDATE sessoes SET fim_em = COALESCE(fim_em, now()) WHERE id = $1 AND id_utilizador = $2 AND fim_em IS NULL`,
+        [sessionId, req.auth.sub],
+      );
+    } else {
+      await db.query(
+        `UPDATE sessoes SET fim_em = COALESCE(fim_em, now()) WHERE id_utilizador = $1 AND fim_em IS NULL`,
+        [req.auth.sub],
+      );
+    }
+    return res.json({ success: true });
+  });
+
+  router.post("/:id/fechar", rateLimiters.sessoes, async (req, res) => {
+    let sessionId;
+    try {
+      sessionId = parseUuid(req.params.id, "id");
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
     await db.query(
-      `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
-      [req.auth.sub],
+      `UPDATE sessoes SET fim_em = COALESCE(fim_em, now()) WHERE id = $1 AND id_utilizador = $2 AND fim_em IS NULL`,
+      [sessionId, req.auth.sub],
     );
     return res.json({ success: true });
   });
@@ -103,7 +125,7 @@ export function clienteSessoesRoutes({ db }) {
 
     try {
       const sessao = await db.query(
-        `SELECT id, id_utilizador FROM sessoes WHERE id = $1 LIMIT 1`,
+        `SELECT id, id_utilizador, servidor, janela_processo FROM sessoes WHERE id = $1 LIMIT 1`,
         [sessionId],
       );
       if (sessao.rowCount === 0) {
@@ -128,19 +150,43 @@ export function clienteSessoesRoutes({ db }) {
         ],
       );
 
-      if (
-        tipo.trim() === "BOT_START" &&
-        meta &&
-        typeof meta.window === "string" &&
-        meta.window.trim() &&
-        meta.window.trim() !== "Desktop"
-      ) {
+      const winTitle = meta && typeof meta.window === "string" ? meta.window.trim() : "";
+      if (winTitle && winTitle !== "Desktop") {
         await db.query(
           `UPDATE sessoes 
            SET janela_processo = $1 
            WHERE id = $2 AND (janela_processo IS NULL OR janela_processo = 'Desconhecida' OR janela_processo = 'FiveM' OR janela_processo = '')`,
-          [meta.window.trim(), sessionId],
+          [winTitle, sessionId],
         ).catch((err) => console.warn("Aviso ao atualizar janela da sessão:", err));
+      }
+
+      const srvName = meta && typeof meta.server === "string" ? meta.server.trim() : "";
+      if (srvName) {
+        await db.query(
+          `UPDATE sessoes 
+           SET servidor = $1 
+           WHERE id = $2 AND (servidor IS NULL OR servidor = 'N/A' OR servidor = '')`,
+          [srvName, sessionId],
+        ).catch((err) => console.warn("Aviso ao atualizar servidor da sessão:", err));
+      }
+
+      const tipoNormalized = tipo.trim().toUpperCase();
+      if (
+        tipoNormalized === "BOT_CRASH" ||
+        tipoNormalized === "BOT_STOP" ||
+        tipoNormalized === "SESSION_END" ||
+        tipoNormalized === "SESSION_STOP" ||
+        tipoNormalized.includes("CRASH") ||
+        tipoNormalized.includes("ERROR") ||
+        tipoNormalized.includes("TIMEOUT") ||
+        tipoNormalized.includes("FATAL")
+      ) {
+        await db.query(
+          `UPDATE sessoes 
+           SET fim_em = COALESCE(fim_em, now()) 
+           WHERE id = $1 AND fim_em IS NULL`,
+          [sessionId],
+        ).catch((err) => console.warn("Aviso ao fechar sessão em crash/stop:", err));
       }
 
       return res.status(201).json(r.rows[0]);

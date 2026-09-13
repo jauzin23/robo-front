@@ -28,7 +28,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version: "stable"
+          check-latest: true
           cache-dependency-path: vaivarrer-desktop/go.sum
 
       # ─── 3. Setup Node.js ──────────────────────────────────────────────────
@@ -86,7 +87,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar torch CPU" }
           & $py -m pip install -r requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar requirements.txt" }
-          & $py -m pip install opencv-python ultralytics
+          & $py -m pip install opencv-python ultralytics pillow
           if ($LASTEXITCODE -ne 0) { throw "Falha ao assegurar opencv-python" }
           & $py -m pip install pyarmor pyinstaller pyinstaller-hooks-contrib
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar pyinstaller" }
@@ -116,6 +117,7 @@ jobs:
           Write-Host "Building desktop app for version $ver"
           & "${{ steps.setup_python.outputs.python-path }}" ../scripts/generate-icons.py
           go run ./scripts/generate-syso.go --version="$cleanVer"
+          node ../scripts/build-updater.js
           New-Item -ItemType Directory -Force -Path build/bin | Out-Null
           go build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=$ver" -o build/bin/vaivarrer.exe .
           Copy-Item build/bin/vaivarrer.exe build/bin/vaivarrer-windows-amd64.exe

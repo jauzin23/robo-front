@@ -125,7 +125,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col bg-background overflow-y-auto">
+    <div className="relative flex min-h-full w-full flex-col bg-background">
       <header
         className="absolute top-0 z-50 flex h-10 w-full items-center justify-end pr-1 pt-1 select-none"
         style={{ "--wails-draggable": "drag" } as any}

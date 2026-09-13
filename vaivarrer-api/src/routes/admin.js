@@ -143,7 +143,13 @@ export function adminRoutes({ db }) {
       const statsRes = await db.query(
         `SELECT
           COUNT(s.id)::int AS total_sessoes,
-          COUNT(s.id) FILTER (WHERE s.fim_em IS NULL)::int AS sessoes_ativas,
+          COUNT(s.id) FILTER (
+            WHERE s.fim_em IS NULL AND NOT EXISTS (
+              SELECT 1 FROM session_events se
+              WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+            )
+            AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
+          )::int AS sessoes_ativas,
           MAX(s.inicio_em) AS ultima_sessao_em,
           COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int), 0)::int AS tempo_total_segundos
          FROM sessoes s
@@ -179,8 +185,22 @@ export function adminRoutes({ db }) {
                   (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
                   'FiveM'
                 ) AS janela_processo,
-                EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
-                CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado
+                EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+                CASE
+                  WHEN s.fim_em IS NOT NULL THEN 'concluida'
+                  WHEN EXISTS (
+                    SELECT 1 FROM session_events se
+                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+                  ) THEN 'concluida'
+                  WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                  ELSE 'ativa'
+                END AS estado,
+                (EXISTS (
+                  SELECT 1 FROM session_events se
+                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%')
+                ) OR (
+                  s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
+                )) AS tem_erro
          FROM sessoes s
          WHERE s.id_utilizador = $1
          ORDER BY s.inicio_em DESC
@@ -762,7 +782,41 @@ export function adminRoutes({ db }) {
     const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
     const off = Math.max(parseInt(offset, 10) || 0, 0);
 
-    const where = ativas_only === "true" ? "WHERE s.fim_em IS NULL" : "";
+    // 1. Auto-fechar sessões que contenham eventos de crash/stop mas não tenham fim_em gravado
+    await db.query(
+      `UPDATE sessoes s
+       SET fim_em = COALESCE(
+         (SELECT se.ts FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP') ORDER BY se.ts DESC LIMIT 1),
+         now()
+       )
+       WHERE s.fim_em IS NULL AND EXISTS (
+         SELECT 1 FROM session_events se
+         WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+       )`
+    ).catch(() => {});
+
+    // 2. Auto-fechar sessões órfãs (sem qualquer evento ou telemetria há mais de 2 minutos)
+    await db.query(
+      `UPDATE sessoes s
+       SET fim_em = COALESCE(
+         (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+         s.inicio_em
+       )
+       WHERE s.fim_em IS NULL
+         AND COALESCE(
+           (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+           s.inicio_em
+         ) < now() - INTERVAL '2 minutes'`
+    ).catch(() => {});
+
+    const where = ativas_only === "true" 
+      ? `WHERE s.fim_em IS NULL 
+           AND NOT EXISTS (
+             SELECT 1 FROM session_events se
+             WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+           )
+           AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'` 
+      : "";
 
     const r = await db.query(
       `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
@@ -772,12 +826,22 @@ export function adminRoutes({ db }) {
                 'FiveM'
               ) AS janela_processo,
               u.nome_utilizador, u.id AS utilizador_id,
-              EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
-              CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado,
-              EXISTS (
+              EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+              CASE 
+                WHEN s.fim_em IS NOT NULL THEN 'concluida'
+                WHEN EXISTS (
+                  SELECT 1 FROM session_events se
+                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+                ) THEN 'concluida'
+                WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                ELSE 'ativa' 
+              END AS estado,
+              (EXISTS (
                 SELECT 1 FROM session_events se
                 WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%')
-              ) AS tem_erro,
+              ) OR (
+                s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
+              )) AS tem_erro,
               COUNT(*) OVER() AS total
        FROM sessoes s
        JOIN usuarios u ON s.id_utilizador = u.id
@@ -827,8 +891,12 @@ export function adminRoutes({ db }) {
         SELECT
           to_char(b.bucket, '${dateFormat}') AS date,
           COUNT(s.id)::int AS sessoes,
-          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL)::int AS concluidas,
-          COUNT(s.id) FILTER (WHERE s.fim_em IS NULL)::int AS ativas
+          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL OR EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')) OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes')::int AS concluidas,
+          COUNT(s.id) FILTER (
+            WHERE s.fim_em IS NULL 
+            AND NOT EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP'))
+            AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
+          )::int AS ativas
         FROM time_buckets b
         LEFT JOIN sessoes s ON date_trunc('${truncUnit}', s.inicio_em) = b.bucket
         GROUP BY b.bucket
@@ -881,6 +949,20 @@ export function adminRoutes({ db }) {
   router.get("/sessoes/:id/events", async (req, res) => {
     const { id } = req.params;
     try {
+      // Auto-fechar se estiver órfã ou contiver evento de erro/crash
+      await db.query(
+        `UPDATE sessoes s
+         SET fim_em = COALESCE(
+           (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+           s.inicio_em
+         )
+         WHERE s.id = $1 AND s.fim_em IS NULL AND (
+           EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP'))
+           OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
+         )`,
+        [id],
+      ).catch(() => {});
+
       const s = await db.query(
         `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
                 COALESCE(
@@ -889,8 +971,16 @@ export function adminRoutes({ db }) {
                   'FiveM'
                 ) AS janela_processo,
                 u.nome_utilizador, u.id AS utilizador_id,
-                EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
-                CASE WHEN s.fim_em IS NULL THEN 'ativa' ELSE 'concluida' END AS estado
+                EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+                CASE 
+                  WHEN s.fim_em IS NOT NULL THEN 'concluida'
+                  WHEN EXISTS (
+                    SELECT 1 FROM session_events se
+                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+                  ) THEN 'concluida'
+                  WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                  ELSE 'ativa' 
+                END AS estado
          FROM sessoes s
          JOIN usuarios u ON s.id_utilizador = u.id
          WHERE s.id = $1

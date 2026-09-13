@@ -16,8 +16,8 @@ var assets embed.FS
 //go:embed build/appicon.png
 var appIcon []byte
 
-// Version é injetada em tempo de compilação pelo CI/CD via ldflags (ex: -X main.Version=v1.0.0)
-var Version = "v0.1.13"
+// Version é injetada em tempo de build via ldflags (-X main.Version=vX.Y.Z)
+var Version = "v0.1.14"
 
 func createAssetHandler(assets embed.FS) http.Handler {
 	subFS, err := fs.Sub(assets, "frontend/out")
@@ -90,17 +90,19 @@ func main() {
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "VaiVarrer",
-		Width:            320,
-		Height:           340,
-		MinWidth:         320,
-		MinHeight:        340,
-		DisableResize:    true,
+		Width:            1024,
+		Height:           768,
+		MinWidth:         380,
+		MinHeight:        200,
+		DisableResize:    false,
 		Hidden:           false,
-		Frameless:        true,
-		BackgroundColour: application.NewRGBA(17, 18, 20, 255),
+		Frameless:                  true,
+		BackgroundColour:           application.NewRGBA(17, 18, 20, 255),
+		DefaultContextMenuDisabled: true,
+		DevToolsEnabled:            false,
 		Windows: application.WindowsWindow{
 			Theme:            application.Dark,
-			ResizeDebounceMS: 0,
+			ResizeDebounceMS: 10,
 		},
 	})
 

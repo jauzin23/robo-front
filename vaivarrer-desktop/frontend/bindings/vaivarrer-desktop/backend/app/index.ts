@@ -7,5 +7,6 @@ export {
 };
 
 export {
-    WindowEntry
+    WindowEntry,
+    PreflightResult
 } from "./models";

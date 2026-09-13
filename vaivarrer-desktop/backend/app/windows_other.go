@@ -18,3 +18,7 @@ func (s *Service) FocusWindow(hwnd uintptr) bool {
 
 func (s *Service) AlertFatalError() {}
 func (s *Service) StopAlert() {}
+
+func (s *Service) PreflightCheck(hwnd int) PreflightResult {
+	return PreflightResult{OK: true, Code: 0, Message: "OK (non-Windows)"}
+}
