@@ -144,7 +144,7 @@ export async function uploadLogo(file: File): Promise<{ url: string; filename: s
 }
 
 /**
- * Upload de modelo PyTorch (.pt) com progresso em tempo real
+ * Upload de modelo neural (.onnx ou .pt) com progresso em tempo real
  */
 export async function uploadModelWithProgress(
   serverId: string,

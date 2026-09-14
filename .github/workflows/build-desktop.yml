@@ -87,8 +87,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar torch CPU" }
           & $py -m pip install -r requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar requirements.txt" }
-          & $py -m pip install opencv-python ultralytics pillow
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao assegurar opencv-python" }
+          & $py -m pip install opencv-python ultralytics pillow onnxruntime
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao assegurar dependencias de visao" }
           & $py -m pip install pyarmor pyinstaller pyinstaller-hooks-contrib
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar pyinstaller" }
         shell: pwsh

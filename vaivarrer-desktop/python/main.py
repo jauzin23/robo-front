@@ -73,6 +73,90 @@ except ImportError as e:
     sys.stderr.flush()
     sys.exit(3)
 
+try:
+    import onnxruntime as ort
+except ImportError:
+    ort = None
+
+
+# ─── Motor de Inferência ONNX Runtime (Leve, Rápido & 100% em RAM) ────────────
+
+class OnnxYoloModel:
+    """
+    Motor de inferência nativo ONNX Runtime (CPU/AVX2).
+    Elimina o overhead do PyTorch/Ultralytics e carrega 100% a partir de bytes em RAM.
+    """
+
+    def __init__(self, model_bytes_or_path: Any):
+        if ort is None:
+            raise RuntimeError("onnxruntime não está instalado.")
+
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.intra_op_num_threads = min(4, os.cpu_count() or 4)
+
+        if isinstance(model_bytes_or_path, (bytes, bytearray)):
+            self.session = ort.InferenceSession(
+                model_bytes_or_path, sess_options=opts, providers=["CPUExecutionProvider"]
+            )
+        else:
+            self.session = ort.InferenceSession(
+                str(model_bytes_or_path), sess_options=opts, providers=["CPUExecutionProvider"]
+            )
+
+        self.input_name = self.session.get_inputs()[0].name
+        shape = self.session.get_inputs()[0].shape
+        self.img_size = shape[2] if len(shape) >= 4 and isinstance(shape[2], int) else 640
+
+    def predict_raw(
+        self, frame: np.ndarray, conf: float = 0.5, iou: float = 0.45, scale: float = 1.0
+    ) -> List[Tuple[float, Tuple[int, int, int, int]]]:
+        h, w = frame.shape[:2]
+        blob = cv2.dnn.blobFromImage(
+            frame, 1.0 / 255.0, (self.img_size, self.img_size), swapRB=True, crop=False
+        )
+        outputs = self.session.run(None, {self.input_name: blob})[0]
+        preds = np.transpose(outputs[0], (1, 0))
+        boxes = preds[:, :4]
+        scores = preds[:, 4:]
+        max_scores = np.max(scores, axis=1)
+
+        mask = max_scores >= conf
+        if not np.any(mask):
+            return []
+
+        fb = boxes[mask]
+        fs = max_scores[mask]
+        xf = w / self.img_size
+        yf = h / self.img_size
+        x1 = (fb[:, 0] - fb[:, 2] / 2.0) * xf
+        y1 = (fb[:, 1] - fb[:, 3] / 2.0) * yf
+        bw = fb[:, 2] * xf
+        bh = fb[:, 3] * yf
+
+        boxes_nms = np.stack([x1, y1, bw, bh], axis=1).tolist()
+        indices = cv2.dnn.NMSBoxes(boxes_nms, fs.tolist(), conf, iou)
+
+        raw_detections: List[Tuple[float, Tuple[int, int, int, int]]] = []
+        if len(indices) > 0:
+            for idx in indices.flatten():
+                box_x1 = int(round(float(x1[idx]) / scale))
+                box_y1 = int(round(float(y1[idx]) / scale))
+                box_x2 = int(round((float(x1[idx]) + float(bw[idx])) / scale))
+                box_y2 = int(round((float(y1[idx]) + float(bh[idx])) / scale))
+                raw_detections.append(
+                    (
+                        float(fs[idx]),
+                        (
+                            box_x1,
+                            box_y1,
+                            box_x2,
+                            box_y2,
+                        ),
+                    )
+                )
+        return raw_detections
+
 print("[LOADING] Módulos carregados com sucesso.", flush=True)
 
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
@@ -588,7 +672,7 @@ log.addHandler(TelemetryLogHandler())
 
 # ─── Desencriptação do Modelo 100% em RAM & Handshake Seguro ───────────────────
 
-def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
+def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> Any:
     session_key = base64.b64decode(session_key_b64)
     raw_payload = base64.b64decode(payload_b64)
     nonce = raw_payload[:12]
@@ -597,6 +681,19 @@ def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
     aesgcm = AESGCM(session_key)
     decrypted = aesgcm.decrypt(nonce, ciphertext, None)
 
+    # 1. Deteção de formato: ficheiros .pt do PyTorch começam com zip 'PK\x03\x04'
+    is_pytorch = len(decrypted) >= 4 and decrypted[:4] == b"PK\x03\x04"
+    if not is_pytorch and ort is not None:
+        try:
+            log.info("[INFO] Modelo em formato ONNX detetado. A inicializar com ONNX Runtime em RAM...")
+            model = OnnxYoloModel(decrypted)
+            del decrypted, session_key, raw_payload
+            gc.collect()
+            return model
+        except Exception as e:
+            log.warning("[AVISO] Falha ao carregar modelo ONNX em memória (%s). A tentar fallback PyTorch...", e)
+
+    # 2. Carregamento PyTorch (.pt)
     buf = io.BytesIO(decrypted)
     weights = torch.load(buf, map_location="cpu")
 
@@ -613,7 +710,7 @@ def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
     return model
 
 
-def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
+def load_session_and_model_from_stdin() -> Tuple[Any, Dict[str, Any]]:
     print("[LOADING] A aguardar credenciais de sessão...", flush=True)
     log.info("[INFO] A aguardar payload encriptado via stdin...")
     try:
@@ -654,16 +751,21 @@ def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
         sys.exit(3)
 
 
-def load_model_dev() -> Tuple[YOLO, Dict[str, Any]]:
-    candidates = [
-        getattr(sys, "_MEIPASS", "") and os.path.join(sys._MEIPASS, DEV_MODEL_PATH),
-        os.path.join(os.path.dirname(__file__), DEV_MODEL_PATH),
-        os.path.join(os.path.dirname(sys.executable), DEV_MODEL_PATH),
-        os.path.join(os.path.expandvars(r"%LOCALAPPDATA%\VaiVarrer\bin"), DEV_MODEL_PATH),
-        os.path.join(os.getcwd(), DEV_MODEL_PATH),
-        os.path.join(os.getcwd(), "vaivarrer-desktop", "python", DEV_MODEL_PATH),
-        os.path.join(r"C:\PROGRAMATION\robo-front\vaivarrer-desktop\python", DEV_MODEL_PATH),
+def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
+    dev_names = ["best.onnx", "best.pt", DEV_MODEL_PATH]
+    candidates = []
+    base_dirs = [
+        os.path.dirname(__file__),
+        os.path.dirname(sys.executable),
+        os.path.expandvars(r"%LOCALAPPDATA%\VaiVarrer\bin"),
+        os.getcwd(),
+        os.path.join(os.getcwd(), "vaivarrer-desktop", "python"),
+        r"C:\PROGRAMATION\robo-front\vaivarrer-desktop\python",
     ]
+    for d in base_dirs:
+        for name in dev_names:
+            candidates.append(os.path.join(d, name))
+
     model_path = None
     for c in candidates:
         if c and os.path.exists(c):
@@ -671,10 +773,14 @@ def load_model_dev() -> Tuple[YOLO, Dict[str, Any]]:
             break
 
     if not model_path:
-        sys.stderr.write(f"[MODEL_ERROR] Modelo '{DEV_MODEL_PATH}' não encontrado no pacote ou caminhos locais.\n")
+        sys.stderr.write("[MODEL_ERROR] Nenhum modelo local (best.onnx ou best.pt) encontrado para modo dev.\n")
         sys.exit(3)
-    log.info("[INFO] A carregar modelo: %s", model_path)
-    model = YOLO(model_path)
+
+    log.info("[INFO] A carregar modelo dev: %s", model_path)
+    if model_path.endswith(".onnx") and ort is not None:
+        model = OnnxYoloModel(model_path)
+    else:
+        model = YOLO(model_path)
     return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev"}
 
 # ─── Validação de HWID, Licença & Heartbeat ───────────────────────────────────
@@ -931,30 +1037,35 @@ def inference_thread(model):
             small_frame = cv2.resize(data.frame, (0, 0), fx=scale, fy=scale)
             orig_h, orig_w = data.frame.shape[:2]
 
-            results = model(
-                small_frame,
-                conf=CONFIDENCE_THRESHOLD,
-                iou=YOLO_IOU,
-                imgsz=YOLO_IMG_SIZE,
-                verbose=False,
-            )
+            if hasattr(model, "predict_raw"):
+                raw_detections = model.predict_raw(
+                    small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
+                )
+            else:
+                results = model(
+                    small_frame,
+                    conf=CONFIDENCE_THRESHOLD,
+                    iou=YOLO_IOU,
+                    imgsz=YOLO_IMG_SIZE,
+                    verbose=False,
+                )
 
-            raw_detections = []
-            for r in results:
-                for box in r.boxes:
-                    conf = float(box.conf.item())
-                    x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
-                    raw_detections.append(
-                        (
-                            conf,
+                raw_detections = []
+                for r in results:
+                    for box in r.boxes:
+                        conf = float(box.conf.item())
+                        x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
+                        raw_detections.append(
                             (
-                                int(round(x1 / scale)),
-                                int(round(y1 / scale)),
-                                int(round(x2 / scale)),
-                                int(round(y2 / scale)),
-                            ),
+                                conf,
+                                (
+                                    int(round(x1 / scale)),
+                                    int(round(y1 / scale)),
+                                    int(round(x2 / scale)),
+                                    int(round(y2 / scale)),
+                                ),
+                            )
                         )
-                    )
 
             best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
 

@@ -11,6 +11,7 @@ ai-trainer/build/
 dist/
 dist-obf/
 *.spec
+!vaivarrer-desktop/python/vaivarrer-bot.spec
 *.egg-info/
 .eggs/
 pip-wheel-metadata/
@@ -57,9 +58,12 @@ desktop.ini
 # === AGENTS ===
 .agents/
 
-# === MODELOS AI (produção) ===
+# === MODELOS AI (produção / dev) ===
 vaivarrer-desktop/python/best.pt
+vaivarrer-desktop/python/best.onnx
 vaivarrer-desktop/python/yolov8n.pt
+vaivarrer-desktop/backend/bot/bin/best.pt
+vaivarrer-desktop/backend/bot/bin/best.onnx
 
 # === AI TREINO - outputs temporários ===
 ai-trainer/runs/

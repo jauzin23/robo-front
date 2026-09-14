@@ -48,8 +48,8 @@ function getPythonExe() {
 const pythonExe = getPythonExe();
 console.log(`[1/3] Using Python: ${pythonExe}`);
 
-console.log('🔍 Checking Python dependencies (cv2, ultralytics, torch, mss, win32gui, cryptography)...');
-let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography; print("DEPS_OK")'], {
+console.log('🔍 Checking Python dependencies (cv2, ultralytics, torch, mss, win32gui, cryptography, onnxruntime)...');
+let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
   cwd: pythonDir,
   encoding: 'utf8',
   shell: false
@@ -58,9 +58,9 @@ if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS
   console.log('⚠️ Missing Python dependencies detected. Running automatic pip install fallback...');
   spawnSync(pythonExe, ['-m', 'pip', 'install', 'torch', 'torchvision', '--index-url', 'https://download.pytorch.org/whl/cpu'], { cwd: pythonDir, stdio: 'inherit' });
   spawnSync(pythonExe, ['-m', 'pip', 'install', '-r', path.join(pythonDir, 'requirements.txt')], { cwd: pythonDir, stdio: 'inherit' });
-  spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'ultralytics'], { cwd: pythonDir, stdio: 'inherit' });
+  spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'ultralytics', 'onnxruntime'], { cwd: pythonDir, stdio: 'inherit' });
 
-  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography; print("DEPS_OK")'], {
+  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
     cwd: pythonDir,
     encoding: 'utf8',
     shell: false
@@ -75,14 +75,6 @@ console.log('✅ Python dependencies verified successfully.');
 
 if (!fs.existsSync(botBinDir)) {
   fs.mkdirSync(botBinDir, { recursive: true });
-}
-
-// Em checkouts limpos de CI (onde python/best.pt está no .gitignore mas bot/bin/best.pt está no git)
-const modelInBotBin = path.join(botBinDir, 'best.pt');
-const modelInPython = path.join(pythonDir, 'best.pt');
-if (!fs.existsSync(modelInPython) && fs.existsSync(modelInBotBin)) {
-  fs.copyFileSync(modelInBotBin, modelInPython);
-  console.log(`📦 Modelo dev sincronizado para o diretório Python: ${modelInPython}`);
 }
 
 process.env.ULTRALYTICS_AUTOINSTALL = 'False';
@@ -159,11 +151,13 @@ if (fs.existsSync(targetExe)) {
       fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-core.exe'));
       console.log(`🚀 Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
 
-      const devModel = path.join(pythonDir, 'best.pt');
-      if (fs.existsSync(devModel)) {
-        fs.copyFileSync(devModel, path.join(appDataBin, 'best.pt'));
-        fs.copyFileSync(devModel, path.join(botBinDir, 'best.pt'));
-        console.log(`📦 Modelo dev best.pt copiado para a pasta bin.`);
+      for (const mName of ['best.onnx', 'best.pt']) {
+        const devModel = path.join(pythonDir, mName);
+        if (fs.existsSync(devModel)) {
+          fs.copyFileSync(devModel, path.join(appDataBin, mName));
+          console.log(`📦 Modelo dev ${mName} sincronizado para ${appDataBin}`);
+          break;
+        }
       }
     }
   } catch (err) {

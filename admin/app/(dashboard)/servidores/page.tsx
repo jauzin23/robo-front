@@ -1224,7 +1224,7 @@ export default function ServidoresPage() {
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-foreground">
-                    Ficheiro .pt
+                    Ficheiro (.onnx / .pt)
                   </label>
                   <div className="flex items-center gap-3">
                     <label className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-3 text-xs text-primary font-medium hover:bg-primary/10 cursor-pointer transition-colors">
@@ -1232,7 +1232,7 @@ export default function ServidoresPage() {
                       <span>
                         {createModelFile
                           ? `${createModelFile.name} (${(createModelFile.size / (1024 * 1024)).toFixed(2)} MB)`
-                          : "Selecionar ficheiro .pt"}
+                          : "Selecionar ficheiro (.onnx ou .pt)"}
                       </span>
                       <input
                         type="file"
@@ -1381,12 +1381,12 @@ export default function ServidoresPage() {
                 <span className="text-xs font-semibold text-foreground">
                   {uploadModelFile
                     ? uploadModelFile.name
-                    : "Clique para procurar ou arraste o ficheiro .pt aqui"}
+                    : "Clique para procurar ou arraste o ficheiro (.onnx ou .pt) aqui"}
                 </span>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {uploadModelFile
                     ? `Tamanho: ${(uploadModelFile.size / (1024 * 1024)).toFixed(2)} MB`
-                    : "Formatos suportados: .pt, .pth, .onnx (máx. 500MB)"}
+                    : "Formatos suportados: .onnx (recomendado), .pt, .pth (máx. 500MB)"}
                 </p>
               </div>
               <input

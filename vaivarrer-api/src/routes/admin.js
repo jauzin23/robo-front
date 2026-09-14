@@ -677,11 +677,11 @@ export function adminRoutes({ db }) {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // UPLOAD DE MODELOS (.pt)
+  // UPLOAD DE MODELOS (.onnx / .pt)
   // ══════════════════════════════════════════════════════════════════════════
 
   // POST /admin/servidores/:serverId/modelos/upload
-  // Recebe o ficheiro .pt em raw body, encripta e guarda no volume.
+  // Recebe o ficheiro .onnx (preferencial) ou .pt em raw body, encripta e guarda no volume.
   router.post("/servidores/:serverId/modelos/upload", async (req, res) => {
     const { serverId } = req.params;
     const { version } = req.query;

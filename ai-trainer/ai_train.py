@@ -36,3 +36,18 @@ if __name__ == "__main__":
         warmup_epochs=5,
         cos_lr=True,       # Cosine learning rate decay
     )
+
+    # ─── Auto-exportação para ONNX (formato de produção de alta velocidade) ───
+    print("\n📦 A exportar modelo treinado para ONNX de alta performance...")
+    best_weights = script_dir / "runs" / "detect" / "train" / "weights" / "best.pt"
+    export_target = best_weights if best_weights.exists() else model
+    try:
+        if isinstance(export_target, Path):
+            yolo_export = YOLO(str(export_target))
+            onnx_path = yolo_export.export(format="onnx", imgsz=640, simplify=True)
+        else:
+            onnx_path = export_target.export(format="onnx", imgsz=640, simplify=True)
+        print(f"✅ Modelo ONNX gerado com sucesso: {onnx_path}")
+        print("💡 Carrega este ficheiro .onnx no painel de administração.")
+    except Exception as e:
+        print(f"⚠️ Não foi possível auto-exportar para ONNX: {e}")
