@@ -104,12 +104,35 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	serverId := cfg.SelectedServerId
 
-	// 1. Pedir payload encriptado ao backend (modelo .pt encriptado com chave one-time)
-	modelPayload, err := s.fetchModelPayload(apiURL, accessToken, serverId)
-	if err != nil {
-		s.reportCrashToAPI(1, "Falha ao obter modelo encriptado da API", err.Error(), sessionId, apiURL, accessToken)
+	// 1. Obter modelo da API e preparar executável em paralelo para acelerar o arranque
+	var (
+		modelPayload map[string]any
+		modelErr     error
+		botExe       string
+		exeErr       error
+		wgPre        sync.WaitGroup
+	)
+	wgPre.Add(2)
+	go func() {
+		defer wgPre.Done()
+		modelPayload, modelErr = s.fetchModelPayload(apiURL, accessToken, serverId)
+	}()
+	go func() {
+		defer wgPre.Done()
+		botExe, exeErr = s.ensureExecutable()
+	}()
+	wgPre.Wait()
+
+	if modelErr != nil {
+		s.reportCrashToAPI(1, "Falha ao obter modelo encriptado da API", modelErr.Error(), sessionId, apiURL, accessToken)
 		s.closeSessionAPI(sessionId, apiURL, accessToken)
-		return fmt.Errorf("falha ao obter modelo: %v", err)
+		return fmt.Errorf("falha ao obter modelo: %v", modelErr)
+	}
+
+	if exeErr != nil {
+		s.reportCrashToAPI(1, "Executável do motor de automação não encontrado", exeErr.Error(), sessionId, apiURL, accessToken)
+		s.closeSessionAPI(sessionId, apiURL, accessToken)
+		return fmt.Errorf("executável do bot não encontrado: %w", exeErr)
 	}
 
 	// Anexar metadados de sessão ao payload stdin privado
@@ -124,15 +147,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		modelPayload["target_hwnd"] = targetHwnd
 	}
 
-	// 2. Localizar ou extrair executável do bot (embedded ou externo)
-	botExe, err := s.ensureExecutable()
-	if err != nil {
-		s.reportCrashToAPI(1, "Executável do motor de automação não encontrado", err.Error(), sessionId, apiURL, accessToken)
-		s.closeSessionAPI(sessionId, apiURL, accessToken)
-		return fmt.Errorf("executável do bot não encontrado: %w", err)
-	}
-
-	// 3. Lançar o subprocess sem expor credenciais na CLI
+	// 2. Lançar o subprocess sem expor credenciais na CLI
 	cmd := exec.Command(botExe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
@@ -159,7 +174,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	s.cmd = cmd
 	s.mu.Unlock()
 
-	s.emit("bot:log", "[INFO] Bot iniciado.")
+	s.emit("bot:log", "[LOADING] Processo do motor iniciado. A carregar componentes...")
 
 	// 4. Enviar payload encriptado e metadados via stdin (100% privado)
 	go func() {

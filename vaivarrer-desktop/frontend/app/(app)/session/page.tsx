@@ -32,7 +32,10 @@ import {
   Stop as StopBot,
   IsRunning,
 } from "@/bindings/vaivarrer-desktop/backend/bot/service";
-import { FocusWindow, PreflightCheck } from "@/bindings/vaivarrer-desktop/backend/app/service";
+import {
+  FocusWindow,
+  PreflightCheck,
+} from "@/bindings/vaivarrer-desktop/backend/app/service";
 import { GetConfig } from "@/bindings/vaivarrer-desktop/backend/config/service";
 import { Events } from "@wailsio/runtime";
 
@@ -84,7 +87,10 @@ export default function SessionPage() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(3);
+  const [startupMessage, setStartupMessage] = useState<string>(
+    "A preparar motor de automação...",
+  );
   const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
 
   // Timeout tolerante de inicialização (90s para acomodar PyTorch/CUDA, HWID e extração)
@@ -99,69 +105,72 @@ export default function SessionPage() {
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionIdRef = useRef<string>("");
 
-  const executePreflight = useCallback(async (hwnd: number): Promise<boolean> => {
-    setSessionState("preflight");
-    try {
-      const preflight = await PreflightCheck(hwnd);
-      if (preflight && !preflight.ok) {
-        const isScreen = preflight.code === 10;
-        const isWindow = preflight.code === 6;
-        setErrorInfo({
-          code: preflight.code,
-          category: isScreen ? "screen" : isWindow ? "window" : "generic",
-          badge: isScreen
-            ? "Modo de Ecrã • Verificação"
-            : isWindow
-            ? "Janela do Jogo • Verificação"
-            : "Pré-Verificação",
-          title: isScreen
-            ? "Modo de Ecrã Incompatível no FiveM"
-            : isWindow
-            ? "Janela do Jogo Não Encontrada"
-            : "Falha na Verificação Prévia",
-          message: preflight.message,
-          steps: isScreen
-            ? [
-                {
-                  kbd: "ESC",
-                  text: "No FiveM, prime a tecla ",
-                  strong: "ESC para abrir o menu do jogo.",
-                },
-                {
-                  text: "Navega até ",
-                  strong: "Definições (Settings) → Gráficos (Graphics).",
-                },
-                {
-                  text: "No campo ",
-                  strong: "Tipo de Ecrã (Screen Type)",
-                  text2: ", seleciona ",
-                  strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
-                },
-              ]
-            : isWindow
-            ? [
-                {
-                  text: "Inicia o ",
-                  strong: "FiveM / GTA V",
-                  text2: " antes de arrancar a automação.",
-                },
-                {
-                  text: "Aguarda que o jogo carregue e clica em ",
-                  strong: "Tentar Novamente",
-                  text2: ".",
-                },
-              ]
-            : [{ text: preflight.message }],
-          hint: preflight.message,
-        });
-        setSessionState("error");
-        return false;
+  const executePreflight = useCallback(
+    async (hwnd: number): Promise<boolean> => {
+      setSessionState("preflight");
+      try {
+        const preflight = await PreflightCheck(hwnd);
+        if (preflight && !preflight.ok) {
+          const isScreen = preflight.code === 10;
+          const isWindow = preflight.code === 6;
+          setErrorInfo({
+            code: preflight.code,
+            category: isScreen ? "screen" : isWindow ? "window" : "generic",
+            badge: isScreen
+              ? "Modo de Ecrã • Verificação"
+              : isWindow
+                ? "Janela do Jogo • Verificação"
+                : "Pré-Verificação",
+            title: isScreen
+              ? "Modo de Ecrã Incompatível no FiveM"
+              : isWindow
+                ? "Janela do Jogo Não Encontrada"
+                : "Falha na Verificação Prévia",
+            message: preflight.message,
+            steps: isScreen
+              ? [
+                  {
+                    kbd: "ESC",
+                    text: "No FiveM, prime a tecla ",
+                    strong: "ESC para abrir o menu do jogo.",
+                  },
+                  {
+                    text: "Navega até ",
+                    strong: "Definições (Settings) → Gráficos (Graphics).",
+                  },
+                  {
+                    text: "No campo ",
+                    strong: "Tipo de Ecrã (Screen Type)",
+                    text2: ", seleciona ",
+                    strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
+                  },
+                ]
+              : isWindow
+                ? [
+                    {
+                      text: "Inicia o ",
+                      strong: "FiveM / GTA V",
+                      text2: " antes de arrancar a automação.",
+                    },
+                    {
+                      text: "Aguarda que o jogo carregue e clica em ",
+                      strong: "Tentar Novamente",
+                      text2: ".",
+                    },
+                  ]
+                : [{ text: preflight.message }],
+            hint: preflight.message,
+          });
+          setSessionState("error");
+          return false;
+        }
+      } catch (err) {
+        console.warn("PreflightCheck ignorado ou erro IPC:", err);
       }
-    } catch (err) {
-      console.warn("PreflightCheck ignorado ou erro IPC:", err);
-    }
-    return true;
-  }, []);
+      return true;
+    },
+    [],
+  );
 
   // 1. Carregar servidor selecionado, HWND alvo e iniciar fluxo
   useEffect(() => {
@@ -274,6 +283,7 @@ export default function SessionPage() {
   async function launchBotProcess() {
     try {
       setErrorInfo(null);
+      setStartupMessage("A contactar servidor e autenticar sessão...");
       const licenseKey = await getClientLicenseKey();
       if (!licenseKey) {
         setErrorInfo({
@@ -486,8 +496,7 @@ export default function SessionPage() {
         category: "generic",
         badge: "Inicialização • Timeout",
         title: "Tempo de Resposta Esgotado",
-        message:
-          `O motor de automação não respondeu dentro do limite de ${STARTUP_TIMEOUT_SECONDS} segundos durante o arranque. O processo foi terminado com segurança.`,
+        message: `O motor de automação não respondeu dentro do limite de ${STARTUP_TIMEOUT_SECONDS} segundos durante o arranque. O processo foi terminado com segurança.`,
         steps: [
           {
             text: "Verifica se o computador está sob carga pesada de CPU ou disco.",
@@ -713,9 +722,27 @@ export default function SessionPage() {
         if (line.includes("Tecla Q premida")) {
           userStoppedByQ = true;
         }
-        if (watchdogRef.current) {
-          clearTimeout(watchdogRef.current);
-          watchdogRef.current = null;
+
+        // Se for mensagem de progresso/carregamento, atualizar na interface
+        if (line.startsWith("[LOADING]")) {
+          const cleanMsg = line.replace(/^\[LOADING\]\s*/, "").trim();
+          if (cleanMsg) {
+            setStartupMessage(cleanMsg);
+          }
+          return;
+        }
+
+        // Transição definitiva para running APENAS quando o motor reportar prontidão
+        if (
+          line.includes("[READY]") ||
+          line.includes("[SUCESSO] Agente ativo") ||
+          line.includes("Alvo bloqueado") ||
+          line.includes("A iniciar varrimento")
+        ) {
+          if (watchdogRef.current) {
+            clearTimeout(watchdogRef.current);
+            watchdogRef.current = null;
+          }
           setStartedAt(Date.now());
           setSessionState("running");
         }
@@ -758,7 +785,9 @@ export default function SessionPage() {
           (typeof error === "string" && error.includes("0xc000041d"));
 
         const isNormalCleanExit =
-          (ok && (code === 0 || code === undefined)) || stoppedByUser || isQExit;
+          (ok && (code === 0 || code === undefined)) ||
+          stoppedByUser ||
+          isQExit;
 
         if (isNormalCleanExit && !isTerminatingWithError) {
           // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
@@ -865,7 +894,8 @@ export default function SessionPage() {
     } catch (_) {}
     void CloseOpenSessionBestEffort();
     void clienteSessaoFecharAberta().catch(() => {});
-    setCountdown(5);
+    setCountdown(3);
+    setStartupMessage("A preparar motor de automação...");
     setErrorInfo(null);
     setElapsed(0);
     setStartedAt(null);
@@ -934,12 +964,12 @@ export default function SessionPage() {
           </Card>
         )}
 
-        {/* ESTADO 2: CONTAGEM DECRESCENTE (5 segundos para Alt-Tab) */}
+        {/* ESTADO 2: CONTAGEM DECRESCENTE (3 segundos para Alt-Tab) */}
         {sessionState === "countdown" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
             <div className="flex items-center justify-center">
               <AnimatedCircularProgressBar
-                max={5}
+                max={3}
                 min={0}
                 value={countdown}
                 gaugePrimaryColor="hsl(var(--primary))"
@@ -955,16 +985,7 @@ export default function SessionPage() {
                 Dá Alt+Tab para o FiveM agora
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Muda para a janela do jogo. A automação vai assumir o controlo
-                em{" "}
-                <span className="font-bold text-foreground">
-                  <NumberTicker
-                    value={countdown}
-                    className="font-bold text-foreground inline-block"
-                  />
-                  s
-                </span>
-                .
+                Muda para a janela do jogo.
               </p>
               {targetWindowTitle && (
                 <div className="flex items-center justify-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
@@ -987,16 +1008,15 @@ export default function SessionPage() {
           </Card>
         )}
 
-        
         {sessionState === "launching" && (
           <Card className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4">
             <Loader2 className="size-8 animate-spin text-primary opacity-80" />
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5 max-w-sm">
               <h3 className="text-base font-semibold text-foreground">
                 A iniciar agente...
               </h3>
-              <p className="text-xs text-muted-foreground">
-                A aguardar resposta do processo...
+              <p className="text-xs text-muted-foreground animate-pulse leading-relaxed">
+                {startupMessage}
               </p>
             </div>
           </Card>
@@ -1069,15 +1089,6 @@ export default function SessionPage() {
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
-              <Button
-                variant="outline"
-                size="default"
-                onClick={handleGoBack}
-                className="w-full sm:w-auto text-xs h-10 px-5"
-              >
-                Voltar
-              </Button>
-
               <Button
                 size="default"
                 onClick={handleRestart}

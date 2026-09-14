@@ -101,37 +101,13 @@ try {
 } catch (_) {}
 console.log(`📦 OpenCV metadata package detected: ${opencvPkg}`);
 
-console.log('\n[2/3] Packaging directly with PyInstaller (with full cv2, torch, ultralytics collection)...');
+console.log('\n[2/3] Packaging directly with PyInstaller using optimized vaivarrer-bot.spec...');
 const pyinstallerArgs = [
   '-m', 'PyInstaller',
-  '--onefile',
-  '--name', 'vaivarrer-bot',
+  '--noconfirm',
   '--distpath', botBinDir,
   '--workpath', path.join(pythonDir, 'build_pyi'),
-  '--specpath', pythonDir,
-  ...(fs.existsSync(path.join(pythonDir, 'best.pt')) ? ['--add-data', 'best.pt;.'] : []),
-  '--collect-all', 'sympy',
-  '--hidden-import=sympy',
-  '--collect-all', 'torchvision',
-  '--hidden-import=torchvision',
-  '--collect-all', 'ultralytics',
-  '--hidden-import=ultralytics',
-  '--hidden-import=torch',
-  '--collect-all', 'cv2',
-  '--collect-binaries', 'cv2',
-  '--collect-data', 'cv2',
-  '--collect-submodules', 'cv2',
-  '--copy-metadata', opencvPkg,
-  '--hidden-import=cv2',
-  '--hidden-import=mss',
-  '--hidden-import=keyboard',
-  '--hidden-import=win32gui',
-  '--hidden-import=win32api',
-  '--hidden-import=win32con',
-  '--collect-all', 'cryptography',
-  '--hidden-import=cryptography.hazmat.primitives.ciphers.aead',
-  '--hidden-import=cryptography.hazmat.backends.openssl',
-  'main.py'
+  'vaivarrer-bot.spec'
 ];
 
 const pyinstallerRes = spawnSync(pythonExe, pyinstallerArgs, {

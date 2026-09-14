@@ -116,7 +116,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
       style={{ "--wails-draggable": "drag" } as any}
       onDoubleClick={handleHeaderDoubleClick}
     >
-      <div className="flex h-11 w-full items-center justify-between px-3 sm:px-4">
+      <div className="flex h-11 w-full items-center justify-between">
         {/* Left: Brand + Navigation */}
         <div className="flex items-center gap-3 min-w-0">
           <Link

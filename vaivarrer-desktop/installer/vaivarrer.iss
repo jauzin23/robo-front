@@ -47,7 +47,6 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\build\bin\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; Motor de automação Python (se compilado em binário externo)
 Source: "..\backend\bot\bin\{#BotExeName}"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\backend\bot\bin\{#BotExeName}"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [UninstallDelete]
 ; Limpar binários extraídos e caches da pasta privada da app

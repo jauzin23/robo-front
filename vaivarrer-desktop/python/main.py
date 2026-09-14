@@ -34,6 +34,9 @@ if sys.stderr:
     except Exception:
         pass
 
+# Feedback imediato de inicialização para a interface Wails
+print("[LOADING] A iniciar motor de automação...", flush=True)
+
 import io
 import gc
 import json
@@ -55,6 +58,8 @@ import subprocess
 import urllib.request
 import urllib.error
 
+print("[LOADING] A carregar módulos neurais e de visão...", flush=True)
+
 try:
     import cv2
     import numpy as np
@@ -67,6 +72,8 @@ except ImportError as e:
     sys.stderr.write(f"[MODEL_ERROR] Dependencia essencial em falta ou corrompida: {e}\n")
     sys.stderr.flush()
     sys.exit(3)
+
+print("[LOADING] Módulos carregados com sucesso.", flush=True)
 
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
@@ -607,6 +614,7 @@ def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> YOLO:
 
 
 def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
+    print("[LOADING] A aguardar credenciais de sessão...", flush=True)
     log.info("[INFO] A aguardar payload encriptado via stdin...")
     try:
         raw = sys.stdin.buffer.readline()
@@ -630,6 +638,7 @@ def load_session_and_model_from_stdin() -> Tuple[YOLO, Dict[str, Any]]:
             sys.exit(3)
 
         try:
+            print("[LOADING] A desencriptar modelo de IA em RAM...", flush=True)
             model = decrypt_model_in_memory(session_key, payload)
             log.info("[SUCESSO] Modelo desencriptado 100% em RAM.")
             return model, data
@@ -670,7 +679,16 @@ def load_model_dev() -> Tuple[YOLO, Dict[str, Any]]:
 
 # ─── Validação de HWID, Licença & Heartbeat ───────────────────────────────────
 
-def get_hwid() -> str:
+_cached_hwid: Optional[str] = None
+
+
+def get_hwid(hwid_hint: str = "") -> str:
+    global _cached_hwid
+    if _cached_hwid:
+        return _cached_hwid
+    if hwid_hint and str(hwid_hint).strip() and str(hwid_hint).lower() not in ("", "none", "to be filled by o.e.m.", "desktop-unknown"):
+        _cached_hwid = str(hwid_hint).strip()
+        return _cached_hwid
     try:
         cmd = (
             'powershell -NoProfile -ExecutionPolicy Bypass -Command '
@@ -680,17 +698,19 @@ def get_hwid() -> str:
         if not result or result.lower() in ("", "none", "to be filled by o.e.m."):
             sys.stderr.write("[LICENSE_ERROR] UUID de hardware inválido.\n")
             sys.exit(2)
+        _cached_hwid = result
         return result
     except Exception as e:
         sys.stderr.write(f"[LICENSE_ERROR] Falha ao obter UUID do hardware: {e}\n")
         sys.exit(2)
 
 
-def verify_license_or_exit(license_key: str, api_url: str):
+def verify_license_or_exit(license_key: str, api_url: str, hwid_hint: str = ""):
     if not license_key or not api_url:
         return
+    print("[LOADING] A validar licença com o servidor...", flush=True)
     endpoint = f"{api_url.rstrip('/')}/auth/license/verify"
-    hwid = get_hwid()
+    hwid = get_hwid(hwid_hint)
     payload = json.dumps({"chave": license_key, "hwid": hwid}).encode()
     req = urllib.request.Request(
         endpoint,
@@ -1113,9 +1133,14 @@ def main():
         model, session_data = load_model_dev()
     else:
         model, session_data = load_session_and_model_from_stdin()
-        verify_license_or_exit(session_data.get("license_key", ""), session_data.get("api_url", ""))
+        verify_license_or_exit(
+            session_data.get("license_key", ""),
+            session_data.get("api_url", ""),
+            session_data.get("hwid", ""),
+        )
 
     # 2. Localizar Janela do Jogo (prioridade: janela selecionada pelo utilizador no Wails)
+    print("[LOADING] A associar à janela do jogo...", flush=True)
     target_hwnd = args.hwnd or session_data.get("target_hwnd")
     if target_hwnd and win32gui.IsWindow(int(target_hwnd)):
         target_window = int(target_hwnd)
@@ -1162,6 +1187,7 @@ def main():
             return None
 
     # 4. Iniciar Threads de Operação
+    print("[LOADING] A iniciar threads e captura de ecrã...", flush=True)
     init_telemetry(
         session_data.get("api_url", ""),
         session_data.get("access_token", ""),
@@ -1204,7 +1230,8 @@ def main():
     })
 
     log.info("[SUCESSO] Agente ativo e a monitorizar.")
-    print("[SUCESSO] Agente ativo e a monitorizar")
+    print("[READY] Agente ativo e a monitorizar.", flush=True)
+    print("[SUCESSO] Agente ativo e a monitorizar", flush=True)
 
     stop_reason = "SHUTDOWN"
     try:
