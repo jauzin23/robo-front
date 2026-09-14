@@ -49,7 +49,7 @@ if (fs.existsSync(outExe)) {
 
 const goCmd = getGoCmd();
 run(
-  `${goCmd} build -trimpath -ldflags "-s -w" -o "${outExe}" ./cmd/updater/...`
+  `${goCmd} build -trimpath -ldflags "-s -w -H windowsgui" -o "${outExe}" ./cmd/updater/...`
 );
 
 const stat = fs.statSync(outExe);

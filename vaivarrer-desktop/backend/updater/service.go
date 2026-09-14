@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"vaivarrer-desktop/backend/config"
@@ -274,6 +275,10 @@ func (s *Service) applyUpdate(newExePath string) error {
 		"--target", exePath,
 		"--relaunch",
 	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	}
 	err = cmd.Start()
 	if err != nil {
 		return err

@@ -50,21 +50,21 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
       setReady();
     };
 
-    // Fallback: se em 2.5s não houver evento (ex: dev no browser), entra na app
-    const fallbackTimer = setTimeout(() => {
+    // Se não estiver dentro do runtime do Wails (ex: desenvolvimento web puro), avança de imediato
+    const isWails = typeof window !== "undefined" && !!(window as any).wails;
+    if (!isWails) {
       markReady();
-    }, 2500);
+      return;
+    }
 
     try {
       // Quando a verificação/atualização termina, o Go backend emite "app:updater:ready"
       const unsubReady = Events.On("app:updater:ready", () => {
-        clearTimeout(fallbackTimer);
         markReady();
       });
 
       // Atualização iniciada
       const unsubStarted = Events.On("app:update:started", (ev: any) => {
-        clearTimeout(fallbackTimer);
         const data = ev?.data ?? ev;
         setIsDownloading(true);
         setStatusText(
@@ -99,7 +99,6 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
       });
 
       return () => {
-        clearTimeout(fallbackTimer);
         unsubReady();
         unsubStarted();
         unsubProgress();
