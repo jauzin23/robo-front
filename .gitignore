@@ -59,6 +59,8 @@ desktop.ini
 .agents/
 
 # === MODELOS AI (produção / dev) ===
+*.pt
+*.onnx
 vaivarrer-desktop/python/best.pt
 vaivarrer-desktop/python/best.onnx
 vaivarrer-desktop/python/yolov8n.pt

@@ -366,13 +366,23 @@ export type ServerInfo = {
 };
 
 let cachedModels: ServerInfo[] | null = null;
+let cachedModelsTimestamp = 0;
+const MODELS_CACHE_TTL_MS = 15_000;
+
+export function clearCachedModels() {
+  cachedModels = null;
+  cachedModelsTimestamp = 0;
+}
 
 export async function getModels(forceRefresh = false): Promise<ServerInfo[]> {
-  if (!forceRefresh && cachedModels) return cachedModels;
+  const isExpired = Date.now() - cachedModelsTimestamp > MODELS_CACHE_TTL_MS;
+  if (!forceRefresh && !isExpired && cachedModels) return cachedModels;
+
   const r = await withClientAuth("/models");
   const data = await r.json();
   if (Array.isArray(data)) {
     cachedModels = data;
+    cachedModelsTimestamp = Date.now();
   }
   return data;
 }

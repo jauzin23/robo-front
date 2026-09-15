@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"vaivarrer-desktop/backend/config"
@@ -219,7 +218,9 @@ func (s *Service) IsReady() bool {
 }
 
 func (s *Service) checkForUpdate() (*ReleaseInfo, error) {
-	return s.provider.Check(context.Background(), s.GetAppVersion())
+	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	defer cancel()
+	return s.provider.Check(ctx, s.GetAppVersion())
 }
 
 func (s *Service) downloadUpdate(rel *ReleaseInfo) (string, error) {
@@ -275,10 +276,6 @@ func (s *Service) applyUpdate(newExePath string) error {
 		"--target", exePath,
 		"--relaunch",
 	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
-	}
 	err = cmd.Start()
 	if err != nil {
 		return err
@@ -296,9 +293,23 @@ func (s *Service) emitReady() {
 	s.mu.Lock()
 	s.isReady = true
 	s.mu.Unlock()
+
+	// Emissão imediata
 	if app := application.Get(); app != nil {
 		app.Event.Emit("app:updater:ready", nil)
 	}
+
+	// Re-emite periodicamente durante 4 segundos para garantir que o WebView do Next.js
+	// apanha o evento mesmo se ainda estiver a montar/hidratar o listener
+	go func() {
+		for i := 0; i < 16; i++ {
+			time.Sleep(250 * time.Millisecond)
+			if app := application.Get(); app != nil {
+				app.Event.Emit("app:updater:ready", nil)
+			}
+		}
+	}()
+
 	s.mu.Lock()
 	if s.window != nil {
 		s.window.Focus()
@@ -312,6 +323,18 @@ func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 		s.provider.BaseURL = apiURL
 	}
 	go func() {
+		// Watchdog de segurança: se ao fim de 10s não tiver havido início de download nem ready, força ready
+		watchdogDone := make(chan struct{})
+		defer close(watchdogDone)
+
+		go func() {
+			select {
+			case <-time.After(10 * time.Second):
+				s.emitReady()
+			case <-watchdogDone:
+			}
+		}()
+
 		time.Sleep(100 * time.Millisecond)
 		app := application.Get()
 		if app == nil {

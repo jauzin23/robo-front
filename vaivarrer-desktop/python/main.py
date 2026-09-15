@@ -19,10 +19,6 @@ Performance & Controlo:
 import sys
 import os
 
-# Desativar auto-update e auto-install do Ultralytics que travam no PyInstaller
-os.environ["ULTRALYTICS_AUTOINSTALL"] = "False"
-os.environ["YOLO_VERBOSE"] = "False"
-
 if sys.stdout:
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -54,7 +50,6 @@ import xml.etree.ElementTree as ET
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Optional, Tuple, List, Dict, Any
-import subprocess
 import urllib.request
 import urllib.error
 
@@ -65,18 +60,12 @@ try:
     import numpy as np
     import mss
     import win32gui
-    import torch
+    import onnxruntime as ort
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from ultralytics import YOLO
 except ImportError as e:
     sys.stderr.write(f"[MODEL_ERROR] Dependencia essencial em falta ou corrompida: {e}\n")
     sys.stderr.flush()
     sys.exit(3)
-
-try:
-    import onnxruntime as ort
-except ImportError:
-    ort = None
 
 
 # ─── Motor de Inferência ONNX Runtime (Leve, Rápido & 100% em RAM) ────────────
@@ -161,7 +150,7 @@ print("[LOADING] Módulos carregados com sucesso.", flush=True)
 
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
-DEV_MODEL_PATH = "best.pt"
+DEV_MODEL_PATH = "best.onnx"
 CONFIDENCE_THRESHOLD = 0.50   # Confiança mínima para aceitar uma deteção YOLO
 YOLO_IMG_SIZE = 640           # Resolução de inferência YOLO
 YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
@@ -681,32 +670,10 @@ def decrypt_model_in_memory(session_key_b64: str, payload_b64: str) -> Any:
     aesgcm = AESGCM(session_key)
     decrypted = aesgcm.decrypt(nonce, ciphertext, None)
 
-    # 1. Deteção de formato: ficheiros .pt do PyTorch começam com zip 'PK\x03\x04'
-    is_pytorch = len(decrypted) >= 4 and decrypted[:4] == b"PK\x03\x04"
-    if not is_pytorch and ort is not None:
-        try:
-            log.info("[INFO] Modelo em formato ONNX detetado. A inicializar com ONNX Runtime em RAM...")
-            model = OnnxYoloModel(decrypted)
-            del decrypted, session_key, raw_payload
-            gc.collect()
-            return model
-        except Exception as e:
-            log.warning("[AVISO] Falha ao carregar modelo ONNX em memória (%s). A tentar fallback PyTorch...", e)
-
-    # 2. Carregamento PyTorch (.pt)
-    buf = io.BytesIO(decrypted)
-    weights = torch.load(buf, map_location="cpu")
-
-    device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    model = YOLO(task="detect")
-    raw_model = weights["model"] if isinstance(weights, dict) and "model" in weights else weights
-    model.model = raw_model.to(device).float()
-    model.task = "detect"
-    model.overrides = {"model": "best.pt", "task": "detect"}
-
-    del decrypted, buf, session_key, raw_payload, weights
+    log.info("[INFO] Modelo em formato ONNX detetado. A inicializar com ONNX Runtime em RAM...")
+    model = OnnxYoloModel(decrypted)
+    del decrypted, session_key, raw_payload
     gc.collect()
-
     return model
 
 
@@ -752,7 +719,7 @@ def load_session_and_model_from_stdin() -> Tuple[Any, Dict[str, Any]]:
 
 
 def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
-    dev_names = ["best.onnx", "best.pt", DEV_MODEL_PATH]
+    dev_names = ["best.onnx", "atlantic_v2.onnx", DEV_MODEL_PATH]
     candidates = []
     base_dirs = [
         os.path.dirname(__file__),
@@ -761,6 +728,7 @@ def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
         os.getcwd(),
         os.path.join(os.getcwd(), "vaivarrer-desktop", "python"),
         r"C:\PROGRAMATION\robo-front\vaivarrer-desktop\python",
+        r"C:\PROGRAMATION\robo-front",
     ]
     for d in base_dirs:
         for name in dev_names:
@@ -773,51 +741,29 @@ def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
             break
 
     if not model_path:
-        sys.stderr.write("[MODEL_ERROR] Nenhum modelo local (best.onnx ou best.pt) encontrado para modo dev.\n")
+        sys.stderr.write("[MODEL_ERROR] Nenhum modelo local .onnx (best.onnx ou atlantic_v2.onnx) encontrado para modo dev.\n")
         sys.exit(3)
 
-    log.info("[INFO] A carregar modelo dev: %s", model_path)
-    if model_path.endswith(".onnx") and ort is not None:
-        model = OnnxYoloModel(model_path)
-    else:
-        model = YOLO(model_path)
-    return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev"}
+    log.info("[INFO] A carregar modelo dev ONNX: %s", model_path)
+    model = OnnxYoloModel(model_path)
+    return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev", "hwid": "dev-hwid"}
+
 
 # ─── Validação de HWID, Licença & Heartbeat ───────────────────────────────────
 
-_cached_hwid: Optional[str] = None
-
-
 def get_hwid(hwid_hint: str = "") -> str:
-    global _cached_hwid
-    if _cached_hwid:
-        return _cached_hwid
     if hwid_hint and str(hwid_hint).strip() and str(hwid_hint).lower() not in ("", "none", "to be filled by o.e.m.", "desktop-unknown"):
-        _cached_hwid = str(hwid_hint).strip()
-        return _cached_hwid
-    try:
-        cmd = (
-            'powershell -NoProfile -ExecutionPolicy Bypass -Command '
-            '"(Get-CimInstance -Class Win32_ComputerSystemProduct).UUID"'
-        )
-        result = subprocess.check_output(cmd, shell=True, timeout=5).decode().strip()
-        if not result or result.lower() in ("", "none", "to be filled by o.e.m."):
-            sys.stderr.write("[LICENSE_ERROR] UUID de hardware inválido.\n")
-            sys.exit(2)
-        _cached_hwid = result
-        return result
-    except Exception as e:
-        sys.stderr.write(f"[LICENSE_ERROR] Falha ao obter UUID do hardware: {e}\n")
-        sys.exit(2)
+        return str(hwid_hint).strip()
+    return "desktop-unknown"
 
 
-def verify_license_or_exit(license_key: str, api_url: str, hwid_hint: str = ""):
+def verify_license_or_exit(license_key: str, api_url: str, hwid: str = ""):
     if not license_key or not api_url:
         return
     print("[LOADING] A validar licença com o servidor...", flush=True)
     endpoint = f"{api_url.rstrip('/')}/auth/license/verify"
-    hwid = get_hwid(hwid_hint)
-    payload = json.dumps({"chave": license_key, "hwid": hwid}).encode()
+    clean_hwid = get_hwid(hwid)
+    payload = json.dumps({"chave": license_key, "hwid": clean_hwid}).encode()
     req = urllib.request.Request(
         endpoint,
         data=payload,
@@ -843,13 +789,13 @@ def verify_license_or_exit(license_key: str, api_url: str, hwid_hint: str = ""):
     log.info("[SUCESSO] Licença validada com sucesso.")
 
 
-def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_token: str):
+def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_token: str, hwid: str = ""):
     if not api_url or not server_id or not license_key:
         return
     INTERVAL = 60
     endpoint = f"{api_url.rstrip('/')}/models/{server_id}/heartbeat"
-    hwid = get_hwid()
-    payload = json.dumps({"chave": license_key, "hwid": hwid}).encode()
+    clean_hwid = get_hwid(hwid)
+    payload = json.dumps({"chave": license_key, "hwid": clean_hwid}).encode()
 
     headers = {
         "Content-Type": "application/json",
@@ -1037,35 +983,9 @@ def inference_thread(model):
             small_frame = cv2.resize(data.frame, (0, 0), fx=scale, fy=scale)
             orig_h, orig_w = data.frame.shape[:2]
 
-            if hasattr(model, "predict_raw"):
-                raw_detections = model.predict_raw(
-                    small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
-                )
-            else:
-                results = model(
-                    small_frame,
-                    conf=CONFIDENCE_THRESHOLD,
-                    iou=YOLO_IOU,
-                    imgsz=YOLO_IMG_SIZE,
-                    verbose=False,
-                )
-
-                raw_detections = []
-                for r in results:
-                    for box in r.boxes:
-                        conf = float(box.conf.item())
-                        x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
-                        raw_detections.append(
-                            (
-                                conf,
-                                (
-                                    int(round(x1 / scale)),
-                                    int(round(y1 / scale)),
-                                    int(round(x2 / scale)),
-                                    int(round(y2 / scale)),
-                                ),
-                            )
-                        )
+            raw_detections = model.predict_raw(
+                small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
+            )
 
             best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
 
@@ -1325,6 +1245,7 @@ def main():
                     session_data.get("api_url", ""),
                     session_data.get("server_id", ""),
                     session_data.get("access_token", ""),
+                    session_data.get("hwid", ""),
                 ),
                 daemon=True,
                 name="heartbeat",

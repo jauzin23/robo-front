@@ -282,6 +282,7 @@ export default function SessionPage() {
   // 4. Lançar o processo do bot com a janela alvo
   async function launchBotProcess() {
     try {
+      setSessionState("launching");
       setErrorInfo(null);
       setStartupMessage("A contactar servidor e autenticar sessão...");
       const licenseKey = await getClientLicenseKey();
@@ -352,8 +353,6 @@ export default function SessionPage() {
       isFailedRef.current = false;
       botRunningRef.current = true;
       sessionActiveRef.current = true;
-
-      setSessionState("launching");
 
       if (watchdogRef.current) {
         clearTimeout(watchdogRef.current);

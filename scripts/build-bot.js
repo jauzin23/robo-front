@@ -48,19 +48,18 @@ function getPythonExe() {
 const pythonExe = getPythonExe();
 console.log(`[1/3] Using Python: ${pythonExe}`);
 
-console.log('🔍 Checking Python dependencies (cv2, ultralytics, torch, mss, win32gui, cryptography, onnxruntime)...');
-let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
+console.log('🔍 Checking Python dependencies (cv2, mss, win32gui, cryptography, onnxruntime)...');
+let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
   cwd: pythonDir,
   encoding: 'utf8',
   shell: false
 });
 if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS_OK')) {
   console.log('⚠️ Missing Python dependencies detected. Running automatic pip install fallback...');
-  spawnSync(pythonExe, ['-m', 'pip', 'install', 'torch', 'torchvision', '--index-url', 'https://download.pytorch.org/whl/cpu'], { cwd: pythonDir, stdio: 'inherit' });
   spawnSync(pythonExe, ['-m', 'pip', 'install', '-r', path.join(pythonDir, 'requirements.txt')], { cwd: pythonDir, stdio: 'inherit' });
-  spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'ultralytics', 'onnxruntime'], { cwd: pythonDir, stdio: 'inherit' });
+  spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'onnxruntime'], { cwd: pythonDir, stdio: 'inherit' });
 
-  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, ultralytics, torch, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
+  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
     cwd: pythonDir,
     encoding: 'utf8',
     shell: false
@@ -151,7 +150,7 @@ if (fs.existsSync(targetExe)) {
       fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-core.exe'));
       console.log(`🚀 Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
 
-      for (const mName of ['best.onnx', 'best.pt']) {
+      for (const mName of ['best.onnx', 'atlantic_v2.onnx']) {
         const devModel = path.join(pythonDir, mName);
         if (fs.existsSync(devModel)) {
           fs.copyFileSync(devModel, path.join(appDataBin, mName));

@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"vaivarrer-desktop/backend/hwid"
 	"vaivarrer-desktop/backend/vault"
 )
 
@@ -268,18 +266,7 @@ func (s *Service) CloseOpenSessionBestEffort() error {
 	return nil
 }
 
-// GetHWID obtém o UUID do hardware via PowerShell.
+// GetHWID obtém o UUID do hardware nativamente (WMI/Registry) em milissegundos sem subprocessos.
 func (s *Service) GetHWID() string {
-	cmd := exec.Command("powershell", "-NoProfile", "-Command",
-		"(Get-CimInstance -Class Win32_ComputerSystemProduct).UUID")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	output, err := cmd.Output()
-	if err != nil {
-		return "desktop-unknown"
-	}
-	uuid := strings.TrimSpace(string(output))
-	if uuid == "" {
-		return "desktop-unknown"
-	}
-	return uuid
+	return hwid.GetHWID()
 }

@@ -14,8 +14,6 @@ binaries = []
 
 hiddenimports = [
     'onnxruntime',
-    'ultralytics',
-    'torch',
     'cv2',
     'mss',
     'keyboard',
@@ -47,12 +45,6 @@ except Exception:
 binaries += collect_dynamic_libs('cv2')
 hiddenimports += collect_submodules('cv2')
 
-# Ultralytics
-tmp_ret = collect_all('ultralytics')
-datas += tmp_ret[0]
-binaries += tmp_ret[1]
-hiddenimports += tmp_ret[2]
-
 # Cryptography
 tmp_ret = collect_all('cryptography')
 datas += tmp_ret[0]
@@ -61,8 +53,10 @@ hiddenimports += tmp_ret[2]
 
 # Exclusões agressivas de pacotes não utilizados que inflam o binário
 excludes = [
-    'sympy',
+    'torch',
     'torchvision',
+    'ultralytics',
+    'sympy',
     'matplotlib',
     'scipy',
     'pandas',
@@ -114,7 +108,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    upx_exclude=['torch*.dll', 'c10*.dll', 'fbgemm*.dll', 'asmjit*.dll', 'opencv*.dll', 'libopenblas*.dll', 'onnxruntime*.dll'],
+    upx_exclude=['opencv*.dll', 'libopenblas*.dll', 'onnxruntime*.dll'],
     runtime_tmpdir=None,
     console=True,
     disable_windowed_traceback=False,

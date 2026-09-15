@@ -23,11 +23,14 @@ export default function ServersPage() {
   const [servers, setServers] = useState<ServerInfo[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchData = async () => {
+  const fetchData = async (force = false) => {
     try {
       setLoading(true);
-      const data = await getModels();
+      const data = await getModels(force);
       setServers(data);
+      if (force) {
+        toast.success("Lista de servidores atualizada");
+      }
     } catch {
       toast.error("Erro ao carregar servidores");
     } finally {
@@ -64,7 +67,7 @@ export default function ServersPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={fetchData}
+          onClick={() => fetchData(true)}
           disabled={loading}
           className="gap-1.5 text-xs h-8"
         >

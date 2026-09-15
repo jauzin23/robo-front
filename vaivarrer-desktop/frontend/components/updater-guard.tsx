@@ -32,6 +32,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
   const [downloaded, setDownloaded] = useState(0);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [showSkip, setShowSkip] = useState(false);
   
   const { setReady } = useUpdaterContext();
 
@@ -51,20 +52,35 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
     };
 
     // Se não estiver dentro do runtime do Wails (ex: desenvolvimento web puro), avança de imediato
-    const isWails = typeof window !== "undefined" && !!(window as any).wails;
+    const isWails = typeof window !== "undefined" && !!((window as any).wails || (window as any)._wails);
     if (!isWails) {
       markReady();
       return;
     }
 
+    // Watchdog de segurança: se após 4 segundos não começou nenhum download, mostra opção de skip;
+    // se após 8 segundos continuar sem download, avança automaticamente
+    const skipTimer = setTimeout(() => {
+      setShowSkip(true);
+    }, 4000);
+
+    const autoProceedTimer = setTimeout(() => {
+      markReady();
+    }, 8000);
+
     try {
       // Quando a verificação/atualização termina, o Go backend emite "app:updater:ready"
       const unsubReady = Events.On("app:updater:ready", () => {
+        clearTimeout(skipTimer);
+        clearTimeout(autoProceedTimer);
         markReady();
       });
 
       // Atualização iniciada
       const unsubStarted = Events.On("app:update:started", (ev: any) => {
+        clearTimeout(skipTimer);
+        clearTimeout(autoProceedTimer);
+        setShowSkip(false);
         const data = ev?.data ?? ev;
         setIsDownloading(true);
         setStatusText(
@@ -76,6 +92,9 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
 
       // Progresso do download
       const unsubProgress = Events.On("app:update:progress", (ev: any) => {
+        clearTimeout(skipTimer);
+        clearTimeout(autoProceedTimer);
+        setShowSkip(false);
         const data = ev?.data ?? ev;
         if (data && typeof data.progress === "number") {
           setIsDownloading(true);
@@ -99,6 +118,8 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
       });
 
       return () => {
+        clearTimeout(skipTimer);
+        clearTimeout(autoProceedTimer);
         unsubReady();
         unsubStarted();
         unsubProgress();
@@ -107,6 +128,7 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
       };
     } catch {
       // Browser preview mode
+      markReady();
     }
   }, [isReady, setReady]);
 
@@ -154,6 +176,23 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
         )}
 
         {error && <p className="text-[11px] text-red-400 mt-1">{error}</p>}
+
+        {showSkip && !isDownloading && (
+          <button
+            type="button"
+            onClick={() => {
+              hasInitiallyChecked = true;
+              try {
+                sessionStorage.setItem("vaivarrer_updater_ready", "true");
+              } catch {}
+              setIsReady(true);
+              setReady();
+            }}
+            className="mt-2 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors underline underline-offset-4 cursor-pointer"
+          >
+            Continuar para a aplicação
+          </button>
+        )}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import { requireActiveLicense } from "../middleware/requireLicense.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { getEnv } from "../env.js";
+import { sendAdminAlert } from "../bot/index.js";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -108,6 +109,7 @@ export function modelsRoutes({ db }) {
     requireRole("cliente"),
     async (req, res) => {
       const { serverId } = req.params;
+      const { hwid } = req.body || {};
 
       try {
         // 1. Validar licença ativa e HWID
@@ -122,6 +124,28 @@ export function modelsRoutes({ db }) {
         const user = userRes.rows[0];
         if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
           return res.status(403).json({ error: "Licença expirada" });
+
+        // Validação estrita de HWID do dispositivo
+        if (hwid) {
+          if (user.hwid && user.hwid !== hwid) {
+            await sendAdminAlert(
+              "🚨 TENTATIVA DE ACESSO COM HWID DIVERGENTE",
+              `Um cliente tentou gerar o payload de execução com um HWID divergente do registado.`,
+              [
+                { name: "ID Utilizador", value: String(user.id), inline: true },
+                { name: "Servidor GTA", value: String(serverId), inline: true },
+                { name: "HWID Registado", value: `\`${user.hwid}\``, inline: false },
+                { name: "HWID Recebido", value: `\`${hwid}\``, inline: false },
+              ]
+            ).catch(() => {});
+            return res.status(403).json({ error: "Dispositivo de execução (HWID) não autorizado." });
+          }
+          if (!user.hwid) {
+            await db.query(`UPDATE usuarios SET hwid = $1 WHERE id = $2`, [hwid, user.id]);
+          }
+        } else if (user.hwid) {
+          return res.status(403).json({ error: "Identificador de hardware (HWID) em falta na requisição." });
+        }
 
         // 2. Obter modelo mais recente para este servidor
         const botRes = await db.query(

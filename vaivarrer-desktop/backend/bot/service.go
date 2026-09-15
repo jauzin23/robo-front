@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"vaivarrer-desktop/backend/config"
+	"vaivarrer-desktop/backend/hwid"
 	"vaivarrer-desktop/backend/paths"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -104,6 +106,14 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	serverId := cfg.SelectedServerId
 
+	// Obter HWID nativo da máquina de forma segura e instantânea (< 20ms)
+	curHwid := hwid.GetHWID()
+	if curHwid == "" || curHwid == "desktop-unknown" {
+		return fmt.Errorf("identificador único do dispositivo (HWID) indisponível")
+	}
+
+	s.emit("bot:log", "[LOADING] A validar identidade do dispositivo...")
+
 	// 1. Obter modelo da API e preparar executável em paralelo para acelerar o arranque
 	var (
 		modelPayload map[string]any
@@ -115,7 +125,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	wgPre.Add(2)
 	go func() {
 		defer wgPre.Done()
-		modelPayload, modelErr = s.fetchModelPayload(apiURL, accessToken, serverId)
+		s.emit("bot:log", "[LOADING] A descarregar modelo encriptado do servidor...")
+		modelPayload, modelErr = s.fetchModelPayload(apiURL, accessToken, serverId, curHwid)
 	}()
 	go func() {
 		defer wgPre.Done()
@@ -140,12 +151,15 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	modelPayload["access_token"] = accessToken
 	modelPayload["license_key"] = licenseKey
 	modelPayload["server_id"] = serverId
+	modelPayload["hwid"] = curHwid
 	if sessionId != "" {
 		modelPayload["session_id"] = sessionId
 	}
 	if targetHwnd != 0 {
 		modelPayload["target_hwnd"] = targetHwnd
 	}
+
+	s.emit("bot:log", "[LOADING] A iniciar processo do motor de automação...")
 
 	// 2. Lançar o subprocess sem expor credenciais na CLI
 	cmd := exec.Command(botExe)
@@ -278,12 +292,20 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	return nil
 }
 
-// fetchModelPayload chama POST /models/:serverId/session-payload na API.
-func (s *Service) fetchModelPayload(apiURL, accessToken, serverId string) (map[string]any, error) {
+// fetchModelPayload chama POST /models/:serverId/session-payload na API enviando o HWID validado.
+func (s *Service) fetchModelPayload(apiURL, accessToken, serverId, hwid string) (map[string]any, error) {
 	endpoint := fmt.Sprintf("%s/models/%s/session-payload", apiURL, serverId)
 
 	client := &http.Client{Timeout: 60 * time.Second}
-	req, err := http.NewRequest("POST", endpoint, bytes.NewReader([]byte("{}")))
+	bodyPayload := map[string]string{
+		"hwid": hwid,
+	}
+	bodyBytes, err := json.Marshal(bodyPayload)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -559,12 +581,35 @@ func (s *Service) ensureExecutable() (string, error) {
 		_ = os.MkdirAll(targetDir, 0755)
 		targetPath := filepath.Join(targetDir, "vaivarrer-core.exe")
 
-		// Reutilizar se já existir com o mesmo tamanho exato
-		if fi, err := os.Stat(targetPath); err == nil && fi.Size() == int64(len(embeddedBot)) {
-			return targetPath, nil
+		expectedHash := sha256.Sum256(embeddedBot)
+
+		// Verificar se o ficheiro em disco já existe e possui o mesmo hash SHA-256
+		if f, err := os.Open(targetPath); err == nil {
+			h := sha256.New()
+			if _, err := io.Copy(h, f); err == nil {
+				f.Close()
+				var diskHash [32]byte
+				copy(diskHash[:], h.Sum(nil))
+				if diskHash == expectedHash {
+					return targetPath, nil
+				}
+			} else {
+				f.Close()
+			}
 		}
 
-		// Extrair silenciosamente para a pasta privada
+		s.emit("bot:log", "[LOADING] A extrair motor de automação atualizado...")
+
+		// Extrair silenciosamente para a pasta privada (com rename atómico para evitar corrupção)
+		tmpPath := fmt.Sprintf("%s.tmp.%d", targetPath, time.Now().UnixNano())
+		if err := os.WriteFile(tmpPath, embeddedBot, 0755); err == nil {
+			_ = os.Remove(targetPath)
+			if err := os.Rename(tmpPath, targetPath); err == nil {
+				return targetPath, nil
+			}
+			_ = os.Remove(tmpPath)
+		}
+
 		if err := os.WriteFile(targetPath, embeddedBot, 0755); err != nil {
 			return "", fmt.Errorf("falha ao extrair motor embedded: %w", err)
 		}

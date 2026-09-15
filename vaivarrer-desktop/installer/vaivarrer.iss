@@ -44,9 +44,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Aplicação principal autocontida (Wails Desktop UI com bot integrado via embed)
+; NOTA: O bot já está 100% embutido dentro de vaivarrer.exe via go:embed e é extraído em tempo de execução.
+; Empacotar vaivarrer-bot.exe novamente duplicava o tamanho do instalador desnecessariamente.
 Source: "..\build\bin\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-; Motor de automação Python (se compilado em binário externo)
-Source: "..\backend\bot\bin\{#BotExeName}"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
 
 [UninstallDelete]
 ; Limpar binários extraídos e caches da pasta privada da app

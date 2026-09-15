@@ -367,10 +367,6 @@ func performSwap(waitPID int, source, target string, relaunch bool) {
 	if relaunch {
 		setStatus("A reiniciar VaiVarrer...")
 		cmd := exec.Command(target)
-		cmd.SysProcAttr = &syscall.SysProcAttr{
-			HideWindow:    true,
-			CreationFlags: 0x08000000, // CREATE_NO_WINDOW
-		}
 		_ = cmd.Start()
 	}
 }
