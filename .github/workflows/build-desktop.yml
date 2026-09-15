@@ -111,6 +111,8 @@ jobs:
       # ─── 11. Build Wails app ────────────────────────────────────────────────
       - name: Build Wails desktop app
         working-directory: vaivarrer-desktop
+        env:
+          CGO_ENABLED: "0"
         run: |
           $ver = "v${{ steps.get_version.outputs.version }}"
           $cleanVer = "${{ steps.get_version.outputs.version }}"

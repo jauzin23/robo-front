@@ -91,12 +91,15 @@ func main() {
 
 	// 2. Manifest
 	manifestPath := filepath.Join(desktopDir, "build", "windows", "wails.exe.manifest")
-	manifestData, err := os.ReadFile(manifestPath)
+	manifestBytes, err := os.ReadFile(manifestPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error reading manifest: %v\n", err)
 		os.Exit(1)
 	}
-	xmlData, err := winres.AppManifestFromXML(manifestData)
+	manifestStr := string(manifestBytes)
+	manifestStr = strings.ReplaceAll(manifestStr, "{{.Name}}", productName)
+	manifestStr = strings.ReplaceAll(manifestStr, "{{.Info.ProductVersion}}", productVer)
+	xmlData, err := winres.AppManifestFromXML([]byte(manifestStr))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error parsing manifest: %v\n", err)
 		os.Exit(1)

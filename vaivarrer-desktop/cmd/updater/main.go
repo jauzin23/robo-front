@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"syscall"
@@ -367,6 +368,7 @@ func performSwap(waitPID int, source, target string, relaunch bool) {
 	if relaunch {
 		setStatus("A reiniciar VaiVarrer...")
 		cmd := exec.Command(target)
+		cmd.Dir = filepath.Dir(target)
 		_ = cmd.Start()
 	}
 }

@@ -1,13 +1,13 @@
 {
   "name": "robo-front",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "description": "VaiVarrer Monorepo",
   "scripts": {
     "build": "node scripts/build-all.js",
     "build:all": "node scripts/build-all.js",
     "build:bot": "node scripts/build-bot.js",
-    "build:desktop": "npm --prefix vaivarrer-desktop/frontend run build && cd vaivarrer-desktop && go build -trimpath -ldflags \"-s -w -H windowsgui\" -o build/bin/vaivarrer.exe .",
+    "build:desktop": "npm --prefix vaivarrer-desktop/frontend run build && node scripts/build-updater.js && cd vaivarrer-desktop && go run ./scripts/generate-syso.go && set CGO_ENABLED=0&& go build -trimpath -ldflags \"-s -w -H windowsgui\" -o build/bin/vaivarrer.exe .",
     "build:installer": "node scripts/build-installer.js",
     "dev:desktop": "cd vaivarrer-desktop && wails3 dev",
     "dev:frontend": "cd vaivarrer-desktop/frontend && npm run dev",

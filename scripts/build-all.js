@@ -146,6 +146,7 @@ try {
     {
       cwd: desktopDir,
       stdio: "inherit",
+      env: { ...process.env, CGO_ENABLED: "0" },
     },
   );
   console.log("✅ Executável vaivarrer.exe compilado com sucesso.");

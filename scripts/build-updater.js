@@ -27,7 +27,8 @@ function getGoCmd() {
 
 function run(cmd, opts = {}) {
   console.log(`[build-updater] > ${cmd}`);
-  execSync(cmd, { stdio: "inherit", cwd: desktopDir, ...opts });
+  const env = { ...process.env, CGO_ENABLED: "0", ...opts.env };
+  execSync(cmd, { stdio: "inherit", cwd: desktopDir, ...opts, env });
 }
 
 // Garantir que o diretório de saída existe
