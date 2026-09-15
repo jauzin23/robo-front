@@ -37,6 +37,7 @@ import {
   SquareIcon,
   PlayIcon,
   EyeIcon,
+  SparklesIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -330,6 +331,9 @@ export default function SessaoTimelinePage() {
           crashesCount: 0,
           errorsCount: 0,
           lastCrashOrError: null as any,
+          initialActionsCount: null as number | null,
+          currentActionsRemaining: null as number | null,
+          actionsCollectedCount: 0,
         },
       };
     }
@@ -343,6 +347,9 @@ export default function SessaoTimelinePage() {
     let crashesCount = 0;
     let errorsCount = 0;
     let lastCrashOrError: any = null;
+    let initialActionsCount: number | null = null;
+    let currentActionsRemaining: number | null = null;
+    let actionsCollectedCount = 0;
 
     const items: ChronoItem[] = [];
     let currentSweep: GroupedSweep | null = null;
@@ -560,6 +567,30 @@ export default function SessaoTimelinePage() {
         continue;
       }
 
+      // Caso 8: ACTIONS_UPDATE (OCR de Ações Restantes / Cócós)
+      if (tipoUpper === "ACTIONS_UPDATE") {
+        const remaining = typeof meta.remaining === "number" ? meta.remaining : parseInt(meta.remaining, 10);
+        if (!isNaN(remaining)) {
+          if (initialActionsCount === null) {
+            initialActionsCount = remaining;
+          }
+          currentActionsRemaining = remaining;
+          actionsCollectedCount = Math.max(0, (initialActionsCount ?? remaining) - remaining);
+        }
+
+        const prevText = meta.previous !== undefined && meta.previous !== null ? ` (anterior: ${meta.previous})` : "";
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: `Ações Restantes: ${meta.remaining ?? "?"}${prevText}`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
       if (tipoUpper === "TIMEOUT") {
         errorsCount++;
         const desc = "Tempo Limite de Sessão / Inatividade Excedido";
@@ -636,6 +667,9 @@ export default function SessaoTimelinePage() {
         crashesCount,
         errorsCount,
         lastCrashOrError,
+        initialActionsCount,
+        currentActionsRemaining,
+        actionsCollectedCount,
       },
     };
   }, [sessao, events]);
@@ -826,7 +860,27 @@ export default function SessaoTimelinePage() {
       )}
 
       {/* ─── 2. KPI Cards da Sessão ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* Cócós / Ações Restantes (OCR) */}
+        <Card className="rounded-xl border-blue-500/30 bg-blue-500/[0.03]">
+          <CardHeader className="p-4 pb-2">
+            <CardDescription className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center justify-between">
+              <span>Cócós / Ações</span>
+              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-blue-500/30 text-blue-500 font-mono">
+                OCR
+              </Badge>
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold tabular-nums text-foreground">
+              {stats.currentActionsRemaining !== null ? stats.currentActionsRemaining : "-"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-0 text-[11px] text-muted-foreground font-mono">
+            {stats.initialActionsCount !== null
+              ? `${stats.actionsCollectedCount} recolhido(s) (início: ${stats.initialActionsCount})`
+              : "A aguardar leitura OCR"}
+          </CardContent>
+        </Card>
+
         {/* Varrimentos */}
         <Card className="rounded-xl">
           <CardHeader className="p-4 pb-2">
@@ -959,6 +1013,7 @@ export default function SessaoTimelinePage() {
               const isTarget = item.tipo.includes("TARGET");
               const isSprint = item.tipo.includes("SPRINT");
               const isAim = item.tipo.includes("AIM");
+              const isActions = item.tipo === "ACTIONS_UPDATE";
               const isCrash = item.tipo.includes("CRASH");
               const isError = item.tipo.includes("ERROR");
 
@@ -975,7 +1030,9 @@ export default function SessaoTimelinePage() {
                   <TimelineIndicator
                     side={side}
                     className={`flex items-center justify-center ${
-                      isCrash
+                      isActions
+                        ? "border-blue-500 bg-blue-500/20 text-blue-500"
+                        : isCrash
                         ? "border-destructive bg-destructive/20 text-destructive"
                         : isError
                         ? "border-amber-500 bg-amber-500/20 text-amber-500"
@@ -988,6 +1045,7 @@ export default function SessaoTimelinePage() {
                         : "border-primary/40 bg-background text-primary"
                     }`}
                   >
+                    {isActions && <SparklesIcon className="size-2 text-blue-500" />}
                     {isStart && <PlayIcon className="size-2 text-primary fill-primary" />}
                     {isStop && <SquareIcon className="size-2 text-muted-foreground fill-muted-foreground" />}
                     {isSweep && <CompassIcon className="size-2 text-primary" />}
@@ -1000,7 +1058,9 @@ export default function SessaoTimelinePage() {
                   {/* Card do Evento */}
                   <Card
                     className={`w-full border bg-card/80 transition-shadow hover:shadow-xs ${
-                      isCrash
+                      isActions
+                        ? "border-blue-500/30 bg-blue-500/[0.02]"
+                        : isCrash
                         ? "border-destructive/40 bg-destructive/[0.03]"
                         : isError
                         ? "border-amber-500/40 bg-amber-500/[0.03]"
@@ -1027,12 +1087,13 @@ export default function SessaoTimelinePage() {
                             variant={
                               isCrash || isError
                                 ? "destructive"
-                                : isTarget
+                                : isTarget || isActions
                                 ? "outline"
                                 : "secondary"
                             }
                             className={`text-[10px] font-mono ${
-                              isTarget ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" : ""
+                              isTarget ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" :
+                              isActions ? "border-blue-500/40 text-blue-600 dark:text-blue-400 bg-blue-500/10" : ""
                             }`}
                           >
                             {item.tipo}
