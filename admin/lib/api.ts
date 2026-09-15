@@ -201,3 +201,50 @@ export async function uploadModelWithProgress(
     }
   });
 }
+
+/**
+ * Descarrega o modelo neural desencriptado (.onnx ou .pt) diretamente para o computador
+ */
+export async function downloadModel(
+  serverId: string,
+  modelId: string,
+  fallbackFilename: string = "modelo"
+): Promise<void> {
+  const baseUrl = getApiUrl();
+  const url = `${baseUrl}/admin/servidores/${encodeURIComponent(serverId)}/modelos/${encodeURIComponent(modelId)}/download`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Accept: "application/octet-stream",
+    },
+  });
+
+  if (!res.ok) {
+    let errMsg = `Erro ao descarregar modelo (${res.status})`;
+    try {
+      const json = await res.json();
+      if (json.error) errMsg = json.error;
+    } catch {}
+    throw new Error(errMsg);
+  }
+
+  let filename = fallbackFilename;
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition && disposition.includes("filename=")) {
+    const match = disposition.match(/filename=["']?([^"';]+)["']?/);
+    if (match && match[1]) {
+      filename = match[1];
+    }
+  }
+
+  const blob = await res.blob();
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(blobUrl);
+}

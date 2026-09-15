@@ -8,6 +8,7 @@ import {
   apiDelete,
   uploadLogo,
   uploadModelWithProgress,
+  downloadModel,
   resolveImageUrl,
 } from "@/lib/api";
 import { copyToClipboard } from "@/lib/utils";
@@ -56,6 +57,7 @@ import {
   ListIcon,
   PencilIcon,
   FileUpIcon,
+  DownloadIcon,
   SparklesIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -184,6 +186,25 @@ export default function ServidoresPage() {
   const [deletingPermanent, setDeletingPermanent] = React.useState(false);
   const [deletingServerLoading, setDeletingServerLoading] =
     React.useState(false);
+  const [downloadingModelId, setDownloadingModelId] = React.useState<string | null>(null);
+
+  const handleDownloadModel = async (
+    serverId: string,
+    modelId: string,
+    serverName: string,
+    version: string,
+  ) => {
+    try {
+      setDownloadingModelId(modelId);
+      toast.info(`A preparar download do modelo v${version}...`);
+      await downloadModel(serverId, modelId, `${serverName}-v${version}`);
+      toast.success(`Modelo v${version} descarregado com sucesso!`);
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao descarregar modelo");
+    } finally {
+      setDownloadingModelId(null);
+    }
+  };
 
   const loadServidores = React.useCallback(async (showToast = false) => {
     try {
@@ -799,7 +820,7 @@ export default function ServidoresPage() {
                         onPress={() => openUploadModalForServer(srv)}
                         className="gap-1 text-xs text-primary border-primary/30 hover:bg-primary/5 font-medium"
                       >
-                        <UploadIcon className="size-3" /> Upload .pt
+                        <UploadIcon className="size-3" /> Upload Modelo
                       </Button>
                     </div>
 
@@ -813,7 +834,7 @@ export default function ServidoresPage() {
                           Nenhum modelo associado
                         </span>
                         <span className="text-[11px] text-muted-foreground mt-0.5">
-                          Clique ou arraste o ficheiro .pt para carregar a
+                          Clique ou arraste o ficheiro (.onnx ou .pt) para carregar a
                           versão inicial.
                         </span>
                       </div>
@@ -883,6 +904,27 @@ export default function ServidoresPage() {
                                   )}
                                 </Button>
                               )}
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                onPress={() =>
+                                  handleDownloadModel(
+                                    srv.id,
+                                    mod.id,
+                                    srv.name || srv.id,
+                                    mod.version,
+                                  )
+                                }
+                                className="text-muted-foreground hover:text-primary rounded-md"
+                                title="Descarregar Modelo Desencriptado (.onnx / .pt)"
+                                isDisabled={downloadingModelId === mod.id}
+                              >
+                                {downloadingModelId === mod.id ? (
+                                  <RotateCwIcon className="size-3.5 animate-spin text-primary" />
+                                ) : (
+                                  <DownloadIcon className="size-3.5" />
+                                )}
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="icon-xs"
@@ -1012,13 +1054,36 @@ export default function ServidoresPage() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {latest && (
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onPress={() =>
+                              handleDownloadModel(
+                                srv.id,
+                                latest.id,
+                                srv.name || srv.id,
+                                latest.version,
+                              )
+                            }
+                            className="text-muted-foreground hover:text-primary"
+                            title={`Descarregar modelo mais recente (v${latest.version})`}
+                            isDisabled={downloadingModelId === latest.id}
+                          >
+                            {downloadingModelId === latest.id ? (
+                              <RotateCwIcon className="size-3.5 animate-spin text-primary" />
+                            ) : (
+                              <DownloadIcon className="size-3.5" />
+                            )}
+                          </Button>
+                        )}
                         <Button
                           variant="outline"
                           size="xs"
                           onPress={() => openUploadModalForServer(srv)}
                           className="gap-1 text-xs text-primary"
                         >
-                          <UploadIcon className="size-3" /> .pt
+                          <UploadIcon className="size-3" /> Modelo
                         </Button>
                         <Button
                           variant="ghost"

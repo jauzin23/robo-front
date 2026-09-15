@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { randomBytes, createCipheriv, createHash } from "node:crypto";
-import { writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
+import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
+import { writeFileSync, readFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { join, extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
@@ -31,6 +31,21 @@ function encryptForStorage(plainBuffer) {
   const encrypted = Buffer.concat([cipher.update(plainBuffer), cipher.final()]);
   const authTag = cipher.getAuthTag();
   return Buffer.concat([nonce, encrypted, authTag]);
+}
+
+// ─── Desencripta buffer com AES-256-GCM usando chave derivada da env ───────────
+function decryptFromStorage(encryptedBuffer) {
+  const masterKey = Buffer.from(
+    createHash("sha256")
+      .update(process.env.JWT_SECRET ?? "change-me")
+      .digest(),
+  ); // 32 bytes
+  const nonce = encryptedBuffer.subarray(0, 12);
+  const authTag = encryptedBuffer.subarray(encryptedBuffer.length - 16);
+  const ciphertext = encryptedBuffer.subarray(12, encryptedBuffer.length - 16);
+  const decipher = createDecipheriv("aes-256-gcm", masterKey, nonce);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
 export function adminRoutes({ db }) {
@@ -771,6 +786,61 @@ export function adminRoutes({ db }) {
     }
 
     return res.json({ ok: true });
+  });
+
+  // GET /admin/servidores/:serverId/modelos/:modelId/download - Descarregar modelo desencriptado (.onnx ou .pt)
+  router.get("/servidores/:serverId/modelos/:modelId/download", async (req, res) => {
+    const { serverId, modelId } = req.params;
+
+    try {
+      const r = await db.query(
+        `SELECT sb.id, sb.version, sb.filename, sb.sha256, s.name
+         FROM server_bots sb
+         JOIN gta_servers s ON s.id = sb.server_id
+         WHERE sb.id = $1 AND sb.server_id = $2
+         LIMIT 1`,
+        [modelId, serverId],
+      );
+
+      if (r.rowCount === 0) {
+        return res.status(404).json({ error: "Modelo não encontrado" });
+      }
+
+      const { version, filename, name } = r.rows[0];
+      const filePath = join(MODELS_DIR, serverId, filename);
+
+      if (!existsSync(filePath)) {
+        return res.status(404).json({ error: "Ficheiro binário não encontrado no armazenamento" });
+      }
+
+      const encryptedBuffer = readFileSync(filePath);
+      const decryptedBuffer = decryptFromStorage(encryptedBuffer);
+
+      // Deteção inteligente de formato:
+      // - PyTorch (.pt): ficheiro zip começa com b"PK\x03\x04"
+      // - ONNX (.onnx): binário de inferência
+      const isPyTorch =
+        decryptedBuffer.length >= 4 &&
+        decryptedBuffer[0] === 0x50 &&
+        decryptedBuffer[1] === 0x4b &&
+        decryptedBuffer[2] === 0x03 &&
+        decryptedBuffer[3] === 0x04;
+
+      const ext = isPyTorch ? "pt" : "onnx";
+      const cleanServerName = (name || serverId)
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "_");
+      const downloadFilename = `${cleanServerName}-v${version}.${ext}`;
+
+      res.setHeader("Content-Disposition", `attachment; filename="${downloadFilename}"`);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Length", decryptedBuffer.length);
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      return res.send(decryptedBuffer);
+    } catch (err) {
+      console.error("Erro ao descarregar modelo:", err);
+      return res.status(500).json({ error: "Falha ao desencriptar e descarregar modelo" });
+    }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
