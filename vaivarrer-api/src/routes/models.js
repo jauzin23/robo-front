@@ -194,11 +194,20 @@ export function modelsRoutes({ db }) {
         //    O ficheiro nunca é gravado descriptografado no cliente; vai em RAM via stdin
         const { key_b64, payload_b64 } = encryptModel(plainModel);
 
-        // 7. Responder - o desktop Go passa estes dados ao Python via stdin
+        // 7. Obter configuração de OCR do servidor (crop relativo + pré-processamento)
+        //    Null se o servidor não tiver configuração definida ainda
+        const serverOcrRes = await db.query(
+          `SELECT ocr_config FROM gta_servers WHERE id = $1 LIMIT 1`,
+          [serverId],
+        );
+        const ocr_config = serverOcrRes.rows[0]?.ocr_config ?? null;
+
+        // 8. Responder - o desktop Go passa estes dados ao Python via stdin
         return res.json({
           session_key: key_b64, // chave AES-256 one-time (muda em CADA chamada)
           payload: payload_b64, // modelo encriptado com essa chave
           server_id: serverId,
+          ocr_config,           // configuração de OCR por servidor (crop + preprocessing)
           expires_in: 300, // sugestão de TTL em memória: 5 minutos
         });
       } catch (err) {

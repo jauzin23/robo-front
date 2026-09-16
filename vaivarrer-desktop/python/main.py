@@ -35,6 +35,7 @@ print("[LOADING] A iniciar motor de automação...", flush=True)
 
 import io
 import gc
+import re
 import json
 import time
 import math
@@ -66,6 +67,11 @@ except ImportError as e:
     sys.stderr.write(f"[MODEL_ERROR] Dependencia essencial em falta ou corrompida: {e}\n")
     sys.stderr.flush()
     sys.exit(3)
+
+try:
+    from rapidocr_onnxruntime import RapidOCR as _RapidOCR
+except ImportError:
+    _RapidOCR = None
 
 
 # ─── Motor de Inferência ONNX Runtime (Leve, Rápido & 100% em RAM) ────────────
@@ -150,7 +156,7 @@ print("[LOADING] Módulos carregados com sucesso.", flush=True)
 
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
-DEV_MODEL_PATH = "best.onnx"
+DEV_MODEL_PATH = "atlantic_v2.onnx"
 CONFIDENCE_THRESHOLD = 0.50   # Confiança mínima para aceitar uma deteção YOLO
 YOLO_IMG_SIZE = 640           # Resolução de inferência YOLO
 YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
@@ -184,8 +190,11 @@ SWEEP_STEP_DELAY = 0.009      # Atraso (s) entre cada subdivição do sweeping
 # ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
 CAPTURE_FPS = 30
 CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
-FRAME_STALE_SEC = 0.25        # Frame descartado se mais antigo que este threshold
-RESULT_STALE_SEC = 0.35       # Resultado descartado se mais antigo que este threshold
+FRAME_STALE_SEC = 0.65        # Tolerante a picos de inferência sem descartar frames válidos
+RESULT_STALE_SEC = 0.85       # Resultado descartado apenas se ultrapassar 850ms
+
+# Taxa de OCR (a cada 4.0s — ações restantes mudam lentamente; poupa CPU/GIL para YOLO)
+OCR_INTERVAL = 4.0            # Segundos entre verificações de OCR
 
 # ─── 6. DIRECTINPUT SCANCODES & AUTOMAÇÃO ─────────────────────────────────────
 SCANCODE_W = 0x11
@@ -436,6 +445,126 @@ class MoveCommand:
     is_sweep: bool
 
 
+# ─── Configuração de OCR por Servidor ─────────────────────────────────────────
+
+@dataclass
+class OcrConfig:
+    """
+    Configuração de OCR por servidor — valores relativos (0.0–1.0).
+    Em produção: recebida via session_data (stdin / API).
+    Em dev: valores do Atlantic RP com imagem natural (sem threshold destrutivo).
+    """
+    crop_top:      float = 0.94
+    crop_bottom:   float = 1.0
+    crop_left:     float = 0.15
+    crop_right:    float = 0.45
+    upscale:       int   = 1       # 1x dá 99% confiança e poupa CPU
+    threshold:     int   = 150
+    use_threshold: bool  = False   # False por defeito: evita inverter/destruir fundo dinâmico
+    invert:        bool  = False   # False por defeito: evita ambiente preto ruidoso
+    blur:          int   = 0
+
+
+def build_ocr_config_from_session(session_data: Dict[str, Any]) -> OcrConfig:
+    """
+    Constrói OcrConfig a partir dos dados de sessão recebidos via stdin (API).
+    Se ocr_config não existir (dev ou servidor antigo), usa defaults do Atlantic RP.
+    """
+    raw  = session_data.get("ocr_config") or {}
+    crop = raw.get("crop", {})
+    pre  = raw.get("preprocessing", {})
+    return OcrConfig(
+        crop_top      = float(crop.get("top",          0.94)),
+        crop_bottom   = float(crop.get("bottom",       1.0)),
+        crop_left     = float(crop.get("left",         0.15)),
+        crop_right    = float(crop.get("right",        0.45)),
+        upscale       = int(pre.get("upscale",         1)),
+        threshold     = int(pre.get("threshold",       150)),
+        use_threshold = bool(pre.get("use_threshold",  False)),
+        invert        = bool(pre.get("invert",         False)),
+        blur          = int(pre.get("blur",            0)),
+    )
+
+
+def preprocess_for_ocr(frame: np.ndarray, cfg: OcrConfig) -> np.ndarray:
+    """
+    Aplica crop relativo ao frame da janela.
+    Se use_threshold=False, entrega a imagem limpa e natural ao RapidOCR,
+    evitando que o ambiente 3D fique preto ou com artefactos ruidosos.
+    """
+    h, w = frame.shape[:2]
+    y1 = max(0, int(h * cfg.crop_top))
+    y2 = min(h, int(h * cfg.crop_bottom))
+    x1 = max(0, int(w * cfg.crop_left))
+    x2 = min(w, int(w * cfg.crop_right))
+    roi = frame[y1:y2, x1:x2] if (y2 > y1 and x2 > x1) else frame.copy()
+
+    # Upscale apenas se configurado > 1
+    if cfg.upscale > 1:
+        roi = cv2.resize(roi, None, fx=cfg.upscale, fy=cfg.upscale,
+                         interpolation=cv2.INTER_CUBIC)
+
+    # Imagem natural direta (RapidOCR trabalha com BGR nativo e lida com fundos dinâmicos)
+    if not cfg.use_threshold and not cfg.invert and cfg.blur <= 0:
+        return roi
+
+    # Pré-processamento legado / opcional apenas se explicitamente configurado no servidor
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi.copy()
+
+    if cfg.blur > 0:
+        k = cfg.blur if cfg.blur % 2 == 1 else cfg.blur + 1
+        gray = cv2.GaussianBlur(gray, (k, k), 0)
+
+    if cfg.use_threshold:
+        _, gray = cv2.threshold(gray, cfg.threshold, 255, cv2.THRESH_BINARY)
+
+    if cfg.invert:
+        gray = cv2.bitwise_not(gray)
+
+    return gray
+
+
+def extract_actions_number(text: str) -> Optional[int]:
+    """
+    Extrai com precisão o número de ações restantes do texto lido pelo OCR.
+    Filtra ruído, variantes ortográficas e previne captura de dígitos de 'raza0'.
+    """
+    if not text:
+        return None
+
+    clean = re.sub(r"\s+", " ", text).strip()
+
+    # Padrão 1: "Ações/Acoes [algo] restantes [separador] <NUMERO>"
+    # Aceita variações como "Acoes restantes: 640", "Acoesrestantes:638", "Acoesirestantes: 638"
+    # E para no delimitador "/" de "Razao"
+    m = re.search(
+        r"(?:ac[oõóe]+[a-z]*\s*)?restantes?\s*[:\-\s]?\s*(\d{1,5})(?:\s*[/]|\s|$)",
+        clean,
+        re.IGNORECASE,
+    )
+    if m:
+        return int(m.group(1))
+
+    # Padrão 2: Apenas "restantes [delimitador] <NUMERO>"
+    m = re.search(
+        r"restantes?\s*[:\-\s]?\s*(\d{1,5})",
+        clean,
+        re.IGNORECASE,
+    )
+    if m:
+        return int(m.group(1))
+
+    # Padrão 3: Antes da barra "/" de Razão: ex. "... 638 / Razao"
+    m = re.search(
+        r"\b(\d{1,5})\s*[/]\s*[Rr]az[aão0]",
+        clean,
+    )
+    if m:
+        return int(m.group(1))
+
+    return None
+
+
 shutdown_event = threading.Event()
 bot_active = threading.Event()
 is_moving_camera = threading.Event()
@@ -463,6 +592,8 @@ class LatestQueue:
 capture_queue = LatestQueue()
 result_queue = LatestQueue()
 move_queue = queue.Queue(maxsize=4)
+# Fila de frames para OCR — alimentada pelo capture_thread a 2 FPS (partilha de frame, sem captura extra)
+ocr_frame_queue = LatestQueue()
 
 # ─── Telemetria & Eventos de Sessão em Tempo Real (Timeline) ───────────────────
 telemetry_queue = queue.Queue(maxsize=400)
@@ -719,7 +850,8 @@ def load_session_and_model_from_stdin() -> Tuple[Any, Dict[str, Any]]:
 
 
 def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
-    dev_names = ["best.onnx", "atlantic_v2.onnx", DEV_MODEL_PATH]
+    # DEV_MODEL_PATH primeiro — garante que o modelo selecionado tem prioridade
+    dev_names = [DEV_MODEL_PATH, "best.onnx", "atlantic_v2.onnx"]
     candidates = []
     base_dirs = [
         os.path.dirname(__file__),
@@ -937,6 +1069,7 @@ def mouse_move_thread():
 
 def capture_thread(region_func):
     frame_counter = 0
+    last_ocr_push_time = 0.0  # gate para OCR a 2 FPS sem captura extra
     try:
         with mss.mss() as sct:
             while not shutdown_event.is_set():
@@ -953,9 +1086,20 @@ def capture_thread(region_func):
                     frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
                     frame_counter += 1
 
+                    ts = time.perf_counter()
+
+                    # YOLO: recebe todos os frames (30 FPS)
                     capture_queue.put(
-                        FrameData(frame=frame, frame_id=frame_counter, timestamp=time.perf_counter())
+                        FrameData(frame=frame, frame_id=frame_counter, timestamp=ts)
                     )
+
+                    # OCR: partilha o mesmo frame a cada OCR_INTERVAL segundos
+                    # Apenas se o bot NÃO estiver em aproximação ativa (poupa 100% CPU para o YOLO)
+                    if (ts - last_ocr_push_time) >= OCR_INTERVAL and not bot_active.is_set():
+                        ocr_frame_queue.put(
+                            FrameData(frame=frame, frame_id=frame_counter, timestamp=ts)
+                        )
+                        last_ocr_push_time = ts
 
                     elapsed = time.perf_counter() - t_start
                     if elapsed < CAPTURE_INTERVAL:
@@ -965,6 +1109,81 @@ def capture_thread(region_func):
                     time.sleep(0.1)
     except Exception as e:
         log.exception("[FATAL_CAPTURE_ERROR] Falha ao inicializar mss: %s", e)
+
+
+def ocr_thread(ocr_engine, ocr_cfg: OcrConfig, is_dev: bool = False):
+    """
+    Thread de OCR independente — lê frames de ocr_frame_queue a cada ~4s.
+    Não faz capturas de ecrã: reutiliza frames já capturados pelo capture_thread.
+    Imprime o número de ações restantes apenas quando o valor mudar.
+
+    Em modo dev: guarda imagens de debug em ocr_debug/ (crop original + processada).
+    """
+    last_value: Optional[int] = None
+    save_counter = 0
+
+    # Criar pasta de debug em modo dev
+    if is_dev:
+        _script_dir = os.path.dirname(os.path.abspath(__file__))
+        debug_dir = os.path.join(_script_dir, "ocr_debug")
+        os.makedirs(debug_dir, exist_ok=True)
+        print(f"[DEV] OCR debug frames a ser guardados em: {debug_dir}", flush=True)
+
+    while not shutdown_event.is_set():
+        try:
+            data: FrameData = ocr_frame_queue.get(timeout=1.0)
+            if data is None:
+                continue
+
+            h, w = data.frame.shape[:2]
+
+            # Crop relativo → imagem cortada (BGR para guardar)
+            y1 = max(0, int(h * ocr_cfg.crop_top))
+            y2 = min(h, int(h * ocr_cfg.crop_bottom))
+            x1 = max(0, int(w * ocr_cfg.crop_left))
+            x2 = min(w, int(w * ocr_cfg.crop_right))
+            cropped = data.frame[y1:y2, x1:x2] if (y2 > y1 and x2 > x1) else data.frame.copy()
+
+            # Pré-processar (mantém imagem natural e limpa por defeito)
+            processed = preprocess_for_ocr(data.frame, ocr_cfg)
+
+            # Guardar imagens de debug (modo dev)
+            if is_dev:
+                save_counter += 1
+                ts_str = f"{save_counter:05d}"
+                cv2.imwrite(os.path.join(debug_dir, f"{ts_str}_crop.png"), cropped)
+                cv2.imwrite(os.path.join(debug_dir, f"{ts_str}_processed.png"), processed)
+
+            # Correr OCR sem classificador de orientação vertical (poupa CPU)
+            result, _ = ocr_engine(processed, use_cls=False)
+
+            if result:
+                full_text = " ".join(line[1] for line in result)
+                if is_dev:
+                    print(f"[DEV][OCR] raw text: {repr(full_text)}", flush=True)
+            else:
+                full_text = ""
+                if is_dev:
+                    print("[DEV][OCR] nenhum texto detetado", flush=True)
+
+            value = extract_actions_number(full_text)
+            if value is not None and value != last_value:
+                print(f"[OCR] Ações restantes: {value}", flush=True)
+                emit_event("ACTIONS_UPDATE", {
+                    "remaining": value,
+                    "previous": last_value,
+                    "raw_text": full_text[:120],
+                })
+                last_value = value
+
+            # Dormir 3.5 segundos para libertar 100% da CPU e do GIL para o YOLO
+            time.sleep(3.5)
+
+        except queue.Empty:
+            continue
+        except Exception as e:
+            log.error("[OCR_ERROR] %s", e)
+            time.sleep(2.0)
 
 
 def inference_thread(model):
@@ -1225,6 +1444,20 @@ def main():
         session_data.get("session_id", ""),
     )
 
+    # Configuração de OCR — lida do session_data (API) ou defaults Atlantic RP em dev
+    ocr_cfg = build_ocr_config_from_session(session_data)
+
+    # Inicializar motor OCR (RapidOCR com modelos default)
+    # atlantic_v2.onnx é o modelo YOLO de deteção — NÃO é o modelo de OCR.
+    # O RapidOCR usa os seus próprios modelos internos (det + rec + cls).
+    ocr_engine = None
+    if _RapidOCR is not None:
+        try:
+            ocr_engine = _RapidOCR()
+            log.info("[INFO] Motor OCR RapidOCR inicializado.")
+        except Exception as e:
+            log.warning("[AVISO] OCR não disponível: %s", e)
+
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
@@ -1234,6 +1467,20 @@ def main():
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
         threading.Thread(target=telemetry_worker_thread, daemon=True, name="telemetry"),
     ]
+
+    # Thread de OCR — só se o motor estiver disponível
+    if ocr_engine is not None:
+        threads.append(
+            threading.Thread(
+                target=ocr_thread,
+                args=(ocr_engine, ocr_cfg, is_dev),
+                daemon=True,
+                name="ocr",
+            )
+        )
+        log.info("[INFO] Thread de OCR ativa (2 FPS, partilha frames do capture_thread).")
+    else:
+        log.warning("[AVISO] Thread de OCR não iniciada (motor indisponível).")
 
     # Heartbeat de segurança em produção
     if not is_dev and (session_data.get("license_key") or session_data.get("access_token")):

@@ -22,6 +22,7 @@ export function createPool(databaseUrl) {
       CREATE INDEX IF NOT EXISTS idx_session_events_session_id ON session_events (session_id);
       CREATE INDEX IF NOT EXISTS idx_session_events_ts         ON session_events (ts ASC);
       ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE gta_servers ADD COLUMN IF NOT EXISTS ocr_config JSONB;
     `)
     .catch((err) => {
       logger.warn({ err }, "Aviso ao verificar/criar tabela session_events");

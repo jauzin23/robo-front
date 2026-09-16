@@ -619,10 +619,10 @@ export function adminRoutes({ db }) {
     }
   });
 
-  // PATCH /admin/servidores/:id - Atualizar dados do servidor (nome, logo, estado)
+  // PATCH /admin/servidores/:id - Atualizar dados do servidor (nome, logo, estado, ocr_config)
   router.patch("/servidores/:id", async (req, res) => {
     const { id } = req.params;
-    const { name, logo_url, ativo } = req.body;
+    const { name, logo_url, ativo, ocr_config } = req.body;
 
     const updates = [];
     const params = [id];
@@ -639,6 +639,11 @@ export function adminRoutes({ db }) {
       params.push(Boolean(ativo));
       updates.push(`ativo = $${params.length}`);
     }
+    if (ocr_config !== undefined) {
+      // Aceita objeto JS diretamente (pg serializa JSONB automaticamente) ou null para limpar
+      params.push(ocr_config !== null ? ocr_config : null);
+      updates.push(`ocr_config = $${params.length}`);
+    }
 
     if (updates.length === 0) {
       return res
@@ -648,7 +653,7 @@ export function adminRoutes({ db }) {
 
     try {
       const r = await db.query(
-        `UPDATE gta_servers SET ${updates.join(", ")} WHERE id = $1 RETURNING id, name, logo_url, ativo`,
+        `UPDATE gta_servers SET ${updates.join(", ")} WHERE id = $1 RETURNING id, name, logo_url, ativo, ocr_config`,
         params,
       );
       if (r.rowCount === 0)

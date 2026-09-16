@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { apiGet } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -13,8 +12,6 @@ import {
   TimelineItem,
   TimelineSeparator,
   TimelineIndicator,
-  TimelineTitle,
-  TimelineDate,
 } from "@/components/ui/timeline";
 import {
   ArrowLeftIcon,
@@ -37,6 +34,11 @@ import {
   SquareIcon,
   PlayIcon,
   EyeIcon,
+  SparklesIcon,
+  ClockIcon,
+  TrendingDownIcon,
+  MinusIcon,
+  ActivityIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -330,6 +332,9 @@ export default function SessaoTimelinePage() {
           crashesCount: 0,
           errorsCount: 0,
           lastCrashOrError: null as any,
+          initialActionsCount: null as number | null,
+          currentActionsRemaining: null as number | null,
+          actionsCollectedCount: 0,
         },
       };
     }
@@ -343,6 +348,9 @@ export default function SessaoTimelinePage() {
     let crashesCount = 0;
     let errorsCount = 0;
     let lastCrashOrError: any = null;
+    let initialActionsCount: number | null = null;
+    let currentActionsRemaining: number | null = null;
+    let actionsCollectedCount = 0;
 
     const items: ChronoItem[] = [];
     let currentSweep: GroupedSweep | null = null;
@@ -560,6 +568,30 @@ export default function SessaoTimelinePage() {
         continue;
       }
 
+      // Caso 8: ACTIONS_UPDATE (OCR de Ações Restantes / Cócós)
+      if (tipoUpper === "ACTIONS_UPDATE") {
+        const remaining = typeof meta.remaining === "number" ? meta.remaining : parseInt(meta.remaining, 10);
+        if (!isNaN(remaining)) {
+          if (initialActionsCount === null) {
+            initialActionsCount = remaining;
+          }
+          currentActionsRemaining = remaining;
+          actionsCollectedCount = Math.max(0, (initialActionsCount ?? remaining) - remaining);
+        }
+
+        const prevText = meta.previous !== undefined && meta.previous !== null ? ` (anterior: ${meta.previous})` : "";
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: `Ações Restantes: ${meta.remaining ?? "?"}${prevText}`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
       if (tipoUpper === "TIMEOUT") {
         errorsCount++;
         const desc = "Tempo Limite de Sessão / Inatividade Excedido";
@@ -636,6 +668,9 @@ export default function SessaoTimelinePage() {
         crashesCount,
         errorsCount,
         lastCrashOrError,
+        initialActionsCount,
+        currentActionsRemaining,
+        actionsCollectedCount,
       },
     };
   }, [sessao, events]);
@@ -826,7 +861,27 @@ export default function SessaoTimelinePage() {
       )}
 
       {/* ─── 2. KPI Cards da Sessão ─────────────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* Cócós / Ações Restantes (OCR) */}
+        <Card className="rounded-xl border-blue-500/30 bg-blue-500/[0.03]">
+          <CardHeader className="p-4 pb-2">
+            <CardDescription className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center justify-between">
+              <span>Cócós / Ações</span>
+              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-blue-500/30 text-blue-500 font-mono">
+                OCR
+              </Badge>
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold tabular-nums text-foreground">
+              {stats.currentActionsRemaining !== null ? stats.currentActionsRemaining : "-"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-0 text-[11px] text-muted-foreground font-mono">
+            {stats.initialActionsCount !== null
+              ? `${stats.actionsCollectedCount} recolhido(s) (início: ${stats.initialActionsCount})`
+              : "A aguardar leitura OCR"}
+          </CardContent>
+        </Card>
+
         {/* Varrimentos */}
         <Card className="rounded-xl">
           <CardHeader className="p-4 pb-2">
@@ -931,222 +986,302 @@ export default function SessaoTimelinePage() {
         </div>
       </div>
 
-      {/* ─── 4. Timeline Cronológica Centrada (Estilo Anos) ────────────────── */}
-      <div className="rounded-2xl border bg-card/40 p-4 sm:p-8">
-        <div className="mb-6 text-center">
-          <h2 className="text-base font-semibold text-foreground">
-            Cronologia de Execução
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Marcos temporais registados pelo bot dispostos sequencialmente com sweeps agrupados.
-          </p>
+      {/* ─── 4. Timeline Cronológica Vertical ──────────────────────────────── */}
+      <div className="rounded-2xl border bg-card/40 p-4 sm:p-6">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <ActivityIcon className="size-4 text-primary" />
+              Cronologia de Execução
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {filteredChronoItems.length} eventos · sweeps agrupados · offsets relativos ao início da sessão
+            </p>
+          </div>
         </div>
 
         {filteredChronoItems.length === 0 ? (
-          <div className="py-12 text-center text-xs text-muted-foreground">
-            {loading
-              ? "A carregar telemetria..."
-              : "Nenhum evento corresponde aos filtros selecionados."}
+          <div className="py-16 text-center space-y-3">
+            <ClockIcon className="size-8 text-muted-foreground/30 mx-auto" />
+            <div className="text-sm font-medium text-muted-foreground">
+              {loading ? "A carregar telemetria..." : "Nenhum evento corresponde aos filtros selecionados."}
+            </div>
+            {!loading && filterType !== "todos" && (
+              <button
+                type="button"
+                onClick={() => setFilterType("todos")}
+                className="text-xs text-primary hover:underline underline-offset-2"
+              >
+                Ver todos os eventos
+              </button>
+            )}
           </div>
         ) : (
-          <Timeline orientation="centered" className="max-w-4xl mx-auto">
+          <Timeline orientation="vertical" className="max-w-3xl">
             {filteredChronoItems.map((item, idx) => {
-              const isEven = idx % 2 === 0;
-              const side = isEven ? "left" : "right";
               const isSweep = item.kind === "SWEEP_GROUP";
-              const isStart = item.tipo === "BOT_START";
-              const isStop = item.tipo === "BOT_STOP";
+              const isSessionStart = item.tipo === "SESSION_START";
+              const isBotStart = item.tipo === "BOT_START";
+              const isSessionStop = item.tipo === "SESSION_STOP";
+              const isBotStop = item.tipo === "BOT_STOP";
+              const isStart = isSessionStart || isBotStart;
+              const isStop = isSessionStop || isBotStop;
               const isTarget = item.tipo.includes("TARGET");
+              const isTargetLocked = item.tipo === "TARGET_LOCKED";
               const isSprint = item.tipo.includes("SPRINT");
               const isAim = item.tipo.includes("AIM");
+              const isActions = item.tipo === "ACTIONS_UPDATE";
               const isCrash = item.tipo.includes("CRASH");
-              const isError = item.tipo.includes("ERROR");
+              const isError = item.tipo.includes("ERROR") || item.tipo === "TIMEOUT";
+              const isImportant = isStart || isStop || isCrash || isError;
+
+              // ─── Time gap indicator ───────────────────────────────────────
+              const prevItem = filteredChronoItems[idx - 1];
+              const gapSec = prevItem ? item.startSec - prevItem.startSec : 0;
+              const showGapLabel = gapSec > 60; // more than 1 min gap → label
+              const gapLabel = gapSec > 3600
+                ? `+${Math.floor(gapSec / 3600)}h ${Math.floor((gapSec % 3600) / 60)}m de intervalo`
+                : `+${Math.floor(gapSec / 60)}m ${Math.floor(gapSec % 60)}s de intervalo`;
+
+              // ─── ACTIONS_UPDATE: compute delta from previous actions event ─
+              let actionsDelta: number | null = null;
+              if (isActions && item.meta?.previous !== undefined && item.meta?.previous !== null && item.meta?.remaining !== undefined) {
+                const prev = Number(item.meta.previous);
+                const curr = Number(item.meta.remaining);
+                if (!isNaN(prev) && !isNaN(curr)) {
+                  actionsDelta = curr - prev;
+                }
+              }
+
+              // ─── Dot style ────────────────────────────────────────────────
+              const dotClass = isCrash
+                ? "border-destructive bg-destructive/20"
+                : isError
+                ? "border-amber-500 bg-amber-500/20"
+                : isStart
+                ? "border-primary bg-primary/20"
+                : isStop
+                ? "border-muted-foreground/60 bg-muted/60"
+                : isTargetLocked
+                ? "border-emerald-500 bg-emerald-500/20"
+                : isTarget
+                ? "border-amber-400 bg-amber-400/10"
+                : isActions
+                ? "border-blue-500 bg-blue-500/15"
+                : isSprint || isAim
+                ? "border-primary/30 bg-background"
+                : "border-primary/30 bg-background";
+
+              // ─── Card border/bg ───────────────────────────────────────────
+              const cardClass = isCrash
+                ? "border-destructive/40 bg-destructive/[0.03]"
+                : isError
+                ? "border-amber-500/30 bg-amber-500/[0.02]"
+                : isStart
+                ? "border-primary/25 bg-primary/[0.02]"
+                : isTargetLocked
+                ? "border-emerald-500/25 bg-emerald-500/[0.02]"
+                : isActions
+                ? "border-blue-500/25 bg-blue-500/[0.02]"
+                : "border-border/60";
+
+              // ─── Badge style ──────────────────────────────────────────────
+              const badgeVariant: "destructive" | "outline" | "secondary" =
+                isCrash || isError ? "destructive" :
+                isTargetLocked || isActions ? "outline" :
+                "secondary";
+              const badgeExtraClass =
+                isTargetLocked ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" :
+                isActions ? "border-blue-500/40 text-blue-600 dark:text-blue-400 bg-blue-500/10" :
+                isStart ? "border-primary/40 text-primary bg-primary/10" :
+                "";
 
               return (
-                <TimelineItem
-                  key={item.id}
-                  step={idx + 1}
-                  side={side}
-                  className="transition-all"
-                >
-                  <TimelineSeparator />
+                <React.Fragment key={item.id}>
+                  {/* ── Gap time label ─────────────────────────────────────── */}
+                  {showGapLabel && idx > 0 && (
+                    <div className="ms-7 -mt-3 mb-1 flex items-center gap-2">
+                      <div className="h-px flex-1 bg-border/40" />
+                      <span className="text-[10px] text-muted-foreground/60 font-mono whitespace-nowrap flex items-center gap-1">
+                        <ClockIcon className="size-2.5" />
+                        {gapLabel}
+                      </span>
+                      <div className="h-px flex-1 bg-border/40" />
+                    </div>
+                  )}
 
-                  {/* Indicador no Eixo Central */}
-                  <TimelineIndicator
-                    side={side}
-                    className={`flex items-center justify-center ${
-                      isCrash
-                        ? "border-destructive bg-destructive/20 text-destructive"
-                        : isError
-                        ? "border-amber-500 bg-amber-500/20 text-amber-500"
-                        : isTarget
-                        ? "border-emerald-500 bg-emerald-500/20 text-emerald-500"
-                        : isStart
-                        ? "border-primary bg-primary/20 text-primary"
-                        : isStop
-                        ? "border-muted-foreground bg-muted text-muted-foreground"
-                        : "border-primary/40 bg-background text-primary"
-                    }`}
-                  >
-                    {isStart && <PlayIcon className="size-2 text-primary fill-primary" />}
-                    {isStop && <SquareIcon className="size-2 text-muted-foreground fill-muted-foreground" />}
-                    {isSweep && <CompassIcon className="size-2 text-primary" />}
-                    {isTarget && <CrosshairIcon className="size-2 text-emerald-500" />}
-                    {isSprint && <ZapIcon className="size-2 text-amber-500" />}
-                    {isAim && <CrosshairIcon className="size-2 text-primary" />}
-                    {(isCrash || isError) && <AlertTriangleIcon className="size-2 text-destructive" />}
-                  </TimelineIndicator>
+                  <TimelineItem step={idx + 1} className="transition-all">
+                    <TimelineSeparator />
 
-                  {/* Card do Evento */}
-                  <Card
-                    className={`w-full border bg-card/80 transition-shadow hover:shadow-xs ${
-                      isCrash
-                        ? "border-destructive/40 bg-destructive/[0.03]"
-                        : isError
-                        ? "border-amber-500/40 bg-amber-500/[0.03]"
-                        : ""
-                    }`}
-                  >
-                    <CardHeader className="p-3.5 pb-2">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <TimelineDate className="m-0 font-mono text-[11px] font-semibold text-foreground">
-                          {formatRelativeOffset(item.startSec)}
-                          <span className="text-muted-foreground font-normal ml-2">
-                            ({new Date(item.ts).toLocaleTimeString("pt-PT")})
-                          </span>
-                        </TimelineDate>
+                    {/* ── Dot ──────────────────────────────────────────────── */}
+                    <TimelineIndicator
+                      className={`flex items-center justify-center ${dotClass} ${
+                        isImportant ? "size-5" : isTargetLocked || isActions ? "size-4" : "size-3.5"
+                      }`}
+                    >
+                      {isStart && <PlayIcon className="size-2 fill-primary text-primary" />}
+                      {isStop && <SquareIcon className="size-2 fill-muted-foreground text-muted-foreground" />}
+                      {isSweep && <CompassIcon className="size-2 text-primary" />}
+                      {isTargetLocked && <CrosshairIcon className="size-2 text-emerald-500" />}
+                      {isTarget && !isTargetLocked && <CrosshairIcon className="size-2 text-amber-400" />}
+                      {isSprint && <ZapIcon className="size-2 text-primary/60" />}
+                      {isAim && <CrosshairIcon className="size-2 text-primary/60" />}
+                      {isActions && <SparklesIcon className="size-2 text-blue-500" />}
+                      {(isCrash || isError) && <AlertTriangleIcon className="size-2 text-destructive" />}
+                    </TimelineIndicator>
 
-                        <div className="flex items-center gap-1.5">
-                          {isSweep && (
-                            <Badge variant="outline" className="font-mono text-[10px] gap-1">
-                              <CompassIcon className="size-2.5" />
-                              {item.sweep?.isInterrupted ? "Interrompido" : "360° Completo"}
-                            </Badge>
-                          )}
-                          <Badge
-                            variant={
-                              isCrash || isError
-                                ? "destructive"
-                                : isTarget
-                                ? "outline"
-                                : "secondary"
-                            }
-                            className={`text-[10px] font-mono ${
-                              isTarget ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" : ""
-                            }`}
-                          >
-                            {item.tipo}
-                          </Badge>
-                        </div>
-                      </div>
-
-                      <TimelineTitle className="text-sm font-semibold text-foreground mt-1">
-                        {item.title}
-                      </TimelineTitle>
-                    </CardHeader>
-
-                    <CardContent className="p-3.5 pt-0 space-y-2 text-xs">
-                      {/* Conteúdo de Sweep Agrupado */}
-                      {isSweep && item.sweep && (
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-2 text-muted-foreground font-mono text-[11px]">
-                            <span>Passos: <strong>{item.sweep.stepCount}</strong></span>
-                            <span>•</span>
-                            <span>Duração: <strong>{item.sweep.duracaoSec.toFixed(1)}s</strong></span>
-                            <span>•</span>
-                            <span>Ângulos: <strong>{item.sweep.minAngle}° a {item.sweep.maxAngle}°</strong></span>
-                            <span>•</span>
-                            <span>Ativo: <strong>{item.sweep.totalActiveMs}ms</strong></span>
+                    {/* ── Card ─────────────────────────────────────────────── */}
+                    <Card className={`w-full border transition-shadow hover:shadow-sm bg-card/80 ${cardClass}`}>
+                      <CardHeader className="p-3 pb-1.5">
+                        {/* Row: timestamp + badges */}
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 font-mono text-[11px]">
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {formatRelativeOffset(item.startSec)}
+                            </span>
+                            <span className="text-muted-foreground/60">
+                              {new Date(item.ts).toLocaleTimeString("pt-PT")}
+                            </span>
                           </div>
 
-                          {/* Botão de Expansão dos Passos */}
-                          <div className="pt-1">
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              onPress={() => toggleSweepExpand(item.id)}
-                              className="gap-1 text-[11px] h-6 rounded-md text-muted-foreground hover:text-foreground"
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {isSweep && (
+                              <Badge variant="outline" className="font-mono text-[10px] gap-1 h-5">
+                                <CompassIcon className="size-2.5" />
+                                {item.sweep?.isInterrupted ? "Interrompido" : "360°"}
+                              </Badge>
+                            )}
+                            <Badge
+                              variant={badgeVariant}
+                              className={`text-[10px] font-mono h-5 ${badgeExtraClass}`}
+                            >
+                              {item.tipo}
+                            </Badge>
+                          </div>
+                        </div>
+
+                        {/* Title */}
+                        <p className="text-sm font-semibold text-foreground mt-1 leading-snug">
+                          {item.title}
+                        </p>
+
+                        {/* ACTIONS_UPDATE: delta pill */}
+                        {isActions && actionsDelta !== null && (
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            {actionsDelta < 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                <TrendingDownIcon className="size-3" />
+                                {actionsDelta} ações recolhidas
+                              </span>
+                            ) : actionsDelta === 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-muted/50 border border-border/50 px-2 py-0.5 text-[11px] font-mono text-muted-foreground">
+                                <MinusIcon className="size-3" />
+                                Sem alteração
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[11px] font-mono font-semibold text-amber-600 dark:text-amber-400">
+                                +{actionsDelta} (aumento)
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </CardHeader>
+
+                      <CardContent className="p-3 pt-1.5 space-y-2 text-xs">
+                        {/* ── Sweep grouped content ──────────────────────── */}
+                        {isSweep && item.sweep && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground font-mono text-[11px]">
+                              <span>
+                                <span className="text-foreground font-semibold">{item.sweep.stepCount}</span>
+                                {" "}passos
+                              </span>
+                              <span>
+                                <span className="text-foreground font-semibold">{item.sweep.duracaoSec.toFixed(1)}s</span>
+                                {" "}duração
+                              </span>
+                              <span>
+                                {item.sweep.minAngle}°–{item.sweep.maxAngle}°
+                              </span>
+                              <span>
+                                <span className="text-foreground font-semibold">{item.sweep.totalActiveMs}ms</span>
+                                {" "}ativo
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleSweepExpand(item.id)}
+                              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors font-medium"
                             >
                               {expandedSweeps[item.id] ? (
-                                <>
-                                  <ChevronUpIcon className="size-3" />
-                                  <span>Ocultar passos ({item.sweep.steps.length})</span>
-                                </>
+                                <ChevronUpIcon className="size-3.5" />
                               ) : (
-                                <>
-                                  <ChevronDownIcon className="size-3" />
-                                  <span>Ver passos individuais ({item.sweep.steps.length})</span>
-                                </>
+                                <ChevronDownIcon className="size-3.5" />
                               )}
-                            </Button>
+                              {expandedSweeps[item.id]
+                                ? `Ocultar ${item.sweep.steps.length} passos`
+                                : `Ver ${item.sweep.steps.length} passos individuais`}
+                            </button>
+
+                            {expandedSweeps[item.id] && (
+                              <div className="rounded-lg border bg-muted/20 overflow-hidden animate-in slide-in-from-top-1 duration-150">
+                                <div className="grid grid-cols-4 gap-1 px-3 py-1.5 border-b text-[10px] text-muted-foreground uppercase font-semibold bg-muted/30">
+                                  <span>Passo</span>
+                                  <span>Ângulo</span>
+                                  <span>Mickeys</span>
+                                  <span className="text-right">Duração</span>
+                                </div>
+                                <div className="divide-y divide-border/30 max-h-52 overflow-y-auto font-mono">
+                                  {item.sweep.steps.map((st, sIdx) => (
+                                    <div key={sIdx} className="grid grid-cols-4 gap-1 px-3 py-1.5 text-[11px] hover:bg-muted/20 transition-colors">
+                                      <span className="font-semibold text-foreground">#{st.step}</span>
+                                      <span className="text-primary">{st.angle_deg !== undefined ? `${st.angle_deg}°` : "—"}</span>
+                                      <span className="text-muted-foreground">{st.mickeys ?? "—"}</span>
+                                      <span className="text-right text-muted-foreground">{st.duration_ms ? `${st.duration_ms}ms` : "—"}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
+                        )}
 
-                          {/* Lista detalhada dos passos quando expandido */}
-                          {expandedSweeps[item.id] && (
-                            <div className="mt-2 rounded-lg border bg-muted/30 p-2 text-xs font-mono animate-in fade-in">
-                              <div className="grid grid-cols-4 gap-1 pb-1 border-b text-[10px] text-muted-foreground uppercase font-semibold">
-                                <span>Passo</span>
-                                <span>Ângulo</span>
-                                <span>Mickeys</span>
-                                <span className="text-right">Duração</span>
+                        {/* ── Other event metadata ────────────────────────── */}
+                        {!isSweep && item.meta && (
+                          <div className="flex flex-col gap-1.5">
+                            <MetadataSummary
+                              meta={item.meta}
+                              onOpenRaw={() => setInspectEvent(item)}
+                            />
+
+                            {(isCrash || isError) && (
+                              <div className="pt-0.5">
+                                <Button
+                                  variant="outline"
+                                  size="xs"
+                                  onPress={() => {
+                                    setSelectedErrorEvent({
+                                      id: item.id,
+                                      session_id: sessionId || "",
+                                      tipo: item.tipo,
+                                      ts: item.ts,
+                                      meta: item.meta,
+                                    });
+                                  }}
+                                  className="h-6 gap-1 text-[11px] border-destructive/40 text-destructive hover:bg-destructive/10"
+                                >
+                                  <TerminalIcon className="size-3" />
+                                  <span>Abrir Diagnóstico</span>
+                                </Button>
                               </div>
-                              <div className="divide-y divide-border/40 max-h-48 overflow-y-auto pr-1 scrollbar-thin">
-                                {item.sweep.steps.map((st, sIdx) => (
-                                  <div key={sIdx} className="grid grid-cols-4 gap-1 py-1 text-[11px]">
-                                    <span className="font-semibold text-foreground">
-                                      Passo {st.step}
-                                    </span>
-                                    <span className="text-primary font-medium">
-                                      {st.angle_deg !== undefined ? `${st.angle_deg}°` : "-"}
-                                    </span>
-                                    <span className="text-muted-foreground">
-                                      {st.mickeys ?? "-"}
-                                    </span>
-                                    <span className="text-right text-muted-foreground">
-                                      {st.duration_ms ? `${st.duration_ms}ms` : "-"}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Conteúdo de Outros Eventos */}
-                      {!isSweep && item.meta && (
-                        <div className="flex flex-col gap-1.5">
-                          <MetadataSummary
-                            meta={item.meta}
-                            onOpenRaw={() => setInspectEvent(item)}
-                          />
-
-                          {(isCrash || isError) && (
-                            <div className="pt-1">
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                onPress={() => {
-                                  setSelectedErrorEvent({
-                                    id: item.id,
-                                    session_id: sessionId || "",
-                                    tipo: item.tipo,
-                                    ts: item.ts,
-                                    meta: item.meta,
-                                  });
-                                }}
-                                className="h-6 gap-1 text-[11px] border-destructive/40 text-destructive hover:bg-destructive/10"
-                              >
-                                <TerminalIcon className="size-3" />
-                                <span>Abrir Diagnóstico</span>
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                </TimelineItem>
+                            )}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TimelineItem>
+                </React.Fragment>
               );
             })}
           </Timeline>
