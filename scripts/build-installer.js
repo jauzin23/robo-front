@@ -37,9 +37,11 @@ const version =
 const cleanVersion = version.replace(/^v/, "");
 
 const botExePath = path.join(desktopDir, "backend", "bot", "bin", "vaivarrer-bot.exe");
+const botDirExePath = path.join(desktopDir, "backend", "bot", "bin", "vaivarrer-bot", "vaivarrer-bot.exe");
+const botExeValid = (fs.existsSync(botExePath) && fs.statSync(botExePath).size > 1024) ||
+                    (fs.existsSync(botDirExePath) && fs.statSync(botDirExePath).size > 1024);
 const vaivarrerExePath = path.join(desktopDir, "build", "bin", "vaivarrer.exe");
-const botExeValid = fs.existsSync(botExePath) && fs.statSync(botExePath).size > 1024;
-const vaivarrerHasEmbed = fs.existsSync(vaivarrerExePath) && fs.statSync(vaivarrerExePath).size > 50 * 1024 * 1024;
+const vaivarrerHasEmbed = fs.existsSync(vaivarrerExePath) && fs.statSync(vaivarrerExePath).size > 10 * 1024 * 1024;
 
 if (!botExeValid && !vaivarrerHasEmbed) {
   console.warn("\n⚠️  [AVISO CRÍTICO DE COMPILAÇÃO]");

@@ -54,13 +54,20 @@ if (botRes.status !== 0) {
   process.exit(botRes.status || 1);
 }
 
+const botDir = path.join(desktopDir, "backend", "bot", "bin", "vaivarrer-bot");
+const botDirExe = path.join(botDir, "vaivarrer-bot.exe");
 const botExePath = path.join(desktopDir, "backend", "bot", "bin", "vaivarrer-bot.exe");
-if (!fs.existsSync(botExePath) || fs.statSync(botExePath).size <= 1024) {
-  console.error(`\n❌ ERRO CRÍTICO: ${botExePath} não foi gerado ou tem <= 1024 bytes.`);
+
+const validBot = (fs.existsSync(botDirExe) && fs.statSync(botDirExe).size > 1024) ||
+                 (fs.existsSync(botExePath) && fs.statSync(botExePath).size > 1024);
+
+if (!validBot) {
+  console.error(`\n❌ ERRO CRÍTICO: Motor Python não foi gerado ou tem <= 1024 bytes.`);
   console.error("A compilação do bot falhou ou gerou um binário dummy. Abortando.");
   process.exit(1);
 }
-console.log(`✅ Motor Python verificado: ${(fs.statSync(botExePath).size / (1024 * 1024)).toFixed(1)} MB`);
+const verifiedSize = fs.existsSync(botDirExe) ? fs.statSync(botDirExe).size : fs.statSync(botExePath).size;
+console.log(`✅ Motor Python verificado: ${(verifiedSize / (1024 * 1024)).toFixed(1)} MB`);
 
 const wailsJsonPath = path.join(desktopDir, "wails.json");
 if (fs.existsSync(wailsJsonPath)) {

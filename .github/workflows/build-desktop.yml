@@ -76,25 +76,21 @@ jobs:
         working-directory: vaivarrer-desktop/frontend
         run: npm run build
 
-      # ─── 8. Install Python deps + PyArmor + PyInstaller ─────────────────────
+      # ─── 8. Install Python deps + PyInstaller ───────────────────────────────
       - name: Install Python dependencies
         working-directory: vaivarrer-desktop/python
         run: |
           $py = "${{ steps.setup_python.outputs.python-path }}"
           & $py -m pip install --upgrade pip setuptools wheel
           if ($LASTEXITCODE -ne 0) { throw "Falha no upgrade do pip" }
-          & $py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar torch CPU" }
           & $py -m pip install -r requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar requirements.txt" }
-          & $py -m pip install opencv-python ultralytics pillow onnxruntime
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao assegurar dependencias de visao" }
-          & $py -m pip install pyarmor pyinstaller pyinstaller-hooks-contrib
+          & $py -m pip install pyinstaller pyinstaller-hooks-contrib
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar pyinstaller" }
         shell: pwsh
 
       # ─── 9. Obfuscate & Build Python Bot ────────────────────────────────────
-      - name: Build Python Bot (PyArmor + PyInstaller)
+      - name: Build Python Bot (PyInstaller onedir)
         run: node scripts/build-bot.js
         env:
           PYTHON_EXE: ${{ steps.setup_python.outputs.python-path }}
@@ -105,7 +101,11 @@ jobs:
       # ─── 10. Verify Python Bot Executable ───────────────────────────────────
       - name: Verify Python Bot Executable
         run: |
-          & vaivarrer-desktop/backend/bot/bin/vaivarrer-bot.exe --help
+          if (Test-Path "vaivarrer-desktop/backend/bot/bin/vaivarrer-bot/vaivarrer-bot.exe") {
+            & vaivarrer-desktop/backend/bot/bin/vaivarrer-bot/vaivarrer-bot.exe --help
+          } else {
+            & vaivarrer-desktop/backend/bot/bin/vaivarrer-bot.exe --help
+          }
         shell: pwsh
 
       # ─── 11. Build Wails app ────────────────────────────────────────────────

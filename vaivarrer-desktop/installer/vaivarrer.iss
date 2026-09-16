@@ -47,6 +47,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; NOTA: O bot já está 100% embutido dentro de vaivarrer.exe via go:embed e é extraído em tempo de execução.
 ; Empacotar vaivarrer-bot.exe novamente duplicava o tamanho do instalador desnecessariamente.
 Source: "..\build\bin\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\backend\bot\bin\vaivarrer-bot\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [UninstallDelete]
 ; Limpar binários extraídos e caches da pasta privada da app

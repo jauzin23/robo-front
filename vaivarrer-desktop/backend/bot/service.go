@@ -575,7 +575,13 @@ func (s *Service) closeSessionAPI(sessionId, apiURL, accessToken string) {
 // Se existir uma versão embedded compilada no binário Go (> 0 bytes), extrai-a silenciosamente para %LOCALAPPDATA%\VaiVarrer\bin.
 // Caso contrário, procura um executável externo (modo dev).
 func (s *Service) ensureExecutable() (string, error) {
-	// 1. Prioridade: Se houver binário embedded embutido no Go (> 1024 bytes, ignorando placeholder dummy)
+	// 1. Prioridade Máxima: Procurar executável externo já instalado no disco ou na pasta do app (Inno Setup / standalone)
+	candidate := paths.BotExecutablePath()
+	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 1024 {
+		return candidate, nil
+	}
+
+	// 2. Fallback: Se houver binário embedded embutido no Go (> 1024 bytes, ignorando placeholder dummy)
 	if len(embeddedBot) > 1024 {
 		targetDir := filepath.Join(paths.AppHomeDir(), "bin")
 		_ = os.MkdirAll(targetDir, 0755)
@@ -614,12 +620,6 @@ func (s *Service) ensureExecutable() (string, error) {
 			return "", fmt.Errorf("falha ao extrair motor embedded: %w", err)
 		}
 		return targetPath, nil
-	}
-
-	// 2. Fallback: Procurar executável externo para desenvolvimento local ou instalação em pasta
-	candidate := paths.BotExecutablePath()
-	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 1024 {
-		return candidate, nil
 	}
 
 	return "", fmt.Errorf("o executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta (procurado em %s)", candidate)

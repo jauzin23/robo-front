@@ -48,7 +48,7 @@ export default function ServersPage() {
       <div className="flex items-center justify-between">
         <div className="flex flex-col gap-1.5 pt-1">
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-            Servidores GTA
+            Servidores
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1">
             {!loading && servers.length > 0 && (

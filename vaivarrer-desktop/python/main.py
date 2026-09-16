@@ -68,10 +68,7 @@ except ImportError as e:
     sys.stderr.flush()
     sys.exit(3)
 
-try:
-    from rapidocr_onnxruntime import RapidOCR as _RapidOCR
-except ImportError:
-    _RapidOCR = None
+
 
 
 # ─── Motor de Inferência ONNX Runtime (Leve, Rápido & 100% em RAM) ────────────
@@ -87,7 +84,7 @@ class OnnxYoloModel:
             raise RuntimeError("onnxruntime não está instalado.")
 
         opts = ort.SessionOptions()
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
         opts.intra_op_num_threads = min(4, os.cpu_count() or 4)
 
         if isinstance(model_bytes_or_path, (bytes, bytearray)):
@@ -177,15 +174,14 @@ YAW_COUNTS_PER_DEGREE = 7.0   # Counts de rato por grau de yaw (calibrar por DPI
 BASE_FOV_16_9 = 75.0          # FOV horizontal base para ecrã 16:9
 MAX_AIM_STEP = 85             # Máximo de mickeys por ciclo de aimbot (anti-flick)
 
-# ─── 4. VARRIMENTO 360° (SWEEPING SEM PAUSA NO CENTRO) ────────────────────────
-# Padrão otimizado: cobre 360° completos sem parar no centro (0°) durante a transição
-# Esq(-60) → Dta(+120, sem parar a 0°) → Trás-Esq(-180) → Trás-Dta(+240) → Trás(+60) → Frente(+180)
-# Soma total: -60 + 120 - 180 + 240 + 60 + 180 = 360° ≡ 0° (regressa à orientação inicial)
-SEARCH_PATTERN_STEPS = [-60.0, 120.0, -180.0, 240.0, 60.0, 180.0]
-SCAN_CONFIRMATION_FRAMES = 4  # Frames limpos antes de avançar para o próximo setor
+# ─── 4. VARRIMENTO 360° CONTÍNUO & ULTRA-RÁPIDO NO SENTIDO HORÁRIO ──────────
+# 4 viragens rápidas de +90° contínuas no sentido horário:
+# 90° (Dta) → 90° (Trás) → 90° (Esq) → 90° (Frente) = 360° completos sem vaivém pelo centro!
+SEARCH_PATTERN_STEPS = [90.0, 90.0, 90.0, 90.0]
+SCAN_CONFIRMATION_FRAMES = 2  # Apenas 2 frames limpos (~60ms) para máxima reatividade
 COAST_DURATION = 0.35         # Segundos a manter avanço após perder o alvo de vista
-SWEEP_STEPS = 6               # Divisões por movimento de sweeping (suavidade)
-SWEEP_STEP_DELAY = 0.009      # Atraso (s) entre cada subdivição do sweeping
+SWEEP_STEP_DELAY = 0.002      # Atraso ultra-rápido (2ms) por micro-passo (movimento imediato)
+RELOCATE_STEP_SEC = 0.45      # Duração (s) do avanço de reposicionamento se 360° não encontrar nada
 
 # ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
 CAPTURE_FPS = 30
@@ -308,16 +304,19 @@ def send_mouse_relative(dx: int, dy: int = 0):
     ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
 
 
-def smooth_mouse_turn(total_dx: int, steps: int = 4, delay_per_step: float = 0.010):
+def smooth_mouse_turn(total_dx: int, steps: int = 3, delay_per_step: float = 0.002):
     if total_dx == 0:
         return
-    step_dx = int(total_dx / steps)
-    remainder = total_dx - (step_dx * steps)
-    for i in range(steps):
-        d = step_dx + (remainder if i == steps - 1 else 0)
+    # Movimento super-rápido: 2 a 3 micro-passos em milissegundos para viragem instantânea
+    actual_steps = max(2, min(4, steps if steps > 0 else 3))
+    step_dx = int(total_dx / actual_steps)
+    remainder = total_dx - (step_dx * actual_steps)
+    for i in range(actual_steps):
+        d = step_dx + (remainder if i == actual_steps - 1 else 0)
         if d != 0:
             send_mouse_relative(d, 0)
-        time.sleep(delay_per_step)
+        if delay_per_step > 0:
+            time.sleep(delay_per_step)
 
 
 # ─── Geometria 3D Perspetiva & Aimbot ─────────────────────────────────────────
@@ -832,15 +831,37 @@ def load_session_and_model_from_stdin() -> Tuple[Any, Dict[str, Any]]:
             emit_event_sync("BOT_CRASH", {"reason": "missing_payload_or_key"}, timeout=2.0)
             sys.exit(3)
 
+        # Paralelizar validação de licença com carregamento e desencriptação do modelo em RAM
+        license_exc = []
+        def _verify():
+            try:
+                verify_license_or_exit(
+                    data.get("license_key", ""),
+                    data.get("api_url", ""),
+                    data.get("hwid", ""),
+                )
+            except SystemExit as se:
+                license_exc.append(se.code)
+            except Exception as e:
+                license_exc.append(e)
+
+        lic_thread = threading.Thread(target=_verify, daemon=True, name="lic_verify")
+        lic_thread.start()
+
         try:
             print("[LOADING] A desencriptar modelo de IA em RAM...", flush=True)
             model = decrypt_model_in_memory(session_key, payload)
             log.info("[SUCESSO] Modelo desencriptado 100% em RAM.")
-            return model, data
         except Exception as e:
             log.warning("[AVISO] Falha ao desencriptar modelo da sessão remota (%s). A recorrer ao modelo integrado de contingência...", e)
             model, _ = load_model_dev()
-            return model, data
+
+        lic_thread.join(timeout=10.0)
+        if license_exc:
+            code = license_exc[0] if isinstance(license_exc[0], int) else 2
+            sys.exit(code)
+
+        return model, data
     except json.JSONDecodeError as e:
         sys.stderr.write(f"[MODEL_ERROR] Formato JSON inválido recebido via stdin: {e}\n")
         sys.exit(3)
@@ -1053,8 +1074,8 @@ def mouse_move_thread():
             if cmd.is_sweep:
                 is_moving_camera.set()
                 t_sweep_start = time.perf_counter()
-                smooth_mouse_turn(cmd.delta_mickeys, steps=SWEEP_STEPS, delay_per_step=SWEEP_STEP_DELAY)
-                time.sleep(0.04)
+                smooth_mouse_turn(cmd.delta_mickeys, steps=3, delay_per_step=SWEEP_STEP_DELAY)
+                time.sleep(0.015)
                 is_moving_camera.clear()
                 dur_ms = int(round((time.perf_counter() - t_sweep_start) * 1000))
                 emit_event("SWEEP_END", {"duration_ms": dur_ms, "mickeys": cmd.delta_mickeys})
@@ -1111,7 +1132,7 @@ def capture_thread(region_func):
         log.exception("[FATAL_CAPTURE_ERROR] Falha ao inicializar mss: %s", e)
 
 
-def ocr_thread(ocr_engine, ocr_cfg: OcrConfig, is_dev: bool = False):
+def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
     """
     Thread de OCR independente — lê frames de ocr_frame_queue a cada ~4s.
     Não faz capturas de ecrã: reutiliza frames já capturados pelo capture_thread.
@@ -1119,6 +1140,17 @@ def ocr_thread(ocr_engine, ocr_cfg: OcrConfig, is_dev: bool = False):
 
     Em modo dev: guarda imagens de debug em ocr_debug/ (crop original + processada).
     """
+    ocr_engine = None
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+        ocr_engine = RapidOCR()
+        log.info("[INFO] Motor OCR RapidOCR inicializado em segundo plano.")
+    except Exception as e:
+        log.warning("[AVISO] OCR não disponível: %s", e)
+
+    if ocr_engine is None:
+        return
+
     last_value: Optional[int] = None
     save_counter = 0
 
@@ -1260,10 +1292,10 @@ def control_thread():
 
             if target is not None:
                 clean_frames_count = 0
-                search_step_index = 0
 
                 if state != "TRACKING":
                     state = "TRACKING"
+                    search_step_index = 0
                     emit_event("TARGET_LOCKED", {
                         "confidence": round(target.confidence, 3),
                         "yaw_deg": round(target.yaw_angle_deg, 1),
@@ -1317,7 +1349,7 @@ def control_thread():
                         bot_active.clear()
                         clean_frames_count = 0
                         search_step_index = 0
-                        log.info("[INFO] A iniciar varrimento 360° em leque...")
+                        log.info("[INFO] A iniciar varrimento 360° contínuo...")
 
                 if state == "SEARCHING":
                     if is_moving_camera.is_set():
@@ -1355,6 +1387,16 @@ def control_thread():
                         search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
                         clean_frames_count = 0
 
+                        # Se completou os 4 quadrantes (360° completos) e não encontrou alvos:
+                        # Avança ligeiramente para cobrir nova área de terreno
+                        if search_step_index == 0:
+                            log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área...")
+                            emit_event("SWEEP_RELOCATE", {})
+                            send_keyboard(SCANCODE_W, is_release=False)
+                            time.sleep(RELOCATE_STEP_SEC)
+                            send_keyboard(SCANCODE_W, is_release=True)
+                            time.sleep(0.04)
+
         except queue.Empty:
             continue
         except Exception as e:
@@ -1383,11 +1425,6 @@ def main():
         model, session_data = load_model_dev()
     else:
         model, session_data = load_session_and_model_from_stdin()
-        verify_license_or_exit(
-            session_data.get("license_key", ""),
-            session_data.get("api_url", ""),
-            session_data.get("hwid", ""),
-        )
 
     # 2. Localizar Janela do Jogo (prioridade: janela selecionada pelo utilizador no Wails)
     print("[LOADING] A associar à janela do jogo...", flush=True)
@@ -1447,17 +1484,6 @@ def main():
     # Configuração de OCR — lida do session_data (API) ou defaults Atlantic RP em dev
     ocr_cfg = build_ocr_config_from_session(session_data)
 
-    # Inicializar motor OCR (RapidOCR com modelos default)
-    # atlantic_v2.onnx é o modelo YOLO de deteção — NÃO é o modelo de OCR.
-    # O RapidOCR usa os seus próprios modelos internos (det + rec + cls).
-    ocr_engine = None
-    if _RapidOCR is not None:
-        try:
-            ocr_engine = _RapidOCR()
-            log.info("[INFO] Motor OCR RapidOCR inicializado.")
-        except Exception as e:
-            log.warning("[AVISO] OCR não disponível: %s", e)
-
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
@@ -1468,19 +1494,15 @@ def main():
         threading.Thread(target=telemetry_worker_thread, daemon=True, name="telemetry"),
     ]
 
-    # Thread de OCR — só se o motor estiver disponível
-    if ocr_engine is not None:
-        threads.append(
-            threading.Thread(
-                target=ocr_thread,
-                args=(ocr_engine, ocr_cfg, is_dev),
-                daemon=True,
-                name="ocr",
-            )
+    # Thread de OCR — inicializada em segundo plano para não bloquear o arranque
+    threads.append(
+        threading.Thread(
+            target=ocr_thread,
+            args=(ocr_cfg, is_dev),
+            daemon=True,
+            name="ocr",
         )
-        log.info("[INFO] Thread de OCR ativa (2 FPS, partilha frames do capture_thread).")
-    else:
-        log.warning("[AVISO] Thread de OCR não iniciada (motor indisponível).")
+    )
 
     # Heartbeat de segurança em produção
     if not is_dev and (session_data.get("license_key") or session_data.get("access_token")):

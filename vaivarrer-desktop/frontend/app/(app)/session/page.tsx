@@ -102,6 +102,7 @@ export default function SessionPage() {
   const sessionActiveRef = useRef(false);
   const isFailedRef = useRef(false);
   const elapsedRef = useRef(0);
+  const startedAtRef = useRef<number | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionIdRef = useRef<string>("");
 
@@ -330,6 +331,11 @@ export default function SessionPage() {
         if (sessaoResp?.id) {
           sessionId = sessaoResp.id;
           currentSessionIdRef.current = sessaoResp.id;
+          if (startedAtRef.current === null) {
+            const now = Date.now();
+            startedAtRef.current = now;
+            setStartedAt(now);
+          }
           void clienteSessaoEnviarEvento(sessaoResp.id, "SESSION_START", {
             server: selectedServer?.name,
             window: windowTitleToReport,
@@ -340,6 +346,12 @@ export default function SessionPage() {
         }
       } catch (sessErr) {
         console.warn("Aviso ao registar sessão na API:", sessErr);
+      }
+
+      if (startedAtRef.current === null) {
+        const now = Date.now();
+        startedAtRef.current = now;
+        setStartedAt(now);
       }
 
       await StartWithSessionAndWindow(
@@ -374,11 +386,14 @@ export default function SessionPage() {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
     }
+    const currentElapsed = startedAtRef.current
+      ? Date.now() - startedAtRef.current
+      : elapsedRef.current;
     const activeSessionId = currentSessionIdRef.current;
     if (activeSessionId) {
       void clienteSessaoEnviarEvento(activeSessionId, "BOT_STOP", {
         reason: "USER_STOP_BUTTON",
-        duration_ms: elapsedRef.current,
+        duration_ms: currentElapsed,
         timestamp: new Date().toISOString(),
       });
       void clienteSessaoTerminar(activeSessionId);
@@ -399,7 +414,7 @@ export default function SessionPage() {
       } else {
         await clienteSessaoFecharAberta().catch(() => {});
       }
-      setFinalDuration(formatElapsed(elapsed));
+      setFinalDuration(formatElapsed(currentElapsed));
       setSessionState("stopped");
       sessionActiveRef.current = false;
     }
@@ -418,7 +433,10 @@ export default function SessionPage() {
     isFailedRef.current = true;
     botRunningRef.current = false;
     sessionActiveRef.current = false;
-    setFinalDuration(formatElapsed(elapsed));
+    const currentElapsed = startedAtRef.current
+      ? Date.now() - startedAtRef.current
+      : elapsedRef.current;
+    setFinalDuration(formatElapsed(currentElapsed));
 
     // CRITICAL: Garantir fecho forçado e imediato do processo do bot no SO (evita processos órfãos)
     try {
@@ -734,15 +752,17 @@ export default function SessionPage() {
         // Transição definitiva para running APENAS quando o motor reportar prontidão
         if (
           line.includes("[READY]") ||
-          line.includes("[SUCESSO] Agente ativo") ||
-          line.includes("Alvo bloqueado") ||
-          line.includes("A iniciar varrimento")
+          line.includes("[SUCESSO] Agente ativo")
         ) {
           if (watchdogRef.current) {
             clearTimeout(watchdogRef.current);
             watchdogRef.current = null;
           }
-          setStartedAt(Date.now());
+          if (startedAtRef.current === null) {
+            const now = Date.now();
+            startedAtRef.current = now;
+            setStartedAt(now);
+          }
           setSessionState("running");
         }
       });
@@ -792,7 +812,10 @@ export default function SessionPage() {
           // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
           botRunningRef.current = false;
           sessionActiveRef.current = false;
-          setFinalDuration(formatElapsed(elapsedRef.current));
+          const currentElapsed = startedAtRef.current
+            ? Date.now() - startedAtRef.current
+            : elapsedRef.current;
+          setFinalDuration(formatElapsed(currentElapsed));
           setSessionState("stopped");
           void CloseOpenSessionBestEffort();
           void clienteSessaoFecharAberta().catch(() => {});
@@ -898,6 +921,8 @@ export default function SessionPage() {
     setErrorInfo(null);
     setElapsed(0);
     setStartedAt(null);
+    startedAtRef.current = null;
+    elapsedRef.current = 0;
     if (targetHwnd > 0) {
       void FocusWindow(targetHwnd);
     }

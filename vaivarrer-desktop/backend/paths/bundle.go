@@ -54,14 +54,19 @@ func BotExecutablePath() string {
 		candidates = append(candidates,
 			filepath.Join(exeDir, "vaivarrer-bot.exe"),
 			filepath.Join(exeDir, "bin", "vaivarrer-bot.exe"),
+			filepath.Join(exeDir, "bin", "vaivarrer-bot", "vaivarrer-bot.exe"),
+			filepath.Join(exeDir, "..", "backend", "bot", "bin", "vaivarrer-bot", "vaivarrer-bot.exe"),
 			filepath.Join(exeDir, "..", "backend", "bot", "bin", "vaivarrer-bot.exe"),
+			filepath.Join(exeDir, "..", "..", "backend", "bot", "bin", "vaivarrer-bot", "vaivarrer-bot.exe"),
 			filepath.Join(exeDir, "..", "..", "backend", "bot", "bin", "vaivarrer-bot.exe"),
 		)
 	}
 
 	if wd, err := os.Getwd(); err == nil {
 		candidates = append(candidates,
+			filepath.Join(wd, "backend", "bot", "bin", "vaivarrer-bot", "vaivarrer-bot.exe"),
 			filepath.Join(wd, "backend", "bot", "bin", "vaivarrer-bot.exe"),
+			filepath.Join(wd, "..", "backend", "bot", "bin", "vaivarrer-bot", "vaivarrer-bot.exe"),
 			filepath.Join(wd, "..", "backend", "bot", "bin", "vaivarrer-bot.exe"),
 			filepath.Join(wd, "vaivarrer-bot.exe"),
 		)

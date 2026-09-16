@@ -121,8 +121,22 @@ for (const p of cleanPaths) {
   }
 }
 
-const targetExe = path.join(botBinDir, 'vaivarrer-bot.exe');
-if (fs.existsSync(targetExe)) {
+const onedirDir = path.join(botBinDir, 'vaivarrer-bot');
+const onedirExe = path.join(onedirDir, 'vaivarrer-bot.exe');
+const flatExe = path.join(botBinDir, 'vaivarrer-bot.exe');
+
+let targetExe = null;
+if (fs.existsSync(onedirExe)) {
+  targetExe = onedirExe;
+  // Satisfazer go:embed com uma cópia do executável no caminho plano
+  try {
+    fs.copyFileSync(onedirExe, flatExe);
+  } catch (_) {}
+} else if (fs.existsSync(flatExe)) {
+  targetExe = flatExe;
+}
+
+if (targetExe && fs.existsSync(targetExe)) {
   const stats = fs.statSync(targetExe);
   console.log(`\n✅ Bot successfully compiled: ${targetExe} (${(stats.size / (1024 * 1024)).toFixed(2)} MB)`);
 
@@ -146,7 +160,11 @@ if (fs.existsSync(targetExe)) {
     if (localAppData) {
       const appDataBin = path.join(localAppData, 'VaiVarrer', 'bin');
       fs.mkdirSync(appDataBin, { recursive: true });
-      fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-bot.exe'));
+      if (fs.existsSync(onedirDir)) {
+        fs.cpSync(onedirDir, appDataBin, { recursive: true, force: true });
+      } else {
+        fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-bot.exe'));
+      }
       fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-core.exe'));
       console.log(`🚀 Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
 
