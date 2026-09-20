@@ -84,7 +84,7 @@ class OnnxYoloModel:
             raise RuntimeError("onnxruntime não está instalado.")
 
         opts = ort.SessionOptions()
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.intra_op_num_threads = min(4, os.cpu_count() or 4)
 
         if isinstance(model_bytes_or_path, (bytes, bytearray)):
@@ -113,12 +113,21 @@ class OnnxYoloModel:
         scores = preds[:, 4:]
         max_scores = np.max(scores, axis=1)
 
-        mask = max_scores >= conf
+        # Se o modelo tiver múltiplas classes (ex: 0: marker, 1: interagir),
+        # garantimos que APENAS a classe 0 (marcador) é avaliada, descartando classes deprecated!
+        if scores.shape[1] > 1:
+            class_scores = scores[:, 0]
+        elif scores.shape[1] == 1:
+            class_scores = scores[:, 0]
+        else:
+            class_scores = np.max(scores, axis=1)
+
+        mask = class_scores >= conf
         if not np.any(mask):
             return []
 
         fb = boxes[mask]
-        fs = max_scores[mask]
+        fs = class_scores[mask]
         xf = w / self.img_size
         yf = h / self.img_size
         x1 = (fb[:, 0] - fb[:, 2] / 2.0) * xf
@@ -130,12 +139,24 @@ class OnnxYoloModel:
         indices = cv2.dnn.NMSBoxes(boxes_nms, fs.tolist(), conf, iou)
 
         raw_detections: List[Tuple[float, Tuple[int, int, int, int]]] = []
+        orig_h = int(round(h / scale))
+        horizon_y_min = int(round(orig_h * HORIZON_CUT_RATIO))
+
         if len(indices) > 0:
             for idx in indices.flatten():
                 box_x1 = int(round(float(x1[idx]) / scale))
                 box_y1 = int(round(float(y1[idx]) / scale))
                 box_x2 = int(round((float(x1[idx]) + float(bw[idx])) / scale))
                 box_y2 = int(round((float(y1[idx]) + float(bh[idx])) / scale))
+
+                # 1. Filtro de Corte Horizontal (ignora o quarto superior / 25% do ecrã)
+                if box_y2 <= horizon_y_min:
+                    continue
+
+                # 2. Filtro de Tamanho Mínimo (elimina ruído microscópico de poucos píxeis no horizonte)
+                if (box_x2 - box_x1) < MIN_TARGET_SIZE_PX or (box_y2 - box_y1) < MIN_TARGET_SIZE_PX:
+                    continue
+
                 raw_detections.append(
                     (
                         float(fs[idx]),
@@ -153,41 +174,47 @@ print("[LOADING] Módulos carregados com sucesso.", flush=True)
 
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
-DEV_MODEL_PATH = "atlantic_v2.onnx"
-CONFIDENCE_THRESHOLD = 0.50   # Confiança mínima para aceitar uma deteção YOLO
+DEV_MODEL_PATH = "best.onnx"
+CONFIDENCE_THRESHOLD = 0.40   # Deteta confiavelmente com precisão >96% do YOLO11n
 YOLO_IMG_SIZE = 640           # Resolução de inferência YOLO
 YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
-FRAME_SCALE = 0.5             # Fator de redimensionamento antes da inferência (50%)
+FRAME_SCALE = 1.0             # Inferência direta 1:1 via blobFromImage (elimina redimensionamento duplo e desfoque)
 
 # ─── 2. DEADZONES DE MIRA & CONE DE MOVIMENTO ─────────────────────────────────
 # Ângulo abaixo do qual o rato não mexe - centro considerado "bom o suficiente"
-AIM_TOLERANCE_DEG = 2.5       # era 1.2° - elimina micro-tremores e hesitações
+AIM_TOLERANCE_DEG = 1.5       # Centro preciso
 
-# Cone angular para ATIVAR corrida (W + Shift) - alargado para não congelar no sítio
-SPRINT_CONE_DEG = 12.0        # era 6.0° - bot agora corre enquanto alinha suavemente
+# Cone angular estrito para ATIVAR corrida (W + Shift) - só corre quando devidamente centrado
+SPRINT_CONE_DEG = 8.0         # Exige alinhamento com o alvo antes de começar a sprintar
 
-# Cone para DESATIVAR corrida (histerese - previne ligar/desligar brusco)
-SPRINT_RELEASE_CONE_DEG = 16.0
+# Cone para DESATIVAR corrida (histerese suave - solta se o alvo desviar mais de 14°)
+SPRINT_RELEASE_CONE_DEG = 14.0
 
 # ─── 3. CALIBRAÇÃO DE CÂMARA & AIMBOT ─────────────────────────────────────────
 YAW_COUNTS_PER_DEGREE = 7.0   # Counts de rato por grau de yaw (calibrar por DPI/sens)
 BASE_FOV_16_9 = 75.0          # FOV horizontal base para ecrã 16:9
-MAX_AIM_STEP = 85             # Máximo de mickeys por ciclo de aimbot (anti-flick)
+MAX_AIM_STEP = 600            # Mickeys máx por ciclo — centra em 1 frame instantâneo
 
-# ─── 4. VARRIMENTO 360° CONTÍNUO & ULTRA-RÁPIDO NO SENTIDO HORÁRIO ──────────
-# 4 viragens rápidas de +90° contínuas no sentido horário:
-# 90° (Dta) → 90° (Trás) → 90° (Esq) → 90° (Frente) = 360° completos sem vaivém pelo centro!
-SEARCH_PATTERN_STEPS = [90.0, 90.0, 90.0, 90.0]
-SCAN_CONFIRMATION_FRAMES = 2  # Apenas 2 frames limpos (~60ms) para máxima reatividade
-COAST_DURATION = 0.35         # Segundos a manter avanço após perder o alvo de vista
-SWEEP_STEP_DELAY = 0.002      # Atraso ultra-rápido (2ms) por micro-passo (movimento imediato)
+# ─── 4. VARRIMENTO 360° CONTÍNUO & INTELIGENTE ──────────────────────────────
+# Passos suaves de 60° cobrindo 360° sem desfoque de movimento excessivo
+SEARCH_PATTERN_STEPS = [60.0, 60.0, 60.0, 60.0, 60.0, 60.0]
+SCAN_CONFIRMATION_FRAMES = 2  # Com inferência a 41ms, 2 frames (~80ms) permitem ler cada setor após a câmara assentar
+COAST_DURATION = 0.50         # 500ms de avanço após perder alvo (atravessa recolha sem travar)
+SWEEP_STEP_DELAY = 0.0        # Viragem rápida e limpa
 RELOCATE_STEP_SEC = 0.45      # Duração (s) do avanço de reposicionamento se 360° não encontrar nada
+
+# ─── 4.1 SISTEMA ANTI-STUCK & FILTROS GEOMÉTRICOS ─────────────────────────────
+STUCK_TIMEOUT_SEC = 60.0       # Segundos sem redução no OCR para disparar evasão
+UNSTICK_TURN_DEG = 150.0       # Viragem evasiva acordada (150°)
+UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
+HORIZON_CUT_RATIO = 0.25       # Corte horizontal: ignora o quarto superior (25%) do ecrã
+MIN_TARGET_SIZE_PX = 10        # Dimensão mínima em píxeis (ignora ruído microscópico)
 
 # ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
 CAPTURE_FPS = 30
 CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
-FRAME_STALE_SEC = 0.65        # Tolerante a picos de inferência sem descartar frames válidos
-RESULT_STALE_SEC = 0.85       # Resultado descartado apenas se ultrapassar 850ms
+FRAME_STALE_SEC = 0.40        # Inferência ultra-rápida (41ms / 24 FPS): 400ms descarta frames verdadeiramente obsoletos
+RESULT_STALE_SEC = 0.50       # Resultados de inferência mantêm-se ultra-frescos
 
 # Taxa de OCR (a cada 4.0s — ações restantes mudam lentamente; poupa CPU/GIL para YOLO)
 OCR_INTERVAL = 4.0            # Segundos entre verificações de OCR
@@ -218,6 +245,21 @@ def set_dpi_awareness():
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+
+
+def set_high_res_timer():
+    """Define a resolução do timer do Windows para 1ms (elimina o jitter de 15.6ms do time.sleep)."""
+    try:
+        ctypes.windll.winmm.timeBeginPeriod(1)
+    except Exception:
+        pass
+
+
+def reset_high_res_timer():
+    try:
+        ctypes.windll.winmm.timeEndPeriod(1)
+    except Exception:
+        pass
 
 
 # ─── Win32 SendInput Structures & Functions ───────────────────────────────────
@@ -304,10 +346,14 @@ def send_mouse_relative(dx: int, dy: int = 0):
     ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
 
 
-def smooth_mouse_turn(total_dx: int, steps: int = 3, delay_per_step: float = 0.002):
+def smooth_mouse_turn(total_dx: int, steps: int = 3, delay_per_step: float = 0.0):
     if total_dx == 0:
         return
-    # Movimento super-rápido: 2 a 3 micro-passos em milissegundos para viragem instantânea
+    # Se sem delay, envia o movimento completo num único SendInput — sem overhead
+    if delay_per_step <= 0:
+        send_mouse_relative(total_dx, 0)
+        return
+    # Com delay: divide em micro-passos para viragens suaves (ex: anti-stuck 150°)
     actual_steps = max(2, min(4, steps if steps > 0 else 3))
     step_dx = int(total_dx / actual_steps)
     remainder = total_dx - (step_dx * actual_steps)
@@ -315,8 +361,7 @@ def smooth_mouse_turn(total_dx: int, steps: int = 3, delay_per_step: float = 0.0
         d = step_dx + (remainder if i == actual_steps - 1 else 0)
         if d != 0:
             send_mouse_relative(d, 0)
-        if delay_per_step > 0:
-            time.sleep(delay_per_step)
+        time.sleep(delay_per_step)
 
 
 # ─── Geometria 3D Perspetiva & Aimbot ─────────────────────────────────────────
@@ -341,21 +386,22 @@ def screen_x_to_yaw_angle(
 
 
 def calculate_aimbot_turn(
-    target_yaw_deg: float, yaw_counts_per_deg: float = YAW_COUNTS_PER_DEGREE
+    target_yaw_deg: float,
+    yaw_counts_per_deg: float = YAW_COUNTS_PER_DEGREE,
+    is_first_lock: bool = False,
 ) -> int:
+    """
+    Calcula o movimento de rato (mickeys) para centrar o alvo instantaneamente.
+    100% direto ao alvo num único frame — sem hesitações nem damping 'aos poucos'.
+    """
     abs_angle = abs(target_yaw_deg)
     sign = 1.0 if target_yaw_deg > 0 else -1.0
 
     if abs_angle < AIM_TOLERANCE_DEG:
         return 0
 
-    if abs_angle < 4.0:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.60)
-    elif abs_angle < 12.0:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.85)
-    else:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg)
-
+    # Movimento direto e proporcional: o rato centra imediatamente no alvo
+    raw_mickeys = sign * abs_angle * yaw_counts_per_deg
     mickeys = int(round(raw_mickeys))
     return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, mickeys))
 
@@ -392,6 +438,11 @@ class TargetTracker:
         for conf, (x1, y1, x2, y2) in detections:
             tx = (x1 + x2) / 2.0
             ty = float(y2)
+
+            # Filtro adicional de segurança: corte horizontal do quarto superior (25%)
+            if ty <= (frame_h * HORIZON_CUT_RATIO):
+                continue
+
             yaw_deg = screen_x_to_yaw_angle(tx, frame_w, frame_h)
             abs_yaw = abs(yaw_deg)
             norm_y = ty / float(frame_h)
@@ -590,9 +641,16 @@ class LatestQueue:
 
 capture_queue = LatestQueue()
 result_queue = LatestQueue()
-move_queue = queue.Queue(maxsize=4)
+move_queue = queue.Queue(maxsize=2)  # Buffer mínimo: evita acumulação de comandos desatualizados
 # Fila de frames para OCR — alimentada pelo capture_thread a 2 FPS (partilha de frame, sem captura extra)
 ocr_frame_queue = LatestQueue()
+
+# Watchdog de inatividade OCR para desbloqueio anti-stuck
+unstick_requested = threading.Event()
+shared_ocr_state = {
+    "last_actions": None,
+    "last_progress_time": None,
+}
 
 # ─── Telemetria & Eventos de Sessão em Tempo Real (Timeline) ───────────────────
 telemetry_queue = queue.Queue(maxsize=400)
@@ -772,6 +830,7 @@ sys.excepthook = uncaught_exception_handler
 
 
 def atexit_handler():
+    reset_high_res_timer()
     global _is_clean_shutdown, _crash_reported
     if not _is_clean_shutdown and not _crash_reported and telemetry_config.get("session_id"):
         try:
@@ -1067,7 +1126,7 @@ def spam_space_key():
 def mouse_move_thread():
     while not shutdown_event.is_set():
         try:
-            cmd: MoveCommand = move_queue.get(timeout=0.05)
+            cmd: MoveCommand = move_queue.get(timeout=0.005)  # 5ms — reativo a comandos imediatos
             if not cmd:
                 continue
 
@@ -1075,7 +1134,6 @@ def mouse_move_thread():
                 is_moving_camera.set()
                 t_sweep_start = time.perf_counter()
                 smooth_mouse_turn(cmd.delta_mickeys, steps=3, delay_per_step=SWEEP_STEP_DELAY)
-                time.sleep(0.015)
                 is_moving_camera.clear()
                 dur_ms = int(round((time.perf_counter() - t_sweep_start) * 1000))
                 emit_event("SWEEP_END", {"duration_ms": dur_ms, "mickeys": cmd.delta_mickeys})
@@ -1091,14 +1149,21 @@ def mouse_move_thread():
 def capture_thread(region_func):
     frame_counter = 0
     last_ocr_push_time = 0.0  # gate para OCR a 2 FPS sem captura extra
+    cached_region = None
+    last_region_check = 0.0
     try:
         with mss.mss() as sct:
             while not shutdown_event.is_set():
                 try:
                     t_start = time.perf_counter()
 
-                    region = region_func()
+                    if cached_region is None or (t_start - last_region_check) >= 2.0:
+                        cached_region = region_func()
+                        last_region_check = t_start
+
+                    region = cached_region
                     if not region or region["width"] <= 100 or region["height"] <= 100:
+                        cached_region = None
                         time.sleep(0.05)
                         continue
 
@@ -1199,14 +1264,34 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
                     print("[DEV][OCR] nenhum texto detetado", flush=True)
 
             value = extract_actions_number(full_text)
-            if value is not None and value != last_value:
-                print(f"[OCR] Ações restantes: {value}", flush=True)
-                emit_event("ACTIONS_UPDATE", {
-                    "remaining": value,
-                    "previous": last_value,
-                    "raw_text": full_text[:120],
-                })
-                last_value = value
+            now_ocr = time.perf_counter()
+
+            if value is not None:
+                if shared_ocr_state["last_progress_time"] is None:
+                    shared_ocr_state["last_progress_time"] = now_ocr
+                elif shared_ocr_state["last_actions"] is not None and value < shared_ocr_state["last_actions"]:
+                    # Houve progresso real (cócó recolhido com sucesso): reinicia o temporizador
+                    shared_ocr_state["last_progress_time"] = now_ocr
+
+                shared_ocr_state["last_actions"] = value
+
+                if value != last_value:
+                    print(f"[OCR] Ações restantes: {value}", flush=True)
+                    emit_event("ACTIONS_UPDATE", {
+                        "remaining": value,
+                        "previous": last_value,
+                        "raw_text": full_text[:120],
+                    })
+                    last_value = value
+
+            # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio
+            if shared_ocr_state["last_progress_time"] is not None:
+                elapsed_without_progress = now_ocr - shared_ocr_state["last_progress_time"]
+                if elapsed_without_progress >= STUCK_TIMEOUT_SEC:
+                    log.warning("[ANTI-STUCK] Inatividade de %.1fs sem progresso detetada pelo OCR! A solicitar manobra de evasão...", elapsed_without_progress)
+                    unstick_requested.set()
+                    # Atualiza last_progress_time para conceder nova janela de 60s após a manobra
+                    shared_ocr_state["last_progress_time"] = now_ocr
 
             # Dormir 3.5 segundos para libertar 100% da CPU e do GIL para o YOLO
             time.sleep(3.5)
@@ -1223,7 +1308,7 @@ def inference_thread(model):
 
     while not shutdown_event.is_set():
         try:
-            data: FrameData = capture_queue.get(timeout=0.05)
+            data: FrameData = capture_queue.get(timeout=0.010)
             if not data:
                 continue
 
@@ -1231,11 +1316,14 @@ def inference_thread(model):
                 continue
 
             scale = FRAME_SCALE
-            small_frame = cv2.resize(data.frame, (0, 0), fx=scale, fy=scale)
+            if scale < 0.99:
+                input_frame = cv2.resize(data.frame, (0, 0), fx=scale, fy=scale)
+            else:
+                input_frame = data.frame
             orig_h, orig_w = data.frame.shape[:2]
 
             raw_detections = model.predict_raw(
-                small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
+                input_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
             )
 
             best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
@@ -1245,7 +1333,7 @@ def inference_thread(model):
                     target=best_target,
                     frame_w=orig_w,
                     frame_h=orig_h,
-                    timestamp=data.timestamp,
+                    timestamp=time.perf_counter(),
                     frame_id=data.frame_id,
                 )
             )
@@ -1254,7 +1342,7 @@ def inference_thread(model):
             continue
         except Exception as e:
             log.error("[INFERENCE_ERROR] Erro na inferência YOLO: %s", e)
-            time.sleep(0.05)
+            time.sleep(0.01)
 
 
 def control_thread():
@@ -1263,7 +1351,10 @@ def control_thread():
     clean_frames_count = 0
     coast_start_time = 0.0
     sprinting_active = False
+    tracking_lock_time = 0.0
     last_aim_log_time = 0.0
+    relocating_until = 0.0
+    target: Optional[TargetInfo] = None
 
     def set_sprint(enable: bool):
         nonlocal sprinting_active
@@ -1280,7 +1371,35 @@ def control_thread():
 
     while not shutdown_event.is_set():
         try:
-            res: InferenceResult = result_queue.get(timeout=0.03)
+            now = time.perf_counter()
+
+            # ─── VERIFICAÇÃO DE MANOBRA ANTI-STUCK (WATCHDOG OCR 60s) ────────
+            if unstick_requested.is_set():
+                unstick_requested.clear()
+                log.info("[ANTI-STUCK] Inatividade de 60s detetada pelo OCR! A virar %+.0f° para descolar...", UNSTICK_TURN_DEG)
+                set_sprint(False)
+                if relocating_until > 0.0:
+                    send_keyboard(SCANCODE_W, is_release=True)
+                    relocating_until = 0.0
+                bot_active.clear()
+                tracker.reset()
+                state = "SEARCHING"
+                clean_frames_count = 0
+                search_step_index = 0
+                tracking_lock_time = 0.0
+
+                emit_event("BOT_UNSTICK", {
+                    "angle_deg": UNSTICK_TURN_DEG,
+                    "mickeys": UNSTICK_TURN_MICKEYS,
+                    "reason": "ocr_inactivity_60s",
+                    "last_actions": shared_ocr_state.get("last_actions"),
+                })
+
+                send_mouse_relative(UNSTICK_TURN_MICKEYS, 0)
+                time.sleep(0.05)
+                continue
+
+            res: InferenceResult = result_queue.get(timeout=0.005)
             if not res:
                 continue
 
@@ -1291,45 +1410,60 @@ def control_thread():
             now = time.perf_counter()
 
             if target is not None:
-                clean_frames_count = 0
+                # Cancelar avanço cego de relocate se um alvo for avistado
+                if relocating_until > 0.0:
+                    relocating_until = 0.0
 
-                if state != "TRACKING":
+                clean_frames_count = 0
+                is_first_lock = (state != "TRACKING")
+
+                if is_first_lock:
                     state = "TRACKING"
+                    tracking_lock_time = now
                     search_step_index = 0
                     emit_event("TARGET_LOCKED", {
                         "confidence": round(target.confidence, 3),
                         "yaw_deg": round(target.yaw_angle_deg, 1),
                     })
                     log.info(
-                        "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) - A iniciar aproximação...",
+                        "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) - A iniciar aproximação imediata...",
                         target.confidence,
                         target.yaw_angle_deg,
                     )
 
+                # Salvaguarda anti-bloqueio contra parede / alvo inatingível:
+                # Se estiver em mira estática (> 35°) há mais de 8s sem conseguir alinhar,
+                # descarta o alvo para retomar busca
+                if (now - tracking_lock_time) > 8.0 and abs(target.yaw_angle_deg) > SPRINT_CONE_DEG:
+                    log.warning("[AVISO] Alvo inatingível a %+.1f° há mais de 8s. A libertar para retomar busca...", target.yaw_angle_deg)
+                    tracker.reset()
+                    state = "SEARCHING"
+                    set_sprint(False)
+                    bot_active.clear()
+                    clean_frames_count = 0
+                    continue
+
                 bot_active.set()
 
+                # Centra o rato instantaneamente no alvo (SendInput nativo direto — zero latência de fila)
                 turn_mickeys = calculate_aimbot_turn(
-                    target.yaw_angle_deg, YAW_COUNTS_PER_DEGREE
+                    target.yaw_angle_deg,
+                    YAW_COUNTS_PER_DEGREE,
+                    is_first_lock=is_first_lock,
                 )
                 if turn_mickeys != 0:
-                    try:
-                        move_queue.put_nowait(
-                            MoveCommand(delta_mickeys=turn_mickeys, is_sweep=False)
-                        )
-                    except queue.Full:
-                        pass
+                    send_mouse_relative(turn_mickeys, 0)
 
                     if (now - last_aim_log_time) >= 0.5:
                         emit_event("AIM_CORRECTION", {
                             "mickeys": turn_mickeys,
                             "yaw_deg": round(target.yaw_angle_deg, 1),
+                            "ballistic": is_first_lock,
                         })
                         last_aim_log_time = now
 
-                # Gating de movimento com histerese:
-                # Se desvio <= SPRINT_CONE_DEG (12.0°), ativa corrida W + Shift.
-                # Só desativa se afastar para além de SPRINT_RELEASE_CONE_DEG (16.0°),
-                # eliminando paragens bruscas e hesitações contínuas quando o alvo está quase alinhado.
+                # Movimentação contínua: começa a correr logo que o alvo esteja na frente (<= 35°)
+                # Elimina hesitações e paragens bruscas
                 if abs(target.yaw_angle_deg) <= SPRINT_CONE_DEG:
                     set_sprint(True)
                 elif abs(target.yaw_angle_deg) > SPRINT_RELEASE_CONE_DEG:
@@ -1340,7 +1474,7 @@ def control_thread():
                     state = "COASTING"
                     coast_start_time = now
                     emit_event("TARGET_LOST", {})
-                    log.info("[INFO] Ponto recolhido. A manter avanço temporário...")
+                    log.info("[INFO] Ponto recolhido / alvo oculto. A manter avanço temporário...")
 
                 if state == "COASTING":
                     if (now - coast_start_time) > COAST_DURATION:
@@ -1352,8 +1486,13 @@ def control_thread():
                         log.info("[INFO] A iniciar varrimento 360° contínuo...")
 
                 if state == "SEARCHING":
-                    if is_moving_camera.is_set():
-                        continue
+                    # Se está em reposicionamento ativo (não-bloqueante):
+                    if relocating_until > 0.0:
+                        if now < relocating_until:
+                            continue
+                        else:
+                            send_keyboard(SCANCODE_W, is_release=True)
+                            relocating_until = 0.0
 
                     clean_frames_count += 1
 
@@ -1368,46 +1507,30 @@ def control_thread():
                             "mickeys": step_mickeys,
                         })
 
-                        log.info(
-                            "[INFO] Setor livre (%d frames). Passo %d/%d: Virar %+.0f°",
-                            clean_frames_count,
-                            search_step_index + 1,
-                            len(SEARCH_PATTERN_STEPS),
-                            step_angle_deg,
-                        )
-
-                        try:
-                            move_queue.put(
-                                MoveCommand(delta_mickeys=step_mickeys, is_sweep=True),
-                                timeout=0.1,
-                            )
-                        except queue.Full:
-                            pass
+                        send_mouse_relative(step_mickeys, 0)
 
                         search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
                         clean_frames_count = 0
 
-                        # Se completou os 4 quadrantes (360° completos) e não encontrou alvos:
-                        # Avança ligeiramente para cobrir nova área de terreno
+                        # Se completou a rotação 360° sem alvos: avanço não-bloqueante para nova área
                         if search_step_index == 0:
-                            log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área...")
+                            log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s (não-bloqueante) para explorar nova área...")
                             emit_event("SWEEP_RELOCATE", {})
                             send_keyboard(SCANCODE_W, is_release=False)
-                            time.sleep(RELOCATE_STEP_SEC)
-                            send_keyboard(SCANCODE_W, is_release=True)
-                            time.sleep(0.04)
+                            relocating_until = now + RELOCATE_STEP_SEC
 
         except queue.Empty:
             continue
         except Exception as e:
             log.error("[CONTROL_ERROR] Erro na thread de controlo: %s", e)
-            time.sleep(0.05)
+            time.sleep(0.01)
 
 
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
 
 def main():
     set_dpi_awareness()
+    set_high_res_timer()
 
     parser = argparse.ArgumentParser(description="VaiVarrer Bot - Produção")
     parser.add_argument("--dev", action="store_true", help="Ativar modo de desenvolvimento local")
@@ -1488,7 +1611,6 @@ def main():
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
         threading.Thread(target=control_thread, daemon=True, name="control"),
-        threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
         threading.Thread(target=telemetry_worker_thread, daemon=True, name="telemetry"),

@@ -101,10 +101,10 @@ a = Analysis(
     runtime_hooks=[],
     excludes=excludes,
     noarchive=False,
-    optimize=2,
+    optimize=0,
 )
 
-pyz = PYZ(a.pure, optimize=2)
+pyz = PYZ(a.pure, optimize=0)
 
 exe = EXE(
     pyz,

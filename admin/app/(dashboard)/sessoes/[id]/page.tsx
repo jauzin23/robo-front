@@ -592,6 +592,20 @@ export default function SessaoTimelinePage() {
         continue;
       }
 
+      // Caso 8.1: BOT_UNSTICK (Desbloqueio Autónomo Anti-Stuck)
+      if (tipoUpper === "BOT_UNSTICK") {
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: `Desbloqueio Anti-Stuck (Viragem ${meta.angle_deg ?? 150}°)`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
       if (tipoUpper === "TIMEOUT") {
         errorsCount++;
         const desc = "Tempo Limite de Sessão / Inatividade Excedido";
@@ -1031,9 +1045,10 @@ export default function SessaoTimelinePage() {
               const isSprint = item.tipo.includes("SPRINT");
               const isAim = item.tipo.includes("AIM");
               const isActions = item.tipo === "ACTIONS_UPDATE";
+              const isUnstick = item.tipo === "BOT_UNSTICK";
               const isCrash = item.tipo.includes("CRASH");
               const isError = item.tipo.includes("ERROR") || item.tipo === "TIMEOUT";
-              const isImportant = isStart || isStop || isCrash || isError;
+              const isImportant = isStart || isStop || isCrash || isError || isUnstick;
 
               // ─── Time gap indicator ───────────────────────────────────────
               const prevItem = filteredChronoItems[idx - 1];
@@ -1058,6 +1073,8 @@ export default function SessaoTimelinePage() {
                 ? "border-destructive bg-destructive/20"
                 : isError
                 ? "border-amber-500 bg-amber-500/20"
+                : isUnstick
+                ? "border-purple-500 bg-purple-500/20"
                 : isStart
                 ? "border-primary bg-primary/20"
                 : isStop
@@ -1077,6 +1094,8 @@ export default function SessaoTimelinePage() {
                 ? "border-destructive/40 bg-destructive/[0.03]"
                 : isError
                 ? "border-amber-500/30 bg-amber-500/[0.02]"
+                : isUnstick
+                ? "border-purple-500/30 bg-purple-500/[0.03]"
                 : isStart
                 ? "border-primary/25 bg-primary/[0.02]"
                 : isTargetLocked
@@ -1088,9 +1107,10 @@ export default function SessaoTimelinePage() {
               // ─── Badge style ──────────────────────────────────────────────
               const badgeVariant: "destructive" | "outline" | "secondary" =
                 isCrash || isError ? "destructive" :
-                isTargetLocked || isActions ? "outline" :
+                isTargetLocked || isActions || isUnstick ? "outline" :
                 "secondary";
               const badgeExtraClass =
+                isUnstick ? "border-purple-500/40 text-purple-600 dark:text-purple-400 bg-purple-500/10" :
                 isTargetLocked ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" :
                 isActions ? "border-blue-500/40 text-blue-600 dark:text-blue-400 bg-blue-500/10" :
                 isStart ? "border-primary/40 text-primary bg-primary/10" :

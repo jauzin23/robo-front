@@ -1,6 +1,6 @@
 {
   "name": "robo-front",
-  "version": "0.1.19",
+  "version": "0.1.22",
   "private": true,
   "description": "VaiVarrer Monorepo",
   "scripts": {

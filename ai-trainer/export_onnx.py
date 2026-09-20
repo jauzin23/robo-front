@@ -21,6 +21,7 @@ except ImportError:
 
 def find_default_weights(script_dir: Path) -> Path:
     candidates = [
+        script_dir.parent / "runs" / "detect" / "train" / "weights" / "best.pt",
         script_dir / "runs" / "detect" / "train" / "weights" / "best.pt",
         script_dir / "todas as AI's" / "latest" / "best.pt",
         script_dir / "best.pt",
