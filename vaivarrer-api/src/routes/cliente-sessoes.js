@@ -177,9 +177,8 @@ export function clienteSessoesRoutes({ db }) {
         tipoNormalized === "SESSION_END" ||
         tipoNormalized === "SESSION_STOP" ||
         tipoNormalized.includes("CRASH") ||
-        tipoNormalized.includes("ERROR") ||
-        tipoNormalized.includes("TIMEOUT") ||
-        tipoNormalized.includes("FATAL")
+        tipoNormalized === "FATAL_ERROR" ||
+        tipoNormalized === "TIMEOUT"
       ) {
         await db.query(
           `UPDATE sessoes 

@@ -36,11 +36,6 @@ func NewApp(version string) *App {
 }
 
 func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow) {
-	// Limpar qualquer sessão órfã de encerramentos abruptos anteriores
-	go func() {
-		_ = a.Auth.CloseOpenSessionBestEffort()
-	}()
-
 	// Associar o encerramento do bot ao fecho da sessão na API
 	a.Bot.OnExit = func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()

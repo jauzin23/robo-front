@@ -92,6 +92,8 @@ export default function SessionPage() {
     "A preparar motor de automação...",
   );
   const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
+  const [remainingActions, setRemainingActions] = useState<number | null>(null);
+  const [initialActions, setInitialActions] = useState<number | null>(null);
 
   // Timeout tolerante de inicialização (90s para acomodar PyTorch/CUDA, HWID e extração)
   const STARTUP_TIMEOUT_SECONDS = 90;
@@ -538,10 +540,10 @@ export default function SessionPage() {
       setErrorInfo({
         code: 10,
         category: "screen",
-        badge: "Anti-Cheat Protection • Erro #10",
-        title: "Modo de Ecrã Incompatível no FiveM",
+        badge: "Modo de Ecrã",
+        title: "Modo de Ecrã Incompatível",
         message:
-          "O FiveM tem de estar configurado para Ecrã Inteiro Exclusivo.",
+          "O FiveM precisa de estar configurado para Ecrã Inteiro Exclusivo.",
         steps: [
           {
             kbd: "ESC",
@@ -559,11 +561,11 @@ export default function SessionPage() {
             strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
           },
           {
-            text: "Aplica as definições no jogo e clica abaixo em ",
+            text: "Aplica as definições no jogo e clica em ",
             strong: "Tentar Novamente.",
           },
         ],
-        hint: "ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro' (Exclusive Fullscreen)",
+        hint: "ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro'",
         rawError,
         stderrTail,
       });
@@ -575,15 +577,15 @@ export default function SessionPage() {
       setErrorInfo({
         code: 6,
         category: "window",
-        badge: "Janela do Jogo • Erro #06",
-        title: "Janela do FiveM Não Encontrada",
+        badge: "Janela do Jogo",
+        title: "Janela do Jogo Não Encontrada",
         message:
-          "O agente procurou o processo do jogo no Windows mas não encontrou nenhuma janela aberta ou focada do FiveM / GTA V.",
+          "Não foi encontrada nenhuma janela ativa do FiveM no teu sistema.",
         steps: [
           {
             text: "Abre o cliente do ",
             strong: "FiveM",
-            text2: " e entra no servidor da cidade.",
+            text2: " e entra no servidor.",
           },
           {
             text: "Certifica-te de que a janela do jogo ",
@@ -595,7 +597,7 @@ export default function SessionPage() {
             text2: " para associar o agente ao jogo.",
           },
         ],
-        hint: "O FiveM tem de estar aberto e visível no monitor antes de iniciar a automação.",
+        hint: "O FiveM tem de estar aberto e visível antes de iniciar a automação.",
         rawError,
         stderrTail,
       });
@@ -607,19 +609,16 @@ export default function SessionPage() {
       setErrorInfo({
         code: 3,
         category: "model",
-        badge: "Motor de Visão • Erro #03",
-        title: "Falha no Modelo de Visão IA",
+        badge: "Inicialização",
+        title: "Falha na Inicialização",
         message:
-          "Não foi possível carregar os módulos neurais necessários para o processamento de visão do bot.",
+          "Não foi possível carregar as definições do servidor selecionado.",
         steps: [
           { text: "Verifica se a tua ligação à Internet está estável." },
           {
-            text: "Certifica-te de que o antivírus não moveu ficheiros temporários para quarentena.",
-          },
-          {
             text: "Clica em ",
             strong: "Tentar Novamente",
-            text2: " para recarregar o modelo de contingência.",
+            text2: " para recarregar as definições.",
           },
         ],
         hint: "Verifica a tua ligação ou tenta reiniciar o agente.",
@@ -634,19 +633,16 @@ export default function SessionPage() {
       setErrorInfo({
         code: exitCode || 1,
         category: "generic",
-        badge: "Motor de Execução • Erro #01",
-        title: "Módulo do Motor em Falta",
+        badge: "Componentes",
+        title: "Componente em Falta",
         message:
-          "O executável do bot não encontrou componentes essenciais de visão (ex: OpenCV / cv2). A aplicação deve ser reinstalada ou atualizada.",
+          "Ocorreu um problema ao carregar os componentes da aplicação. Por favor atualiza a aplicação ou contacta o suporte.",
         steps: [
           {
-            text: "Certifica-te de que estás a utilizar a versão mais recente do VaiVarrer.",
+            text: "Certifica-te de que estás a utilizar a versão mais recente da aplicação.",
           },
           {
             text: "Se o problema persistir, reinstala o programa através do instalador oficial.",
-          },
-          {
-            text: "Contacta o suporte caso o erro se mantenha.",
           },
         ],
         hint: "Atualiza a aplicação para a versão mais recente.",
@@ -662,23 +658,23 @@ export default function SessionPage() {
       setErrorInfo({
         code: 2,
         category: "license",
-        badge: "Validação • Erro #02",
-        title: "Verificação de Licença Rejeitada",
+        badge: "Licença",
+        title: "Licença Não Autorizada",
         message:
-          "A tua chave de acesso não foi autorizada pelo servidor ou este computador (HWID) não corresponde ao registado.",
+          "A tua chave de acesso não foi autorizada pelo servidor ou este computador não corresponde ao registado.",
         steps: [
           {
-            text: "Confirma se a tua licença está ativa no ",
+            text: "Confirma se a tua licença se encontra ativa no ",
             strong: "portal web.",
           },
           {
-            text: "Se trocaste de hardware ou motherboard, solicita o reset de HWID ao suporte.",
+            text: "Se trocaste de computador ou componentes, solicita a atualização ao suporte.",
           },
           {
             text: "Termina sessão na aplicação e volta a autenticar-te com a tua conta.",
           },
         ],
-        hint: "Verifica se a tua licença está ativa ou contacta o suporte.",
+        hint: "Verifica a tua licença ou contacta o suporte.",
         rawError,
         stderrTail,
       });
@@ -690,18 +686,13 @@ export default function SessionPage() {
       setErrorInfo({
         code: exitCode,
         category: "generic",
-        badge: exitCode
-          ? `Encerramento Anormal • Código ${exitCode}`
-          : "Falha na Automação",
+        badge: "Aviso",
         title: "O Agente Encontrou uma Falha",
         message:
-          "Ocorreu uma falha inesperada durante a execução da automação. Se o problema persistir, contacta o suporte.",
+          "Ocorreu uma falha inesperada durante a execução da automação. Tenta reiniciar a sessão.",
         steps: [
           {
-            text: "Verifica se o FiveM ainda está ativo e sem erros no teu computador.",
-          },
-          {
-            text: "Contacta o suporte caso a falha persista após reiniciar.",
+            text: "Verifica se o FiveM ainda está ativo e a funcionar normalmente.",
           },
           {
             text: "Clica em ",
@@ -740,6 +731,18 @@ export default function SessionPage() {
           userStoppedByQ = true;
         }
 
+        // Leitura em tempo real do número de ações restantes via OCR
+        if (line.includes("[OCR] Ações restantes:")) {
+          const match = line.match(/Ações restantes:\s*(\d+)/);
+          if (match) {
+            const val = parseInt(match[1], 10);
+            if (!isNaN(val)) {
+              setRemainingActions(val);
+              setInitialActions((prev) => (prev === null ? val : prev));
+            }
+          }
+        }
+
         // Se for mensagem de progresso/carregamento, atualizar na interface
         if (line.startsWith("[LOADING]")) {
           const cleanMsg = line.replace(/^\[LOADING\]\s*/, "").trim();
@@ -764,6 +767,18 @@ export default function SessionPage() {
             setStartedAt(now);
           }
           setSessionState("running");
+        }
+      });
+
+      const offBotOcr = Events.On("bot:ocr", (ev: any) => {
+        const payload = unbox(ev);
+        const remaining =
+          typeof payload?.remaining === "number"
+            ? payload.remaining
+            : parseInt(payload?.remaining, 10);
+        if (!isNaN(remaining)) {
+          setRemainingActions(remaining);
+          setInitialActions((prev) => (prev === null ? remaining : prev));
         }
       });
 
@@ -827,6 +842,7 @@ export default function SessionPage() {
 
       return () => {
         offBotLog();
+        offBotOcr();
         offBotErr();
         offBotExit();
       };
@@ -919,6 +935,8 @@ export default function SessionPage() {
     setCountdown(3);
     setStartupMessage("A preparar motor de automação...");
     setErrorInfo(null);
+    setRemainingActions(null);
+    setInitialActions(null);
     setElapsed(0);
     setStartedAt(null);
     startedAtRef.current = null;
@@ -1057,15 +1075,38 @@ export default function SessionPage() {
                 </h3>
               </div>
 
-              {/* Contador de Tempo Direto em Tipografia - SEM CARD */}
-              <div className="flex flex-col items-center justify-center my-1">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Tempo Decorrido
-                </span>
-                <span className="font-mono text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
-                  {formatElapsed(elapsed)}
-                </span>
+              {/* Contador de Tempo e OCR */}
+              <div className="flex items-center justify-center gap-6 sm:gap-8 my-1">
+                <div className="flex flex-col items-center">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Tempo Decorrido
+                  </span>
+                  <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                    {formatElapsed(elapsed)}
+                  </span>
+                </div>
+
+                {remainingActions !== null && (
+                  <div className="h-10 w-px bg-border/60" />
+                )}
+
+                {remainingActions !== null && (
+                  <div className="flex flex-col items-center">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Ações Restantes
+                    </span>
+                    <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                      {remainingActions}
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
+                <span className="text-[11px] font-mono text-muted-foreground -mt-3">
+                  {initialActions - remainingActions} ação(ões) recolhida(s)
+                </span>
+              )}
 
               {/* Instrução Simples */}
               <p className="text-xs text-muted-foreground">
@@ -1102,14 +1143,30 @@ export default function SessionPage() {
               </p>
             </div>
 
-            {/* Duração Direta em Tipografia - SEM CARD */}
-            <div className="flex flex-col items-center justify-center">
-              <span className="text-[11px] uppercase font-medium text-muted-foreground">
-                Duração Total
-              </span>
-              <span className="font-mono text-4xl font-bold text-foreground tabular-nums mt-1">
-                {finalDuration}
-              </span>
+            {/* Duração e Ações Concluídas */}
+            <div className="flex items-center justify-center gap-6 sm:gap-8">
+              <div className="flex flex-col items-center justify-center">
+                <span className="text-[11px] uppercase font-medium text-muted-foreground">
+                  Duração Total
+                </span>
+                <span className="font-mono text-3xl sm:text-4xl font-bold text-foreground tabular-nums mt-1">
+                  {finalDuration}
+                </span>
+              </div>
+
+              {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
+                <>
+                  <div className="h-8 w-px bg-border/60" />
+                  <div className="flex flex-col items-center justify-center">
+                    <span className="text-[11px] uppercase font-medium text-muted-foreground">
+                      Ações Realizadas
+                    </span>
+                    <span className="font-mono text-3xl sm:text-4xl font-bold text-foreground tabular-nums mt-1">
+                      {initialActions - remainingActions}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
@@ -1193,6 +1250,7 @@ export default function SessionPage() {
                 className="w-full sm:w-auto text-xs h-10 px-6 font-semibold gap-2 cursor-pointer"
               >
                 <RotateCcw className="size-3.5" />
+                <span>Tentar Novamente</span>
               </Button>
             </div>
           </Card>

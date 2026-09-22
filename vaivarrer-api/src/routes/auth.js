@@ -116,8 +116,16 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
     try { parsed = verifyRefreshToken(token); }
     catch { return res.status(401).json({ error: "Refresh inválido" }); }
 
-    const valid = await isRefreshTokenValid({ db, jti: parsed.jti, token, tipo: parsed.role, idSujeito: parsed.sub });
-    if (!valid) return res.status(401).json({ error: "Refresh inválido" });
+    const tokenStatus = await isRefreshTokenValid({
+      db,
+      jti: parsed.jti,
+      token,
+      tipo: parsed.role,
+      idSujeito: parsed.sub,
+      allowGrace: true,
+      graceMs: 30_000,
+    });
+    if (!tokenStatus?.valid) return res.status(401).json({ error: "Refresh inválido" });
 
     // Se for cliente, validar se a licença continua ativa e não expirou/foi revogada
     if (parsed.role === "cliente") {
@@ -160,7 +168,9 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
       }
     }
 
-    await revokeRefreshToken({ db, jti: parsed.jti });
+    if (!tokenStatus.withinGrace) {
+      await revokeRefreshToken({ db, jti: parsed.jti });
+    }
     const newJti = crypto.randomUUID();
     const accessToken = signAccessToken({ sub: parsed.sub, role: parsed.role });
     const refreshToken = signRefreshToken({ sub: parsed.sub, role: parsed.role, jti: newJti }, "30d");
@@ -174,7 +184,10 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
   });
 
   router.post("/logout", async (req, res) => {
-    const token = req.cookies?.refresh_token;
+    const bearer = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const token =
+      req.cookies?.refresh_token ||
+      (bearer.startsWith("Bearer ") ? bearer.slice("Bearer ".length) : undefined);
     if (token) {
       try {
         const parsed = verifyRefreshToken(token);

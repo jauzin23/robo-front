@@ -1204,8 +1204,8 @@ def capture_thread(region_func):
                     )
 
                     # OCR: partilha o mesmo frame a cada OCR_INTERVAL segundos
-                    # Apenas se o bot NÃO estiver em aproximação ativa (poupa 100% CPU para o YOLO)
-                    if (ts - last_ocr_push_time) >= OCR_INTERVAL and not bot_active.is_set():
+                    # Alimenta o OCR regularmente para leitura em tempo real das ações restantes
+                    if (ts - last_ocr_push_time) >= OCR_INTERVAL:
                         ocr_frame_queue.put(
                             FrameData(frame=frame, frame_id=frame_counter, timestamp=ts)
                         )
@@ -1239,6 +1239,9 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
 
     if ocr_engine is None:
         return
+
+    # Inicializar baseline de tempo do progresso
+    shared_ocr_state["last_progress_time"] = time.perf_counter()
 
     last_value: Optional[int] = None
     save_counter = 0

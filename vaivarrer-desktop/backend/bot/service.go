@@ -212,7 +212,9 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	// 6. Goroutine para capturar o término do processo e código de saída
 	go func() {
+		defer ReleaseHeldKeys()
 		err := cmd.Wait()
+		ReleaseHeldKeys()
 
 		// Garantir que todos os logs de stdout e stderr foram lidos dos pipes antes de prosseguir
 		streamWg.Wait()
@@ -340,6 +342,9 @@ func (s *Service) Stop() error {
 	s.stoppingByUser = true
 	s.emit("bot:log", "[INFO] A parar bot…")
 
+	// Libertar imediatamente qualquer tecla de movimento (W, Shift, Espaço, E) antes de terminar
+	ReleaseHeldKeys()
+
 	pid := s.cmd.Process.Pid
 	if pid > 0 {
 		// No Windows, matar toda a árvore de processos via taskkill /F /T para garantir que
@@ -353,6 +358,7 @@ func (s *Service) Stop() error {
 	}
 
 	err := s.cmd.Process.Kill()
+	ReleaseHeldKeys()
 	return err
 }
 
@@ -371,6 +377,15 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 	for sc.Scan() {
 		line := sc.Text()
 		s.emit(event, line)
+
+		if !isErr && strings.HasPrefix(line, "[OCR] Ações restantes:") {
+			var remaining int
+			if _, err := fmt.Sscanf(line, "[OCR] Ações restantes: %d", &remaining); err == nil {
+				s.emit("bot:ocr", map[string]any{
+					"remaining": remaining,
+				})
+			}
+		}
 
 		s.logMu.Lock()
 		tag := "[OUT]"
@@ -391,37 +406,19 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 
 func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 	if exitCode == 10 || strings.Contains(stderrTail, "[SCREEN_ERROR]") || strings.Contains(stderrTail, "Windowed=1") || strings.Contains(stderrTail, "Windowed=2") {
-		return "O FiveM está em modo Janela (Windowed). Muda para 'Ecrã Inteiro' (Exclusive Fullscreen) no jogo para evitar bloqueio pelo anti-cheat."
+		return "O FiveM precisa de estar em modo 'Ecrã Inteiro' (Exclusive Fullscreen)."
 	}
 	if exitCode == 6 || strings.Contains(stderrTail, "[WINDOW_ERROR]") {
-		return "Nenhuma janela do FiveM / GTA V encontrada aberta. Inicia o jogo antes de ligar o agente."
+		return "Nenhuma janela do FiveM detetada. Inicia o jogo antes de ligar o agente."
 	}
 	if exitCode == 2 || strings.Contains(stderrTail, "[LICENSE_ERROR]") {
-		return "Erro na validação da licença ou hardware (HWID) não autorizado."
+		return "A tua licença não é válida ou este computador não está autorizado."
 	}
 	if exitCode == 3 || strings.Contains(stderrTail, "[MODEL_ERROR]") {
-		if strings.Contains(stderrTail, "cv2") || strings.Contains(stderrTail, "OpenCV") {
-			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
-		}
-		for _, line := range strings.Split(stderrTail, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "[MODEL_ERROR]") {
-				return trimmed
-			}
-		}
-		return "Falha ao carregar o modelo de visão neural ou dependências de IA."
+		return "Falha ao carregar as configurações do servidor selecionado."
 	}
 	if strings.Contains(stderrTail, "ModuleNotFoundError") || strings.Contains(stderrTail, "ImportError") || strings.Contains(stderrTail, "Failed to execute script") {
-		if strings.Contains(stderrTail, "cv2") || strings.Contains(stderrTail, "OpenCV") {
-			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
-		}
-		for _, line := range strings.Split(stderrTail, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "ModuleNotFoundError:") || strings.HasPrefix(trimmed, "ImportError:") {
-				return fmt.Sprintf("Dependência em falta no executável: %s. Por favor reinstala ou atualiza a aplicação.", trimmed)
-			}
-		}
-		return "Erro de inicialização do motor: dependência interna em falta. Por favor reinstala ou atualiza a aplicação."
+		return "Ocorreu um erro ao carregar os componentes do agente. Por favor atualiza a aplicação."
 	}
 	for _, line := range strings.Split(stderrTail, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -432,18 +429,7 @@ func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 			return trimmed
 		}
 	}
-	// Tentar extrair a última linha de erro/exceção Python no traceback
-	lines := strings.Split(stderrTail, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.Contains(trimmed, "Error:") || strings.Contains(trimmed, "Exception:") {
-			return fmt.Sprintf("Erro do motor Python: %s", trimmed)
-		}
-	}
-	if defaultErr != "" && defaultErr != "exit status 1" {
-		return defaultErr
-	}
-	return fmt.Sprintf("Processo encerrou anormalmente com código %d", exitCode)
+	return "Ocorreu uma interrupção inesperada do agente. Tenta reiniciar a sessão."
 }
 
 // reportCrashToAPI envia um evento BOT_CRASH detalhado diretamente à API backend

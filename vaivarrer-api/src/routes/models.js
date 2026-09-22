@@ -262,6 +262,24 @@ export function modelsRoutes({ db }) {
     if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
       return res.status(403).json({ alive: false, reason: "license_expired" });
 
+    // Verificar se existe ordem de paragem administrativa recente para este utilizador
+    const stopCheck = await db.query(
+      `SELECT s.id
+       FROM sessoes s
+       JOIN session_events se ON se.session_id = s.id
+       WHERE s.id_utilizador = $1
+         AND se.tipo = 'ADMIN_STOP'
+         AND se.ts >= now() - INTERVAL '10 minutes'
+       LIMIT 1`,
+      [user.id],
+    );
+    if (stopCheck.rowCount > 0) {
+      return res.status(403).json({
+        alive: false,
+        reason: "Sessão interrompida remotamente pelo Administrador.",
+      });
+    }
+
     return res.json({ alive: true });
   });
 
