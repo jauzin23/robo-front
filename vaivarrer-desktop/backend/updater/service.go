@@ -191,6 +191,16 @@ func New(cfg *config.Service, version string) *Service {
 
 func (s *Service) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	s.ctx = ctx
+	if app := application.Get(); app != nil {
+		app.Event.On("app:frontend:ready", func(e *application.CustomEvent) {
+			s.mu.Lock()
+			ready := s.isReady
+			s.mu.Unlock()
+			if ready {
+				app.Event.Emit("app:updater:ready", nil)
+			}
+		})
+	}
 	return nil
 }
 
@@ -292,29 +302,14 @@ func (s *Service) applyUpdate(newExePath string) error {
 func (s *Service) emitReady() {
 	s.mu.Lock()
 	s.isReady = true
-	s.mu.Unlock()
-
-	// Emissão imediata
-	if app := application.Get(); app != nil {
-		app.Event.Emit("app:updater:ready", nil)
-	}
-
-	// Re-emite periodicamente durante 4 segundos para garantir que o WebView do Next.js
-	// apanha o evento mesmo se ainda estiver a montar/hidratar o listener
-	go func() {
-		for i := 0; i < 16; i++ {
-			time.Sleep(250 * time.Millisecond)
-			if app := application.Get(); app != nil {
-				app.Event.Emit("app:updater:ready", nil)
-			}
-		}
-	}()
-
-	s.mu.Lock()
 	if s.window != nil {
 		s.window.Focus()
 	}
 	s.mu.Unlock()
+
+	if app := application.Get(); app != nil {
+		app.Event.Emit("app:updater:ready", nil)
+	}
 }
 
 func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
@@ -391,11 +386,9 @@ func (s *Service) CheckStatus(serverId string, latestVersion string) string {
 }
 
 func (s *Service) DownloadBot(serverId string, version string, url string) error {
-	s.config.UpdateDownloadedBot(serverId, version, "memory")
 	return nil
 }
 
 func (s *Service) DeleteBot(serverId string) error {
-	s.config.RemoveDownloadedBot(serverId)
 	return nil
 }

@@ -76,6 +76,9 @@ export function UpdaterGuard({ children }: { children: React.ReactNode }) {
         markReady();
       });
 
+      // Handshake: notificar Go que o frontend montou o listener
+      Events.Emit("app:frontend:ready");
+
       // Atualização iniciada
       const unsubStarted = Events.On("app:update:started", (ev: any) => {
         clearTimeout(skipTimer);

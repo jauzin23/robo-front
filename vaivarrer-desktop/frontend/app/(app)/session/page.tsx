@@ -87,7 +87,7 @@ export default function SessionPage() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
-  const [countdown, setCountdown] = useState(3);
+  const [countdown, setCountdown] = useState(5);
   const [startupMessage, setStartupMessage] = useState<string>(
     "A preparar motor de automação...",
   );
@@ -926,7 +926,7 @@ export default function SessionPage() {
     } catch (_) {}
     void CloseOpenSessionBestEffort();
     void clienteSessaoFecharAberta().catch(() => {});
-    setCountdown(3);
+    setCountdown(5);
     setStartupMessage("A preparar motor de automação...");
     setErrorInfo(null);
     setRemainingActions(null);
@@ -1000,12 +1000,12 @@ export default function SessionPage() {
           </Card>
         )}
 
-        {/* ESTADO 2: CONTAGEM DECRESCENTE (3 segundos para Alt-Tab) */}
+        {/* ESTADO 2: CONTAGEM DECRESCENTE (5 segundos para Alt-Tab) */}
         {sessionState === "countdown" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
             <div className="flex items-center justify-center">
               <AnimatedCircularProgressBar
-                max={3}
+                max={5}
                 min={0}
                 value={countdown}
                 gaugePrimaryColor="hsl(var(--primary))"

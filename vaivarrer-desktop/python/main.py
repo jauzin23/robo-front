@@ -942,8 +942,6 @@ def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
         os.path.expandvars(r"%LOCALAPPDATA%\VaiVarrer\bin"),
         os.getcwd(),
         os.path.join(os.getcwd(), "vaivarrer-desktop", "python"),
-        r"C:\PROGRAMATION\robo-front\vaivarrer-desktop\python",
-        r"C:\PROGRAMATION\robo-front",
     ]
     for d in base_dirs:
         for name in dev_names:

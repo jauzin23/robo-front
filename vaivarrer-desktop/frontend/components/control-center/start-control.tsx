@@ -117,8 +117,8 @@ export function StartControl() {
       const gameWin = list?.find((w) => w.is_game);
       if (gameWin) {
         setSelectedHwnd(gameWin.hwnd);
-      } else if (list && list.length > 0 && !selectedHwnd) {
-        setSelectedHwnd(list[0].hwnd);
+      } else {
+        setSelectedHwnd(null);
       }
     } catch (e) {
       console.warn("Não foi possível enumerar janelas:", e);
@@ -144,6 +144,13 @@ export function StartControl() {
     if (status && status !== "ready") {
       toast.error("Servidor indisponível no momento.", {
         description: "Tenta selecionar outro servidor suportado ou verifica a tua ligação.",
+      });
+      return;
+    }
+
+    if (!selectedHwnd) {
+      toast.error("Nenhuma janela do FiveM detetada.", {
+        description: "Inicia o FiveM antes de arrancar a automação.",
       });
       return;
     }

@@ -4,33 +4,68 @@ package bot
 
 import (
 	"syscall"
+	"unsafe"
 )
 
 var (
 	user32Bot         = syscall.NewLazyDLL("user32.dll")
 	procKeybdEventBot = user32Bot.NewProc("keybd_event")
+	procSendInput     = user32Bot.NewProc("SendInput")
 )
 
 const (
-	keyeventfKeyUp = 0x0002
+	inputKeyboard     = 1
+	keyeventfKeyUp    = 0x0002
+	keyeventfScancode = 0x0008
 )
 
-// ReleaseHeldKeys envia eventos de libertação de tecla (KEYEVENTF_KEYUP)
-// para W, Shift, Espaço e E, garantindo que nenhuma tecla de movimentação
-// ou ação do jogo fique presa no Windows após o encerramento do bot.
+type keybdInput struct {
+	wVk         uint16
+	wScan       uint16
+	dwFlags     uint32
+	time        uint32
+	dwExtraInfo uintptr
+}
+
+type inputUnion struct {
+	ki keybdInput
+	_  [8]byte // 32 bytes union on 64-bit Windows to match MOUSEINPUT size
+}
+
+type inputEntry struct {
+	inputType uint32
+	_         uint32 // 8-byte alignment padding
+	u         inputUnion
+}
+
+// ReleaseHeldKeys envia eventos de libertação de tecla (KEYUP) com scancodes de hardware
+// idênticos aos usados pelo motor Python (W, Shift, Espaço, E) usando SendInput nativo.
 func ReleaseHeldKeys() {
-	keys := []struct {
-		vk   uintptr
-		scan uintptr
-	}{
-		{0x57, 0x11}, // VK_W ('W'), scancode 0x11
-		{0x10, 0x2A}, // VK_SHIFT, scancode 0x2A
-		{0xA0, 0x2A}, // VK_LSHIFT, scancode 0x2A
-		{0x20, 0x39}, // VK_SPACE, scancode 0x39
-		{0x45, 0x12}, // VK_E ('E'), scancode 0x12
+	scancodes := []uint16{
+		0x11, // W
+		0x2A, // LSHIFT
+		0x39, // SPACE
+		0x12, // E
 	}
 
-	for _, k := range keys {
-		procKeybdEventBot.Call(k.vk, k.scan, keyeventfKeyUp, 0)
+	if procSendInput.Find() == nil {
+		inputs := make([]inputEntry, len(scancodes))
+		for i, sc := range scancodes {
+			inputs[i].inputType = inputKeyboard
+			inputs[i].u.ki.wScan = sc
+			inputs[i].u.ki.dwFlags = keyeventfScancode | keyeventfKeyUp
+		}
+
+		procSendInput.Call(
+			uintptr(len(inputs)),
+			uintptr(unsafe.Pointer(&inputs[0])),
+			uintptr(unsafe.Sizeof(inputs[0])),
+		)
+	}
+
+	// Fallback adicional via keybd_event para virtual keys legadas
+	vks := []uintptr{0x57, 0x10, 0xA0, 0x20, 0x45}
+	for _, vk := range vks {
+		procKeybdEventBot.Call(vk, 0, keyeventfKeyUp, 0)
 	}
 }

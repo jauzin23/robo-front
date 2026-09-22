@@ -30,6 +30,7 @@ type Service struct {
 
 	mu             sync.Mutex
 	cmd            *exec.Cmd
+	jobObject      *JobObject
 	stoppingByUser bool
 
 	sessionId   string
@@ -186,6 +187,14 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	s.mu.Lock()
 	s.cmd = cmd
+	if s.jobObject == nil {
+		if job, err := CreateJob(); err == nil {
+			s.jobObject = job
+		}
+	}
+	if s.jobObject != nil && cmd.Process != nil {
+		_ = s.jobObject.AssignPid(cmd.Process.Pid)
+	}
 	s.mu.Unlock()
 
 	s.emit("bot:log", "[LOADING] Processo do motor iniciado. A carregar componentes...")
