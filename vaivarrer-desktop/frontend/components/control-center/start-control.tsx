@@ -141,10 +141,9 @@ export function StartControl() {
     }
 
     const status = serverStatuses[selectedServerId];
-    if (status !== "ready") {
-      toast.error("O modelo deste servidor não está instalado.", {
-        description:
-          "Vai à aba 'Servidores' para descarregar o motor correspondente.",
+    if (status && status !== "ready") {
+      toast.error("Servidor indisponível no momento.", {
+        description: "Tenta selecionar outro servidor suportado ou verifica a tua ligação.",
       });
       return;
     }
@@ -239,8 +238,8 @@ export function StartControl() {
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           {!isReady ? (
-                            <span className="text-[10px] text-destructive">
-                              {status === "outdated" ? "Atualizar" : "Instalar"}
+                            <span className="text-[10px] text-muted-foreground/70">
+                              Indisponível
                             </span>
                           ) : (
                             <Check
@@ -355,9 +354,10 @@ export function StartControl() {
         onClick={handleStartSession}
         disabled={!isServerReady}
         size="lg"
-        className="h-11 px-6 rounded-full text-xs font-semibold gap-2 shrink-0 shadow-xs cursor-pointer"
+        className="h-11 px-6 rounded-xl text-xs font-semibold gap-2 shrink-0 shadow-xs cursor-pointer transition-all hover:shadow-md"
       >
         <Play className="size-3.5 fill-current" />
+        <span>Iniciar Automação</span>
       </Button>
     </div>
   );

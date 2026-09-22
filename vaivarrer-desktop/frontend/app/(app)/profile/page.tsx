@@ -72,7 +72,7 @@ export default function ProfilePage() {
       })
       .catch(() => {
         setLoading(false);
-        toast.error("Nao foi possivel carregar as informacoes do perfil");
+        toast.error("Não foi possível carregar as informações do perfil.");
       });
   }, []);
 
@@ -83,7 +83,7 @@ export default function ProfilePage() {
       const info = await CheckForAppUpdate(API_URL, token, appVersion);
       if (info && info.version && info.version !== appVersion) {
         setUpdateAvailable(info);
-        toast.info(`Nova versão ${info.version} disponivel!`, {
+        toast.info(`Nova versão ${info.version} disponível!`, {
           description:
             info.name || "Podes descarregar e aplicar a atualização agora.",
         });
@@ -118,7 +118,7 @@ export default function ProfilePage() {
         await InstallAppUpdate(destPath);
       }
     } catch (err: any) {
-      toast.error("Falha ao descarregar atualizacao", {
+      toast.error("Falha ao descarregar atualização", {
         id: "update-toast",
         description: err.message || "Tenta novamente mais tarde.",
       });
@@ -131,14 +131,14 @@ export default function ProfilePage() {
     const ok = await copyToClipboard(perfil.chave);
     if (ok) {
       setCopiedKey(true);
-      toast.success("Chave de licenca copiada!");
+      toast.success("Chave de licença copiada!");
       setTimeout(() => setCopiedKey(false), 2000);
     }
   }
 
   async function handleSaveProfile() {
     if (!username.trim()) {
-      toast.error("O nome de utilizador nao pode ficar vazio");
+      toast.error("O nome de utilizador não pode ficar vazio.");
       return;
     }
     setSaving(true);
@@ -152,7 +152,7 @@ export default function ProfilePage() {
       } catch (_) {}
       toast.success("Perfil atualizado com sucesso!");
     } catch (err: any) {
-      toast.error(err.message || "Falha ao guardar alteracoes");
+      toast.error(err.message || "Falha ao guardar alterações");
     } finally {
       setSaving(false);
     }
@@ -168,9 +168,9 @@ export default function ProfilePage() {
 
   const planLabel =
     perfil?.chave_tipo === "vitalicio"
-      ? "Vitalicio"
+      ? "Vitalício"
       : perfil?.chave_tipo === "um_mes"
-        ? "1 Mes"
+        ? "1 Mês"
         : perfil?.chave_tipo === "uma_semana"
           ? "1 Semana"
           : (perfil?.chave_tipo ?? null);

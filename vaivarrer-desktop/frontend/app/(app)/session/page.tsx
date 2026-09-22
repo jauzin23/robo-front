@@ -107,6 +107,7 @@ export default function SessionPage() {
   const startedAtRef = useRef<number | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionIdRef = useRef<string>("");
+  const isStoppingRef = useRef(false);
 
   const executePreflight = useCallback(
     async (hwnd: number): Promise<boolean> => {
@@ -384,6 +385,8 @@ export default function SessionPage() {
 
   // 5. Parar o bot de forma segura
   async function handleStopBot() {
+    if (isStoppingRef.current) return;
+    isStoppingRef.current = true;
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
@@ -406,19 +409,10 @@ export default function SessionPage() {
     } catch (e) {
       // ignore
     } finally {
-      try {
-        await CloseOpenSessionBestEffort();
-      } catch (e) {
-        console.error("Erro ao fechar sessão:", e);
-      }
-      if (activeSessionId) {
-        await clienteSessaoFecharAberta(activeSessionId).catch(() => {});
-      } else {
-        await clienteSessaoFecharAberta().catch(() => {});
-      }
       setFinalDuration(formatElapsed(currentElapsed));
       setSessionState("stopped");
       sessionActiveRef.current = false;
+      isStoppingRef.current = false;
     }
   }
 

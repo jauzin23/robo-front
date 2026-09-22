@@ -1548,6 +1548,31 @@ def control_thread():
             time.sleep(0.05)
 
 
+
+def notify_sound(event_type: str):
+    """
+    Toca feedback acústico nativo do Windows para o jogador no FiveM:
+    - 'start': Tom ascendente ao entrar em [READY]
+    - 'stop': Tom descendente antes de sair (ex: tecla Q)
+    """
+    def _beep():
+        try:
+            import winsound
+            if event_type == "start":
+                winsound.Beep(988, 80)
+                winsound.Beep(1318, 120)
+            elif event_type == "stop":
+                winsound.Beep(784, 90)
+                winsound.Beep(523, 140)
+        except Exception:
+            try:
+                ctypes.windll.user32.MessageBeep(0xFFFFFFFF if event_type == "start" else 0)
+            except Exception:
+                pass
+
+    threading.Thread(target=_beep, daemon=True, name="notify_sound").start()
+
+
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
 
 def main():
@@ -1678,6 +1703,7 @@ def main():
     log.info("[SUCESSO] Agente ativo e a monitorizar.")
     print("[READY] Agente ativo e a monitorizar.", flush=True)
     print("[SUCESSO] Agente ativo e a monitorizar", flush=True)
+    notify_sound("start")
 
     stop_reason = "SHUTDOWN"
     try:
@@ -1687,6 +1713,7 @@ def main():
             # GetAsyncKeyState lê diretamente o estado da tecla da fila do Windows
             # sem instalar hooks globais WH_KEYBOARD_LL (evita crash 0xC000041D no término)
             if bool(user32.GetAsyncKeyState(VK_Q) & 0x8000):
+                notify_sound("stop")
                 log.info("[INFO] Tecla Q premida - a encerrar bot...")
                 stop_reason = "USER_KEY_Q"
                 shutdown_event.set()
@@ -1696,6 +1723,8 @@ def main():
         stop_reason = "KEYBOARD_INTERRUPT"
         shutdown_event.set()
     finally:
+        if stop_reason != "USER_KEY_Q":
+            notify_sound("stop")
         global _is_clean_shutdown
         _is_clean_shutdown = True
         emit_event_sync("BOT_STOP", {"reason": stop_reason}, timeout=2.0)
