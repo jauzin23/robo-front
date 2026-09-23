@@ -29,13 +29,13 @@ def train_model(
         raise FileNotFoundError(f"Dataset não encontrado em: {dataset}")
 
     print("=" * 75)
-    print(f"🚀 VaiVarrer AI Trainer - Início de Treino")
-    print(f"📦 Arquitetura Base:   {model_name}")
-    print(f"📁 Dataset:            {dataset}")
-    print(f"🔄 Épocas:             {epochs} (paciência: {patience})")
-    print(f"🖼️ Resolução (imgsz):  {imgsz}x{imgsz}")
-    print(f"⚡ Batch size:         {batch}")
-    print(f"🎯 Target Device:      GPU 0 (NVIDIA RTX 4060 Ti)")
+    print(f"[INFO] VaiVarrer AI Trainer - Início de Treino")
+    print(f"Arquitetura Base:   {model_name}")
+    print(f"Dataset:            {dataset}")
+    print(f"Épocas:             {epochs} (paciência: {patience})")
+    print(f"Resolução (imgsz):  {imgsz}x{imgsz}")
+    print(f"Batch size:         {batch}")
+    print(f"Target Device:      GPU 0 (NVIDIA RTX 4060 Ti)")
     print("=" * 75)
 
     model = YOLO(model_name)
@@ -47,16 +47,16 @@ def train_model(
         imgsz=imgsz,
         batch=batch,
         device=0,             # GPU NVIDIA (RTX 4060 Ti)
-        workers=0,            # ⚠️ 0 no Windows para evitar o erro de shared memory (código 1455)
+        workers=0,            # 0 no Windows para evitar o erro de shared memory (código 1455)
         cache=False,          # Lê diretamente do disco NVMe
         amp=True,             # FP16 Automatic Mixed Precision (Tensor Cores)
         exist_ok=True,        # Grava sempre de forma limpa em runs/detect/train
         plots=True,
         # ─── Hiperparâmetros Anti-Ghost & Anti-Falsos Positivos ───
-        erasing=0.0,          # ⚠️ 0.0 CRÍTICO: Não apagar pedaços do marcador (erasing estraga alvos pequenos)
-        scale=0.3,            # ⚠️ Evita diminuir marcadores para ruído de 2px
+        erasing=0.0,          # 0.0 CRÍTICO: Não apagar pedaços do marcador (erasing estraga alvos pequenos)
+        scale=0.3,            # Evita diminuir marcadores para ruído de 2px
         mosaic=1.0,           # Mosaico activo para diversidade nas épocas iniciais
-        close_mosaic=30,      # ⚠️ Desativa mosaico nas últimas 30 épocas para convergência em imagens 1:1 reais de GTA V
+        close_mosaic=30,      # Desativa mosaico nas últimas 30 épocas para convergência em imagens 1:1 reais de GTA V
         degrees=0.0,          # Marcadores assentam no plano horizontal (sem rotação vertical)
         flipud=0.0,           # Não inverter o mundo de pernas para o ar
         fliplr=0.5,           # Flip horizontal esquerda/direita (ótimo para espelhamento de ruas)
@@ -67,7 +67,7 @@ def train_model(
         perspective=0.0005,
         # ─── Loss Weights & Regularização ───
         box=7.5,              # Precisão cirúrgica de bounding box (mira centrada ao milímetro)
-        cls=1.0,              # ⚠️ 1.0 (era 0.5): dá prioridade forte a distinguir marcador vs asfalto/chão
+        cls=1.0,              # 1.0 (era 0.5): dá prioridade forte a distinguir marcador vs asfalto/chão
         dfl=1.5,              # Distribution Focal Loss para arestas nítidas
         optimizer="auto",
         weight_decay=0.0005,
@@ -79,11 +79,11 @@ def train_model(
 
     best_pt = script_dir / "runs" / "detect" / "train" / "weights" / "best.pt"
     print("\n" + "=" * 75)
-    print("✅ Treino concluído com sucesso!")
-    print(f"📁 Pesos PyTorch guardados em: {best_pt}")
+    print("[OK] Treino concluído com sucesso!")
+    print(f"Pesos PyTorch guardados em: {best_pt}")
 
     if auto_export and best_pt.exists():
-        print("\n⚙️ A iniciar exportação automática para ONNX...")
+        print("\n[INFO] A iniciar exportação automática para ONNX...")
         try:
             from export_onnx import export_model
             output_onnx = script_dir / "best.onnx"
@@ -94,11 +94,11 @@ def train_model(
                 simplify=True,
                 half=False,
             )
-            print(f"🎉 Modelo ONNX otimizado gerado com sucesso: {exported}")
-            print(f"💡 Podes agora copiar este 'best.onnx' para 'vaivarrer-desktop/python/best.onnx'.")
+            print(f"[OK] Modelo ONNX otimizado gerado com sucesso: {exported}")
+            print(f"[INFO] Podes agora copiar este 'best.onnx' para 'vaivarrer-desktop/python/best.onnx'.")
         except Exception as e:
-            print(f"⚠️ Erro ao exportar automaticamente para ONNX: {e}")
-            print("💡 Podes correr manualmente: python export_onnx.py")
+            print(f"[AVISO] Erro ao exportar automaticamente para ONNX: {e}")
+            print("[INFO] Podes correr manualmente: python export_onnx.py")
 
     print("=" * 75)
 

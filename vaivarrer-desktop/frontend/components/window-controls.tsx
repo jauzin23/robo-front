@@ -34,26 +34,20 @@ export function WindowControls({ className }: { className?: string }) {
   const handleMinimize = () => {
     try {
       Window.Minimise();
-    } catch (e) {
-      console.log("[WindowControls] Window.Minimise", e);
-    }
+    } catch (_) {}
   };
 
   const handleToggleMaximize = () => {
     try {
       Window.ToggleMaximise();
       setIsMaximized((prev) => !prev);
-    } catch (e) {
-      console.log("[WindowControls] Window.ToggleMaximise", e);
-    }
+    } catch (_) {}
   };
 
   const handleClose = () => {
     try {
       Application.Quit();
-    } catch (e) {
-      console.log("[WindowControls] Application.Quit", e);
-    }
+    } catch (_) {}
   };
 
   return (

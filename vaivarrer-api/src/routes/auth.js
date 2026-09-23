@@ -25,11 +25,18 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
     catch (e) { return res.status(400).json({ error: e.message }); }
 
     const r = await db.query(
-      `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE chave = $1 LIMIT 1`,
+      `SELECT id, hwid, chave_expira_em AS expira_em, bloqueado FROM usuarios WHERE chave = $1 LIMIT 1`,
       [body.chave],
     );
     if (r.rowCount !== 1) return res.status(401).json({ error: "Chave de licença não encontrada ou inválida." });
     const row = r.rows[0];
+
+    if (row.bloqueado) {
+      return res.status(403).json({
+        error: "A tua conta/licença foi suspensa pelo administrador.",
+        code: "ACCOUNT_SUSPENDED",
+      });
+    }
 
     // HWID Check
     if (body.hwid) {
@@ -74,11 +81,15 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
       return res.status(400).json({ allowed: false, reason: "invalid_request" });
     
     const r = await db.query(
-      `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE chave = $1 LIMIT 1`,
+      `SELECT id, hwid, chave_expira_em AS expira_em, bloqueado FROM usuarios WHERE chave = $1 LIMIT 1`,
       [chave],
     );
     if (r.rowCount !== 1) return res.status(401).json({ allowed: false, reason: "invalid_key" });
     const row = r.rows[0];
+
+    if (row.bloqueado) {
+      return res.status(403).json({ allowed: false, reason: "account_suspended" });
+    }
 
     // HWID Check for License Verify (Python Bot)
     if (hwid) {

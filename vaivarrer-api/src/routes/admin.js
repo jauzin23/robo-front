@@ -21,9 +21,13 @@ const UPLOADS_DIR =
 // Esta chave é a "chave mestra" que encripta os modelos em disco.
 // A chave one-time por execução é gerada em models.js na hora do download.
 function encryptForStorage(plainBuffer) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET must be defined to encrypt stored models");
+  }
   const masterKey = Buffer.from(
     createHash("sha256")
-      .update(process.env.JWT_SECRET ?? "change-me")
+      .update(secret)
       .digest(),
   ); // 32 bytes
   const nonce = randomBytes(12);
@@ -35,9 +39,13 @@ function encryptForStorage(plainBuffer) {
 
 // ─── Desencripta buffer com AES-256-GCM usando chave derivada da env ───────────
 function decryptFromStorage(encryptedBuffer) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET must be defined to decrypt stored models");
+  }
   const masterKey = Buffer.from(
     createHash("sha256")
-      .update(process.env.JWT_SECRET ?? "change-me")
+      .update(secret)
       .digest(),
   ); // 32 bytes
   const nonce = encryptedBuffer.subarray(0, 12);

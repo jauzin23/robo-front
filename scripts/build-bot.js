@@ -48,14 +48,14 @@ function getPythonExe() {
 const pythonExe = getPythonExe();
 console.log(`[1/3] Using Python: ${pythonExe}`);
 
-console.log('🔍 Checking Python dependencies (cv2, mss, win32gui, cryptography, onnxruntime)...');
+console.log('[INFO] Checking Python dependencies (cv2, mss, win32gui, cryptography, onnxruntime)...');
 let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
   cwd: pythonDir,
   encoding: 'utf8',
   shell: false
 });
 if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS_OK')) {
-  console.log('⚠️ Missing Python dependencies detected. Running automatic pip install fallback...');
+  console.log('[WARN] Missing Python dependencies detected. Running automatic pip install fallback...');
   spawnSync(pythonExe, ['-m', 'pip', 'install', '-r', path.join(pythonDir, 'requirements.txt')], { cwd: pythonDir, stdio: 'inherit' });
   spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'onnxruntime'], { cwd: pythonDir, stdio: 'inherit' });
 
@@ -66,11 +66,11 @@ if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS
   });
 }
 if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS_OK')) {
-  console.error('❌ Missing critical Python dependencies before packaging:');
+  console.error('[ERROR] Missing critical Python dependencies before packaging:');
   console.error(checkRes.stderr || checkRes.stdout || 'Unknown error checking dependencies');
   process.exit(1);
 }
-console.log('✅ Python dependencies verified successfully.');
+console.log('[OK] Python dependencies verified successfully.');
 
 if (!fs.existsSync(botBinDir)) {
   fs.mkdirSync(botBinDir, { recursive: true });
@@ -90,7 +90,7 @@ try {
     opencvPkg = cvPkgCheck.stdout.trim();
   }
 } catch (_) {}
-console.log(`📦 OpenCV metadata package detected: ${opencvPkg}`);
+console.log(`[INFO] OpenCV metadata package detected: ${opencvPkg}`);
 
 console.log('\n[2/3] Packaging directly with PyInstaller using optimized vaivarrer-bot.spec...');
 const pyinstallerArgs = [
@@ -108,7 +108,7 @@ const pyinstallerRes = spawnSync(pythonExe, pyinstallerArgs, {
 });
 
 if (pyinstallerRes.status !== 0) {
-  console.error('❌ PyInstaller build failed.');
+  console.error('[ERROR] PyInstaller build failed.');
   process.exit(pyinstallerRes.status || 1);
 }
 
@@ -138,7 +138,7 @@ if (fs.existsSync(onedirExe)) {
 
 if (targetExe && fs.existsSync(targetExe)) {
   const stats = fs.statSync(targetExe);
-  console.log(`\n✅ Bot successfully compiled: ${targetExe} (${(stats.size / (1024 * 1024)).toFixed(2)} MB)`);
+  console.log(`\n[OK] Bot successfully compiled: ${targetExe} (${(stats.size / (1024 * 1024)).toFixed(2)} MB)`);
 
   // Validação pós-compilação: executar --help para garantir que não ocorrem erros de importação
   console.log('\n[3/3] Verifying generated executable (--help test)...');
@@ -147,12 +147,12 @@ if (targetExe && fs.existsSync(targetExe)) {
     timeout: 300000
   });
   if (testRes.status !== 0) {
-    console.error('❌ Generated bot executable failed verification test (--help exited with error):');
+    console.error('[ERROR] Generated bot executable failed verification test (--help exited with error):');
     if (testRes.error) console.error('Process Error:', testRes.error);
     console.error(testRes.stderr || testRes.stdout);
     process.exit(1);
   }
-  console.log('✅ Bot executable verified: launches cleanly without import errors.');
+  console.log('[OK] Bot executable verified: launches cleanly without import errors.');
 
   // Sincronizar cópia direta para %LOCALAPPDATA%\VaiVarrer\bin para testes imediatos no desktop
   try {
@@ -166,21 +166,21 @@ if (targetExe && fs.existsSync(targetExe)) {
         fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-bot.exe'));
       }
       fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-core.exe'));
-      console.log(`🚀 Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
+      console.log(`[OK] Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
 
       for (const mName of ['best.onnx', 'atlantic_v2.onnx']) {
         const devModel = path.join(pythonDir, mName);
         if (fs.existsSync(devModel)) {
           fs.copyFileSync(devModel, path.join(appDataBin, mName));
-          console.log(`📦 Modelo dev ${mName} sincronizado para ${appDataBin}`);
+          console.log(`[INFO] Modelo dev ${mName} sincronizado para ${appDataBin}`);
           break;
         }
       }
     }
   } catch (err) {
-    console.warn(`[AVISO] Não foi possível copiar para %LOCALAPPDATA%: ${err.message}`);
+    console.warn(`[WARN] Não foi possível copiar para %LOCALAPPDATA%: ${err.message}`);
   }
 } else {
-  console.error('❌ Output executable not found.');
+  console.error('[ERROR] Output executable not found.');
   process.exit(1);
 }

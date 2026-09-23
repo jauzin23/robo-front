@@ -62,12 +62,12 @@ const validBot = (fs.existsSync(botDirExe) && fs.statSync(botDirExe).size > 1024
                  (fs.existsSync(botExePath) && fs.statSync(botExePath).size > 1024);
 
 if (!validBot) {
-  console.error(`\n❌ ERRO CRÍTICO: Motor Python não foi gerado ou tem <= 1024 bytes.`);
+  console.error(`\n[ERROR] CRÍTICO: Motor Python não foi gerado ou tem <= 1024 bytes.`);
   console.error("A compilação do bot falhou ou gerou um binário dummy. Abortando.");
   process.exit(1);
 }
 const verifiedSize = fs.existsSync(botDirExe) ? fs.statSync(botDirExe).size : fs.statSync(botExePath).size;
-console.log(`✅ Motor Python verificado: ${(verifiedSize / (1024 * 1024)).toFixed(1)} MB`);
+console.log(`[OK] Motor Python verificado: ${(verifiedSize / (1024 * 1024)).toFixed(1)} MB`);
 
 const wailsJsonPath = path.join(desktopDir, "wails.json");
 if (fs.existsSync(wailsJsonPath)) {
@@ -76,7 +76,7 @@ if (fs.existsSync(wailsJsonPath)) {
     if (!wailsCfg.info) wailsCfg.info = {};
     wailsCfg.info.productVersion = cleanVersion;
     fs.writeFileSync(wailsJsonPath, JSON.stringify(wailsCfg, null, 2) + "\n", "utf8");
-    console.log(`📌 wails.json sincronizado com a versão: ${cleanVersion}`);
+    console.log(`[INFO] wails.json sincronizado com a versão: ${cleanVersion}`);
   } catch (err) {
     console.warn(`[AVISO] Falha ao atualizar wails.json: ${err.message}`);
   }
@@ -88,7 +88,7 @@ if (fs.existsSync(frontendPkgPath)) {
     const frontendPkg = JSON.parse(fs.readFileSync(frontendPkgPath, "utf8"));
     frontendPkg.version = cleanVersion;
     fs.writeFileSync(frontendPkgPath, JSON.stringify(frontendPkg, null, 2) + "\n", "utf8");
-    console.log(`📌 frontend/package.json sincronizado com a versão: ${cleanVersion}`);
+    console.log(`[INFO] frontend/package.json sincronizado com a versão: ${cleanVersion}`);
   } catch (err) {
     console.warn(`[AVISO] Falha ao atualizar frontend/package.json: ${err.message}`);
   }
@@ -100,7 +100,7 @@ if (fs.existsSync(configYmlPath)) {
     let content = fs.readFileSync(configYmlPath, "utf8");
     content = content.replace(/version:\s*["'][^"']+["']/g, `version: "${cleanVersion}"`);
     fs.writeFileSync(configYmlPath, content, "utf8");
-    console.log(`📌 build/config.yml sincronizado com a versão: ${cleanVersion}`);
+    console.log(`[INFO] build/config.yml sincronizado com a versão: ${cleanVersion}`);
   } catch (err) {
     console.warn(`[AVISO] Falha ao atualizar build/config.yml: ${err.message}`);
   }
@@ -128,7 +128,7 @@ if (!fs.existsSync(buildBinDir)) {
 
 // Gerar ícones e recursos Windows (.syso) para garantir ícone no executável
 try {
-  console.log("🎨 Gerando ícones e recurso Windows (.syso)...");
+  console.log("[INFO] Gerando ícones e recurso Windows (.syso)...");
   execSync(`"${getPythonExe()}" scripts/generate-icons.py`, {
     cwd: rootDir,
     stdio: "inherit",
@@ -137,7 +137,7 @@ try {
     cwd: desktopDir,
     stdio: "inherit",
   });
-  console.log("📦 Compilando mini-updater...");
+  console.log("[INFO] Compilando mini-updater...");
   execSync("node scripts/build-updater.js", {
     cwd: rootDir,
     stdio: "inherit",
@@ -156,7 +156,7 @@ try {
       env: { ...process.env, CGO_ENABLED: "0" },
     },
   );
-  console.log("✅ Executável vaivarrer.exe compilado com sucesso.");
+  console.log("[OK] Executável vaivarrer.exe compilado com sucesso.");
 } catch (err) {
   console.error("\nStep 3 (Desktop App Build) failed.");
   process.exit(1);

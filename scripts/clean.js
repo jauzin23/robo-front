@@ -12,7 +12,7 @@ const cleanupTargets = [
   path.join(desktopDir, 'python', 'main.dist'),
   path.join(desktopDir, 'python', 'main.onefile-build'),
   path.join(desktopDir, 'python', '__pycache__'),
-  path.join(desktopDir, 'python', 'vaivarrer-bot.spec'),
+  path.join(desktopDir, 'python', 'main.spec'),
   path.join(desktopDir, 'backend', 'bot', 'bin', 'main.build'),
   path.join(desktopDir, 'backend', 'bot', 'bin', 'main.dist'),
   path.join(desktopDir, 'backend', 'bot', 'bin', 'main.onefile-build'),
@@ -20,11 +20,15 @@ const cleanupTargets = [
   path.join(desktopDir, 'build', 'bin')
 ];
 
-console.log('🧹 Cleaning intermediate build artifacts...');
+console.log('[INFO] Cleaning intermediate build artifacts...');
 for (const target of cleanupTargets) {
   if (fs.existsSync(target)) {
-    fs.rmSync(target, { recursive: true, force: true });
-    console.log(`  Removed: ${path.relative(rootDir, target)}`);
+    try {
+      fs.rmSync(target, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      console.log(`  Removed: ${path.relative(rootDir, target)}`);
+    } catch (err) {
+      console.warn(`  [WARN] Could not remove ${path.relative(rootDir, target)}: ${err.message}`);
+    }
   }
 }
 
@@ -34,4 +38,4 @@ if (!fs.existsSync(botBin)) {
   fs.writeFileSync(botBin, Buffer.alloc(16));
   console.log('  Created dummy placeholder for go:embed: backend/bot/bin/vaivarrer-bot.exe');
 }
-console.log('✨ Cleanup complete.');
+console.log('[OK] Cleanup complete.');

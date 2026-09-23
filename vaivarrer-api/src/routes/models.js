@@ -38,9 +38,13 @@ function encryptModel(plainBuffer) {
  * Formato do buffer gravado pelo admin: [nonce 12B][ciphertext][authTag 16B]
  */
 function decryptFromStorage(encryptedBuffer) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET must be defined to decrypt stored models");
+  }
   const masterKey = Buffer.from(
     createHash("sha256")
-      .update(process.env.JWT_SECRET ?? "change-me")
+      .update(secret)
       .digest(),
   ); // 32 bytes
   const nonce = encryptedBuffer.subarray(0, 12);
@@ -114,7 +118,7 @@ export function modelsRoutes({ db }) {
       try {
         // 1. Validar licença ativa e HWID
         const userRes = await db.query(
-          `SELECT id, hwid, chave_expira_em AS expira_em
+          `SELECT id, hwid, chave_expira_em AS expira_em, bloqueado
          FROM usuarios WHERE id = $1 LIMIT 1`,
           [req.auth.sub],
         );
@@ -122,6 +126,11 @@ export function modelsRoutes({ db }) {
           return res.status(403).json({ error: "Utilizador não encontrado" });
 
         const user = userRes.rows[0];
+        if (user.bloqueado)
+          return res.status(403).json({
+            error: "A tua conta/licença foi suspensa pelo administrador.",
+            code: "ACCOUNT_SUSPENDED",
+          });
         if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
           return res.status(403).json({ error: "Licença expirada" });
 
