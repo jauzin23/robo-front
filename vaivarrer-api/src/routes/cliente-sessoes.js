@@ -3,6 +3,7 @@ import { requireRole } from "../middleware/auth.js";
 import { requireActiveLicense } from "../middleware/requireLicense.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { sendSessionCompletionDM } from "../bot/index.js";
+import { logger } from "../lib/logger.js";
 
 function parseUuid(val, label = "id") {
   if (typeof val !== "string" || !/^[0-9a-f-]{36}$/.test(val))
@@ -218,7 +219,7 @@ export function clienteSessoesRoutes({ db }) {
       return res.status(400).json({ error: err.message });
     }
 
-    const { screenshot_b64, actions_done, remaining, duration_seconds, exit_action } = req.body || {};
+    const { screenshot_b64, actions_done, remaining, duration_seconds, exit_action, notify_discord } = req.body || {};
 
     try {
       const sess = await db.query(
@@ -231,8 +232,24 @@ export function clienteSessoesRoutes({ db }) {
       );
 
       if (sess.rowCount === 0) {
+        logger.warn({ sessionId, userId: req.auth.sub }, "Tentativa de concluir sessão inexistente ou não autorizada");
         return res.status(404).json({ error: "sessao_nao_encontrada" });
       }
+
+      const userRow = sess.rows[0];
+      const discordId = userRow.discord_id;
+      logger.info(
+        {
+          sessionId,
+          userId: req.auth.sub,
+          userName: userRow.nome_utilizador,
+          servidor: userRow.servidor,
+          discordId: discordId ? `${discordId.slice(0, 4)}***` : null,
+          hasScreenshot: Boolean(screenshot_b64),
+          actionsDone: actions_done,
+        },
+        "Pedido de conclusão de sessão por meta recebido",
+      );
 
       await db.query(
         `UPDATE sessoes SET fim_em = COALESCE(fim_em, now()) WHERE id = $1`,
@@ -254,28 +271,40 @@ export function clienteSessoesRoutes({ db }) {
         ],
       ).catch((err) => console.warn("Aviso ao registar evento de meta:", err));
 
-      const discordId = sess.rows[0].discord_id;
-      if (discordId) {
-        let imageBuffer = null;
-        if (screenshot_b64 && typeof screenshot_b64 === "string") {
-          try {
-            imageBuffer = Buffer.from(screenshot_b64, "base64");
-          } catch (_) {}
-        }
+      const shouldNotify = notify_discord !== false;
+      if (shouldNotify) {
+        if (!discordId) {
+          logger.warn(
+            { sessionId, userId: req.auth.sub, userName: userRow.nome_utilizador },
+            "Conclusão de sessão: Utilizador não tem discord_id configurado na base de dados. Notificação Discord não enviada.",
+          );
+        } else {
+          let imageBuffer = null;
+          if (screenshot_b64 && typeof screenshot_b64 === "string") {
+            try {
+              const cleanB64 = screenshot_b64.replace(/^data:image\/\w+;base64,/, "");
+              imageBuffer = Buffer.from(cleanB64, "base64");
+            } catch (b64Err) {
+              logger.warn({ sessionId, err: b64Err.message }, "Falha ao converter screenshot base64 para buffer");
+            }
+          }
 
-        void sendSessionCompletionDM(discordId, {
-          servidor: sess.rows[0].servidor,
-          actionsDone: actions_done || 0,
-          remaining: remaining ?? 0,
-          durationSec: duration_seconds || 0,
-          exitAction: exit_action || "Paragem do Agente",
-          imageBuffer,
-        });
+          void sendSessionCompletionDM(discordId, {
+            servidor: userRow.servidor,
+            actionsDone: actions_done || 0,
+            remaining: remaining ?? 0,
+            durationSec: duration_seconds || 0,
+            exitAction: exit_action || "Paragem do Agente",
+            imageBuffer,
+          });
+        }
+      } else {
+        logger.info({ sessionId }, "Notificação Discord ignorada porque notify_discord está falso");
       }
 
       return res.json({ ok: true });
     } catch (err) {
-      console.error("Erro ao concluir sessao:", err);
+      logger.error({ sessionId, err: err.message }, "Erro ao concluir sessão");
       return res.status(500).json({ error: "internal_error" });
     }
   });

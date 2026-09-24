@@ -503,13 +503,16 @@ export function PreferencesPopover({
 
         {/* Notificações Discord */}
         <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-0.5">
             <Label
               htmlFor="discord-switch"
               className="text-xs font-medium text-foreground cursor-pointer"
             >
               Notificação no Discord
             </Label>
+            <span className="text-[10px] text-muted-foreground">
+              Envia printscreen e resumo por DM ao atingir a meta
+            </span>
           </div>
           <Switch
             id="discord-switch"

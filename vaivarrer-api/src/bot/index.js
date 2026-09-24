@@ -21,6 +21,7 @@ export async function initBot() {
 
   try {
     await client.login(token);
+    botClient = client;
     return client;
   } catch (err) {
     logger.error({ err }, "Falha ao autenticar bot Discord");
@@ -76,9 +77,19 @@ export async function sendSessionCompletionDM(discordId, {
   exitAction,
   imageBuffer,
 }) {
-  if (!botClient || !discordId) return false;
+  if (!botClient) {
+    logger.warn({ discordId }, "Bot Discord não inicializado ao tentar enviar conclusão de sessão");
+    return false;
+  }
+  if (!discordId) {
+    logger.warn("Tentativa de enviar DM de conclusão de sessão sem discordId");
+    return false;
+  }
   try {
-    const user = await botClient.users.fetch(String(discordId).trim());
+    const user = await botClient.users.fetch(String(discordId).trim()).catch((err) => {
+      logger.warn({ discordId, err: err.message }, "Utilizador do Discord não encontrado pelo ID para DM de conclusão");
+      return null;
+    });
     if (!user) return false;
 
     const files = [];
@@ -88,12 +99,12 @@ export async function sendSessionCompletionDM(discordId, {
 
     const embed = new EmbedBuilder()
       .setTitle("Sessão Concluída")
-      .setDescription(`A sessão no servidor ${servidor || "FiveM"} foi terminada por meta atingida.`)
+      .setDescription(`A sessão no servidor **${servidor || "FiveM"}** foi terminada por meta atingida.`)
       .addFields(
         { name: "Ações Realizadas", value: String(actionsDone ?? 0), inline: true },
         { name: "Ações Restantes", value: String(remaining ?? 0), inline: true },
         { name: "Duração Total", value: durStr, inline: true },
-        { name: "Ação de Saída", value: exitAction || "Paragem do Agente", inline: false },
+        { name: "Ação de Saída", value: exitAction || "Manter jogo aberto", inline: false },
       )
       .setColor(0x2b2d31)
       .setTimestamp();
@@ -105,9 +116,14 @@ export async function sendSessionCompletionDM(discordId, {
     }
 
     await user.send({ embeds: [embed], files });
+    logger.info({ discordId, servidor, hasImage: Boolean(imageBuffer && imageBuffer.length > 0) }, "Notificação Discord de conclusão de sessão com foto enviada com sucesso");
     return true;
   } catch (err) {
-    logger.warn({ discordId, err: err.message }, "Falha ao enviar DM de conclusao de sessao");
+    let friendlyError = err.message;
+    if (err.code === 50007) {
+      friendlyError = "O utilizador tem mensagens diretas bloqueadas ou não partilha servidor com o bot Discord";
+    }
+    logger.warn({ discordId, code: err.code, err: friendlyError }, "Falha ao enviar DM de conclusão de sessão");
     return false;
   }
 }

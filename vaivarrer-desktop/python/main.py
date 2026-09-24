@@ -625,6 +625,7 @@ def extract_actions_number(text: str) -> Optional[int]:
 
 
 shutdown_event = threading.Event()
+_global_stop_reason = "SHUTDOWN"
 bot_active = threading.Event()
 is_moving_camera = threading.Event()
 is_focus_paused = threading.Event()
@@ -1466,62 +1467,70 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     actions_done = (initial_actions - value) if (initial_actions is not None and value is not None) else 0
                     final_remaining = value if value is not None else 0
 
-                log.info("[GOAL] Meta atingida: %s. A encerrar motor e limpar RAM...", goal_reason)
+                log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
                 print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
 
-                # 1. Copiar frame 1:1 nativo da janela
-                screenshot_b64 = None
-                try:
-                    success, buffer = cv2.imencode(".jpg", data.frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                    if success:
-                        screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
-                except Exception as e:
-                    log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
-
-                # 2. Libertar teclas físicas imediatamente, parar movimentação e emitir som de paragem
+                # 1. Parar imediatamente movimentação física e libertar teclas (sem ruído nem teclas presas)
+                bot_active.clear()
                 send_keyboard(SCANCODE_W, is_release=True)
                 send_keyboard(SCANCODE_LSHIFT, is_release=True)
-                bot_active.clear()
-                notify_sound("stop")
-                shutdown_event.set()
 
-                # 3. EVICT PESADO DA RAM / VRAM IMEDIATAMENTE
-                del ocr_engine
-                ocr_engine = None
-                evict_resources_from_ram()
+                # 2. Codificar screenshot 1:1 nativo da janela se notificação Discord ativa
+                screenshot_b64 = None
+                if notify_discord and data is not None and getattr(data, "frame", None) is not None:
+                    try:
+                        success, buffer = cv2.imencode(".jpg", data.frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                        if success:
+                            screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
+                    except Exception as e:
+                        log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
 
-                # 4. Enviar conclusão para API / Discord com printscreen 1:1
-                if notify_discord and api_url and session_id and access_token:
+                # 3. Enviar conclusão para API / Discord com printscreen 1:1 ANTES de qualquer encerramento
+                if api_url and session_id and access_token:
                     try:
                         conclude_url = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/concluir"
                         payload = {
-                            "screenshot_b64": screenshot_b64,
+                            "screenshot_b64": screenshot_b64 if notify_discord else None,
                             "actions_done": actions_done,
                             "remaining": final_remaining,
                             "duration_seconds": int(time.perf_counter() - session_start_time),
                             "exit_action": goal_action,
+                            "notify_discord": notify_discord,
                         }
                         req = urllib.request.Request(
                             conclude_url,
                             data=json.dumps(payload).encode("utf-8"),
                             headers={
                                 "Content-Type": "application/json",
-                                "Authorization": f"Bearer {access_token}"
+                                "Authorization": f"Bearer {access_token}",
+                                "User-Agent": "VaiVarrerBot/2.0",
                             },
-                            method="POST"
+                            method="POST",
                         )
-                        with urllib.request.urlopen(req, timeout=10) as resp:
-                            pass
-                        log.info("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.")
+                        with urllib.request.urlopen(req, timeout=15) as resp:
+                            res_code = resp.getcode()
+                            log.info("[GOAL] Conclusao comunicada com sucesso a API (HTTP %d).", res_code)
+                            print("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.", flush=True)
                     except Exception as e:
                         log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
+                        print(f"[GOAL_ERROR] Falha ao comunicar conclusao a API: {e}", flush=True)
+                else:
+                    log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
 
-                # 5. Garantir que o som de paragem é concluído antes da ação de saída do jogo/SO
+                # 4. Descarregar recursos pesados de memória/VRAM imediatamente
+                del ocr_engine
+                ocr_engine = None
+                evict_resources_from_ram()
+
+                # 5. Emitir som de paragem e executar ação de saída do SO configurada
                 notify_sound("stop", block=True)
                 time.sleep(0.1)
-
-                # 6. Executar ação de saída do SO configurada
                 execute_system_exit_action(goal_action)
+
+                # 6. Definir razão global e disparar encerramento do processo principal
+                global _global_stop_reason
+                _global_stop_reason = f"GOAL_{goal_reason}"
+                shutdown_event.set()
                 break
 
             # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio
@@ -2063,7 +2072,8 @@ def main():
     print("[SUCESSO] Agente ativo e a monitorizar", flush=True)
     notify_sound("start")
 
-    stop_reason = "SHUTDOWN"
+    global _global_stop_reason
+    _global_stop_reason = "SHUTDOWN"
     try:
         user32 = ctypes.windll.user32
         while not shutdown_event.is_set():
@@ -2080,15 +2090,15 @@ def main():
                 if is_foreground_game and bool(user32.GetAsyncKeyState(vk_stop) & 0x8000):
                     notify_sound("stop")
                     log.info("[INFO] Tecla %s premida no jogo - a encerrar bot...", stop_key_name)
-                    stop_reason = f"USER_KEY_{stop_key_name}"
+                    _global_stop_reason = f"USER_KEY_{stop_key_name}"
                     shutdown_event.set()
                     break
             time.sleep(0.05)
     except KeyboardInterrupt:
-        stop_reason = "KEYBOARD_INTERRUPT"
+        _global_stop_reason = "KEYBOARD_INTERRUPT"
         shutdown_event.set()
     finally:
-        if not stop_reason.startswith("USER_KEY_"):
+        if not _global_stop_reason.startswith("USER_KEY_") and not _global_stop_reason.startswith("GOAL_"):
             notify_sound("stop")
         global _is_clean_shutdown
         _is_clean_shutdown = True
@@ -2097,7 +2107,7 @@ def main():
         last_act = shared_ocr_state.get("last_actions")
         if init_act is not None and last_act is not None and init_act >= last_act:
             actions_done = max(0, int(init_act - last_act))
-        emit_event_sync("BOT_STOP", {"reason": stop_reason, "actions_done": actions_done}, timeout=2.0)
+        emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
         bot_active.clear()
         send_keyboard(SCANCODE_W, is_release=True)
         send_keyboard(SCANCODE_LSHIFT, is_release=True)

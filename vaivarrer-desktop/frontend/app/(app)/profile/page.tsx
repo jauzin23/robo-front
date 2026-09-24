@@ -53,6 +53,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [username, setUsername] = useState("");
+  const [discordId, setDiscordId] = useState("");
   const [appVersion, setAppVersion] = useState("v1.0.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateAvailable, setUpdateAvailable] =
@@ -68,6 +69,7 @@ export default function ProfilePage() {
       .then((me) => {
         setPerfil(me);
         setUsername(me.nome_utilizador || "");
+        setDiscordId(me.discord_id || "");
         setLoading(false);
       })
       .catch(() => {
@@ -145,6 +147,7 @@ export default function ProfilePage() {
     try {
       const updated = await clienteAtualizarPerfil({
         nome_utilizador: username.trim(),
+        discord_id: discordId.trim() || null,
       });
       setPerfil((prev) => ({ ...(prev ?? updated), ...updated }));
       try {
@@ -262,12 +265,54 @@ export default function ProfilePage() {
               disabled={loading}
             />
           </div>
+
+          <div className="flex flex-col gap-1.5 mt-3">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="profile-discord"
+                className="text-xs font-medium text-foreground"
+              >
+                Discord ID (para Notificações)
+              </label>
+              {perfil?.discord_id ? (
+                <Badge
+                  variant="outline"
+                  className="text-[9px] text-emerald-500 border-emerald-500/30 bg-emerald-500/10 font-mono px-1.5 py-0"
+                >
+                  Configurado
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="text-[9px] text-amber-500 border-amber-500/30 bg-amber-500/10 font-mono px-1.5 py-0"
+                >
+                  Não configurado
+                </Badge>
+              )}
+            </div>
+            <Input
+              id="profile-discord"
+              value={discordId}
+              onChange={(e) => setDiscordId(e.target.value)}
+              placeholder="Ex: 345678901234567890"
+              className="text-xs h-9 font-mono"
+              disabled={loading}
+            />
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              ID numérico da tua conta Discord. Necessário para receberes prints e resumos de conclusão por DM.
+            </p>
+          </div>
         </CardContent>
         <CardFooter className="border-t border-border p-4 sm:p-5 flex justify-end bg-muted/10">
           <Button
             size="sm"
             onClick={handleSaveProfile}
-            disabled={saving || loading || username === perfil?.nome_utilizador}
+            disabled={
+              saving ||
+              loading ||
+              (username === (perfil?.nome_utilizador || "") &&
+                discordId === (perfil?.discord_id || ""))
+            }
             className="gap-1.5 text-xs font-semibold h-8"
           >
             {saving ? (

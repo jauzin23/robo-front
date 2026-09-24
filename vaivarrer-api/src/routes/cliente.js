@@ -9,7 +9,7 @@ export function clienteRoutes({ db }) {
 
   router.get("/me", async (req, res) => {
     const r = await db.query(
-      `SELECT id, nome_utilizador, hwid, criado_em,
+      `SELECT id, nome_utilizador, discord_id, hwid, criado_em,
               chave, chave_tipo, chave_expira_em AS expira_em
        FROM usuarios
        WHERE id = $1
@@ -21,21 +21,35 @@ export function clienteRoutes({ db }) {
   });
 
   router.patch("/perfil", async (req, res) => {
-    const nome_utilizador = req.body?.nome_utilizador ?? null;
+    const { nome_utilizador, discord_id } = req.body || {};
 
-    if (nome_utilizador !== null && (typeof nome_utilizador !== "string" || nome_utilizador.trim().length < 2))
-      return res.status(400).json({ error: "nome_utilizador must be at least 2 chars" });
+    const updates = [];
+    const params = [req.auth.sub];
 
-    if (!nome_utilizador)
+    if (nome_utilizador !== undefined) {
+      if (typeof nome_utilizador !== "string" || nome_utilizador.trim().length < 2)
+        return res.status(400).json({ error: "nome_utilizador must be at least 2 chars" });
+      params.push(nome_utilizador.trim());
+      updates.push(`nome_utilizador = $${params.length}`);
+    }
+
+    if (discord_id !== undefined) {
+      const cleanDisc = discord_id && typeof discord_id === "string" && discord_id.trim() ? discord_id.trim() : null;
+      params.push(cleanDisc);
+      updates.push(`discord_id = $${params.length}`);
+    }
+
+    if (updates.length === 0)
       return res.status(400).json({ error: "Nada para atualizar" });
+
+    updates.push("atualizado_em = now()");
 
     const r = await db.query(
       `UPDATE usuarios
-       SET nome_utilizador = COALESCE($2, nome_utilizador),
-           atualizado_em = now()
+       SET ${updates.join(", ")}
        WHERE id = $1
-       RETURNING id, nome_utilizador, hwid, criado_em`,
-      [req.auth.sub, nome_utilizador.trim()],
+       RETURNING id, nome_utilizador, discord_id, hwid, criado_em, chave, chave_tipo, chave_expira_em AS expira_em`,
+      params,
     );
     return res.json(r.rows[0]);
   });

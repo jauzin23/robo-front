@@ -379,6 +379,7 @@ export async function clienteSessoes(limit = 10, offset = 0): Promise<{ rows: Cl
 export type ClientePerfil = {
   id: string;
   nome_utilizador: string;
+  discord_id?: string | null;
   hwid: string | null;
   criado_em: string;
   chave?: string | null;
@@ -404,6 +405,7 @@ export async function clienteMe(forceRefresh = false): Promise<ClientePerfil> {
 
 export async function clienteAtualizarPerfil(input: {
   nome_utilizador?: string;
+  discord_id?: string | null;
 }) {
   const r = await withClientAuth("/cliente/perfil", {
     method: "PATCH",
