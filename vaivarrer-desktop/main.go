@@ -62,7 +62,6 @@ func main() {
 		Icon:        appIcon,
 		Services: []application.Service{
 			application.NewService(appCoordinator.App),
-			application.NewService(appCoordinator.Deps),
 			application.NewService(appCoordinator.Bot),
 			application.NewService(appCoordinator.Auth),
 			application.NewService(appCoordinator.Config),

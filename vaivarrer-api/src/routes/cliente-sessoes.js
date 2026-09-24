@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireRole } from "../middleware/auth.js";
 import { requireActiveLicense } from "../middleware/requireLicense.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
+import { sendSessionCompletionDM } from "../bot/index.js";
 
 function parseUuid(val, label = "id") {
   if (typeof val !== "string" || !/^[0-9a-f-]{36}$/.test(val))
@@ -26,6 +27,19 @@ export function clienteSessoesRoutes({ db }) {
                 'FiveM'
               ) AS janela_processo,
               EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
+              (
+                SELECT COALESCE(
+                  (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+                  (
+                    SELECT GREATEST(
+                      0,
+                      (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
+                      -
+                      (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                    )
+                  )
+                )
+              ) AS acoes_recolhidas,
               COUNT(*) OVER() as full_count
        FROM sessoes s
        WHERE s.id_utilizador = $3
@@ -177,9 +191,8 @@ export function clienteSessoesRoutes({ db }) {
         tipoNormalized === "SESSION_END" ||
         tipoNormalized === "SESSION_STOP" ||
         tipoNormalized.includes("CRASH") ||
-        tipoNormalized.includes("ERROR") ||
-        tipoNormalized.includes("TIMEOUT") ||
-        tipoNormalized.includes("FATAL")
+        tipoNormalized === "FATAL_ERROR" ||
+        tipoNormalized === "TIMEOUT"
       ) {
         await db.query(
           `UPDATE sessoes 
@@ -192,6 +205,77 @@ export function clienteSessoesRoutes({ db }) {
       return res.status(201).json(r.rows[0]);
     } catch (e) {
       console.error("Erro ao gravar evento da sessao:", e);
+      return res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // POST /cliente/sessoes/:id/concluir - Conclusão por meta com envio de screenshot 1:1 e notificação
+  router.post("/:id/concluir", rateLimiters.sessoes, async (req, res) => {
+    let sessionId;
+    try {
+      sessionId = parseUuid(req.params.id, "id");
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    const { screenshot_b64, actions_done, remaining, duration_seconds, exit_action } = req.body || {};
+
+    try {
+      const sess = await db.query(
+        `SELECT s.id, s.servidor, u.discord_id, u.nome_utilizador
+         FROM sessoes s
+         JOIN usuarios u ON u.id = s.id_utilizador
+         WHERE s.id = $1 AND s.id_utilizador = $2
+         LIMIT 1`,
+        [sessionId, req.auth.sub],
+      );
+
+      if (sess.rowCount === 0) {
+        return res.status(404).json({ error: "sessao_nao_encontrada" });
+      }
+
+      await db.query(
+        `UPDATE sessoes SET fim_em = COALESCE(fim_em, now()) WHERE id = $1`,
+        [sessionId],
+      );
+
+      await db.query(
+        `INSERT INTO session_events (session_id, tipo, meta, ts)
+         VALUES ($1, $2, $3, now())`,
+        [
+          sessionId,
+          "GOAL_REACHED",
+          JSON.stringify({
+            actions_done: actions_done || 0,
+            remaining: remaining ?? 0,
+            exit_action: exit_action || "Paragem do Agente",
+            duration_seconds: duration_seconds || 0,
+          }),
+        ],
+      ).catch((err) => console.warn("Aviso ao registar evento de meta:", err));
+
+      const discordId = sess.rows[0].discord_id;
+      if (discordId) {
+        let imageBuffer = null;
+        if (screenshot_b64 && typeof screenshot_b64 === "string") {
+          try {
+            imageBuffer = Buffer.from(screenshot_b64, "base64");
+          } catch (_) {}
+        }
+
+        void sendSessionCompletionDM(discordId, {
+          servidor: sess.rows[0].servidor,
+          actionsDone: actions_done || 0,
+          remaining: remaining ?? 0,
+          durationSec: duration_seconds || 0,
+          exitAction: exit_action || "Paragem do Agente",
+          imageBuffer,
+        });
+      }
+
+      return res.json({ ok: true });
+    } catch (err) {
+      console.error("Erro ao concluir sessao:", err);
       return res.status(500).json({ error: "internal_error" });
     }
   });

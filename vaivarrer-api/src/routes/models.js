@@ -7,7 +7,6 @@ import { requireActiveLicense } from "../middleware/requireLicense.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { getEnv } from "../env.js";
-import { sendAdminAlert } from "../bot/index.js";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -38,9 +37,13 @@ function encryptModel(plainBuffer) {
  * Formato do buffer gravado pelo admin: [nonce 12B][ciphertext][authTag 16B]
  */
 function decryptFromStorage(encryptedBuffer) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET must be defined to decrypt stored models");
+  }
   const masterKey = Buffer.from(
     createHash("sha256")
-      .update(process.env.JWT_SECRET ?? "change-me")
+      .update(secret)
       .digest(),
   ); // 32 bytes
   const nonce = encryptedBuffer.subarray(0, 12);
@@ -114,7 +117,7 @@ export function modelsRoutes({ db }) {
       try {
         // 1. Validar licença ativa e HWID
         const userRes = await db.query(
-          `SELECT id, hwid, chave_expira_em AS expira_em
+          `SELECT id, hwid, chave_expira_em AS expira_em, bloqueado
          FROM usuarios WHERE id = $1 LIMIT 1`,
           [req.auth.sub],
         );
@@ -122,22 +125,30 @@ export function modelsRoutes({ db }) {
           return res.status(403).json({ error: "Utilizador não encontrado" });
 
         const user = userRes.rows[0];
+        if (user.bloqueado)
+          return res.status(403).json({
+            error: "A tua conta/licença foi suspensa pelo administrador.",
+            code: "ACCOUNT_SUSPENDED",
+          });
         if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
           return res.status(403).json({ error: "Licença expirada" });
 
         // Validação estrita de HWID do dispositivo
         if (hwid) {
           if (user.hwid && user.hwid !== hwid) {
-            await sendAdminAlert(
-              "🚨 TENTATIVA DE ACESSO COM HWID DIVERGENTE",
-              `Um cliente tentou gerar o payload de execução com um HWID divergente do registado.`,
+            await db.query(
+              `INSERT INTO incidentes_seguranca (tipo, id_utilizador, chave, hwid_registado, hwid_tentativa, detalhes)
+               VALUES ($1, $2, $3, $4, $5, $6)`,
               [
-                { name: "ID Utilizador", value: String(user.id), inline: true },
-                { name: "Servidor GTA", value: String(serverId), inline: true },
-                { name: "HWID Registado", value: `\`${user.hwid}\``, inline: false },
-                { name: "HWID Recebido", value: `\`${hwid}\``, inline: false },
-              ]
-            ).catch(() => {});
+                "HWID_MISMATCH",
+                user.id,
+                null,
+                user.hwid,
+                hwid,
+                JSON.stringify({ ip: req.ip, serverId, origem: "model_session_payload" }),
+              ],
+            ).catch((err) => console.error("Erro ao registar incidente de seguranca:", err));
+
             return res.status(403).json({ error: "Dispositivo de execução (HWID) não autorizado." });
           }
           if (!user.hwid) {
@@ -261,6 +272,24 @@ export function modelsRoutes({ db }) {
     // Validar expiração da licença
     if (user.expira_em && new Date(user.expira_em).getTime() <= Date.now())
       return res.status(403).json({ alive: false, reason: "license_expired" });
+
+    // Verificar se existe ordem de paragem administrativa recente para este utilizador
+    const stopCheck = await db.query(
+      `SELECT s.id
+       FROM sessoes s
+       JOIN session_events se ON se.session_id = s.id
+       WHERE s.id_utilizador = $1
+         AND se.tipo = 'ADMIN_STOP'
+         AND se.ts >= now() - INTERVAL '10 minutes'
+       LIMIT 1`,
+      [user.id],
+    );
+    if (stopCheck.rowCount > 0) {
+      return res.status(403).json({
+        alive: false,
+        reason: "Sessão interrompida remotamente pelo Administrador.",
+      });
+    }
 
     return res.json({ alive: true });
   });

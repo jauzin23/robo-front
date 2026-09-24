@@ -23,6 +23,7 @@ type Service struct {
 	ctx context.Context
 
 	mu           sync.Mutex
+	refreshMu    sync.Mutex
 	apiBaseURL   string
 	refreshToken string
 	accessToken  string
@@ -126,6 +127,9 @@ func (s *Service) Clear() {
 
 // SilentLogin recupera o refresh token do cofre seguro e renova a sessão com a API.
 func (s *Service) SilentLogin() (*SessionData, error) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+
 	s.mu.Lock()
 	baseURL := s.apiBaseURL
 	refresh := s.refreshToken
@@ -161,8 +165,11 @@ func (s *Service) SilentLogin() (*SessionData, error) {
 	defer refreshResp.Body.Close()
 
 	if refreshResp.StatusCode < 200 || refreshResp.StatusCode >= 300 {
-		_ = s.ClearSession()
-		return nil, fmt.Errorf("sessão expirada ou inválida (status %d)", refreshResp.StatusCode)
+		if refreshResp.StatusCode == http.StatusUnauthorized || refreshResp.StatusCode == http.StatusForbidden {
+			_ = s.ClearSession()
+			return nil, fmt.Errorf("sessão expirada ou inválida (status %d)", refreshResp.StatusCode)
+		}
+		return nil, fmt.Errorf("servidor indisponível temporariamente (status %d)", refreshResp.StatusCode)
 	}
 
 	var refreshBody struct {
@@ -200,57 +207,40 @@ func (s *Service) SilentLogin() (*SessionData, error) {
 func (s *Service) CloseOpenSessionBestEffort() error {
 	s.mu.Lock()
 	baseURL := s.apiBaseURL
-	refresh := s.refreshToken
+	access := s.accessToken
 	s.mu.Unlock()
 
-	if refresh == "" {
-		if creds, err := vault.LoadCredentials(); err == nil && creds != nil {
-			refresh = creds.RefreshToken
+	client := &http.Client{Timeout: 4 * time.Second}
+
+	// 1. Se já tivermos um access token em memória, tentar fechar diretamente sem rodar o refresh token
+	if access != "" {
+		closeReq, err := http.NewRequest("POST", baseURL+"/cliente/sessoes/fechar-aberta",
+			bytes.NewReader([]byte("{}")))
+		if err == nil {
+			closeReq.Header.Set("Authorization", "Bearer "+access)
+			closeReq.Header.Set("Content-Type", "application/json")
+			resp, err := client.Do(closeReq)
+			if err == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					return nil
+				}
+			}
 		}
 	}
 
-	if refresh == "" {
-		return fmt.Errorf("sem refresh token")
+	// 2. Se não tínhamos access token ou o token expirou, fazer SilentLogin sincronizado
+	session, err := s.SilentLogin()
+	if err != nil {
+		return fmt.Errorf("falha ao renovar sessão para fechar: %v", err)
 	}
 
-	client := &http.Client{Timeout: 3 * time.Second}
-
-	// 1. Refresh para obter access token válido
-	refreshReq, err := http.NewRequest("POST", baseURL+"/auth/refresh", nil)
+	closeReq, err := http.NewRequest("POST", baseURL+"/cliente/sessoes/fechar-aberta",
+		bytes.NewReader([]byte("{}")))
 	if err != nil {
 		return err
 	}
-	refreshReq.Header.Set("Authorization", "Bearer "+refresh)
-	refreshReq.Header.Set("x-refresh-in-body", "1")
-
-	refreshResp, err := client.Do(refreshReq)
-	if err != nil {
-		return fmt.Errorf("falha ao fazer refresh: %v", err)
-	}
-	defer refreshResp.Body.Close()
-
-	if refreshResp.StatusCode < 200 || refreshResp.StatusCode >= 300 {
-		return fmt.Errorf("refresh falhou com status: %d", refreshResp.StatusCode)
-	}
-
-	var refreshBody struct {
-		AccessToken  string `json:"accessToken"`
-		RefreshToken string `json:"refreshToken"`
-	}
-	_ = json.NewDecoder(refreshResp.Body).Decode(&refreshBody)
-	if refreshBody.RefreshToken != "" {
-		s.SetRefreshToken(refreshBody.RefreshToken)
-		lic := s.GetSavedLicenseKey()
-		_ = vault.SaveCredentials(refreshBody.RefreshToken, lic)
-	}
-	if refreshBody.AccessToken == "" {
-		return fmt.Errorf("sem access token na resposta do refresh")
-	}
-
-	// 2. Fechar sessão
-	closeReq, _ := http.NewRequest("POST", baseURL+"/cliente/sessoes/fechar-aberta",
-		bytes.NewReader([]byte("{}")))
-	closeReq.Header.Set("Authorization", "Bearer "+refreshBody.AccessToken)
+	closeReq.Header.Set("Authorization", "Bearer "+session.AccessToken)
 	closeReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(closeReq)

@@ -30,6 +30,7 @@ type Service struct {
 
 	mu             sync.Mutex
 	cmd            *exec.Cmd
+	jobObject      *JobObject
 	stoppingByUser bool
 
 	sessionId   string
@@ -158,6 +159,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	if targetHwnd != 0 {
 		modelPayload["target_hwnd"] = targetHwnd
 	}
+	modelPayload["user_settings"] = s.config.GetSettings()
 
 	s.emit("bot:log", "[LOADING] A iniciar processo do motor de automação...")
 
@@ -186,6 +188,14 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	s.mu.Lock()
 	s.cmd = cmd
+	if s.jobObject == nil {
+		if job, err := CreateJob(); err == nil {
+			s.jobObject = job
+		}
+	}
+	if s.jobObject != nil && cmd.Process != nil {
+		_ = s.jobObject.AssignPid(cmd.Process.Pid)
+	}
 	s.mu.Unlock()
 
 	s.emit("bot:log", "[LOADING] Processo do motor iniciado. A carregar componentes...")
@@ -212,7 +222,9 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	// 6. Goroutine para capturar o término do processo e código de saída
 	go func() {
+		defer ReleaseHeldKeys()
 		err := cmd.Wait()
+		ReleaseHeldKeys()
 
 		// Garantir que todos os logs de stdout e stderr foram lidos dos pipes antes de prosseguir
 		streamWg.Wait()
@@ -228,8 +240,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		s.mu.Unlock()
 
 		if wasStoppedByUser {
-			s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
-			s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+			go s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
+			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 			if onExit != nil {
 				onExit()
 			}
@@ -257,8 +269,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			friendlyMsg := humanReadableBotError(exitCode, stderrTail, err.Error())
 
 			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
-			s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
-			s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+			go s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
+			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 
 			// Alertar imediatamente utilizador com som nativo do Windows e pulsação da barra de tarefas
 			s.mu.Lock()
@@ -282,11 +294,15 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			return
 		}
 
-		s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+		go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 		if onExit != nil {
 			onExit()
 		}
-		s.emit("bot:exit", map[string]any{"ok": true, "code": 0})
+		s.emit("bot:exit", map[string]any{
+			"ok":              true,
+			"code":            0,
+			"stopped_by_user": true,
+		})
 	}()
 
 	return nil
@@ -340,6 +356,9 @@ func (s *Service) Stop() error {
 	s.stoppingByUser = true
 	s.emit("bot:log", "[INFO] A parar bot…")
 
+	// Libertar imediatamente qualquer tecla de movimento (W, Shift, Espaço, E) antes de terminar
+	ReleaseHeldKeys()
+
 	pid := s.cmd.Process.Pid
 	if pid > 0 {
 		// No Windows, matar toda a árvore de processos via taskkill /F /T para garantir que
@@ -353,6 +372,7 @@ func (s *Service) Stop() error {
 	}
 
 	err := s.cmd.Process.Kill()
+	ReleaseHeldKeys()
 	return err
 }
 
@@ -371,6 +391,25 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 	for sc.Scan() {
 		line := sc.Text()
 		s.emit(event, line)
+
+		if !isErr {
+			if strings.HasPrefix(line, "[OCR] Ações restantes:") {
+				var remaining int
+				if _, err := fmt.Sscanf(line, "[OCR] Ações restantes: %d", &remaining); err == nil {
+					s.emit("bot:ocr", map[string]any{
+						"remaining": remaining,
+					})
+				}
+			} else if strings.Contains(line, "[STATUS] PAUSED") {
+				s.emit("bot:pause", map[string]any{
+					"paused": true,
+				})
+			} else if strings.Contains(line, "[STATUS] RESUMED") {
+				s.emit("bot:pause", map[string]any{
+					"paused": false,
+				})
+			}
+		}
 
 		s.logMu.Lock()
 		tag := "[OUT]"
@@ -391,37 +430,19 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 
 func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 	if exitCode == 10 || strings.Contains(stderrTail, "[SCREEN_ERROR]") || strings.Contains(stderrTail, "Windowed=1") || strings.Contains(stderrTail, "Windowed=2") {
-		return "O FiveM está em modo Janela (Windowed). Muda para 'Ecrã Inteiro' (Exclusive Fullscreen) no jogo para evitar bloqueio pelo anti-cheat."
+		return "O FiveM precisa de estar em modo 'Ecrã Inteiro' (Exclusive Fullscreen)."
 	}
 	if exitCode == 6 || strings.Contains(stderrTail, "[WINDOW_ERROR]") {
-		return "Nenhuma janela do FiveM / GTA V encontrada aberta. Inicia o jogo antes de ligar o agente."
+		return "Nenhuma janela do FiveM detetada. Inicia o jogo antes de ligar o agente."
 	}
 	if exitCode == 2 || strings.Contains(stderrTail, "[LICENSE_ERROR]") {
-		return "Erro na validação da licença ou hardware (HWID) não autorizado."
+		return "A tua licença não é válida ou este computador não está autorizado."
 	}
 	if exitCode == 3 || strings.Contains(stderrTail, "[MODEL_ERROR]") {
-		if strings.Contains(stderrTail, "cv2") || strings.Contains(stderrTail, "OpenCV") {
-			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
-		}
-		for _, line := range strings.Split(stderrTail, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "[MODEL_ERROR]") {
-				return trimmed
-			}
-		}
-		return "Falha ao carregar o modelo de visão neural ou dependências de IA."
+		return "Falha ao carregar as configurações do servidor selecionado."
 	}
 	if strings.Contains(stderrTail, "ModuleNotFoundError") || strings.Contains(stderrTail, "ImportError") || strings.Contains(stderrTail, "Failed to execute script") {
-		if strings.Contains(stderrTail, "cv2") || strings.Contains(stderrTail, "OpenCV") {
-			return "Erro no motor de visão: o módulo 'cv2' (OpenCV) não foi encontrado no executável. Por favor reinstala ou atualiza a aplicação."
-		}
-		for _, line := range strings.Split(stderrTail, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "ModuleNotFoundError:") || strings.HasPrefix(trimmed, "ImportError:") {
-				return fmt.Sprintf("Dependência em falta no executável: %s. Por favor reinstala ou atualiza a aplicação.", trimmed)
-			}
-		}
-		return "Erro de inicialização do motor: dependência interna em falta. Por favor reinstala ou atualiza a aplicação."
+		return "Ocorreu um erro ao carregar os componentes do agente. Por favor atualiza a aplicação."
 	}
 	for _, line := range strings.Split(stderrTail, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -432,18 +453,7 @@ func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 			return trimmed
 		}
 	}
-	// Tentar extrair a última linha de erro/exceção Python no traceback
-	lines := strings.Split(stderrTail, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.Contains(trimmed, "Error:") || strings.Contains(trimmed, "Exception:") {
-			return fmt.Sprintf("Erro do motor Python: %s", trimmed)
-		}
-	}
-	if defaultErr != "" && defaultErr != "exit status 1" {
-		return defaultErr
-	}
-	return fmt.Sprintf("Processo encerrou anormalmente com código %d", exitCode)
+	return "Ocorreu uma interrupção inesperada do agente. Tenta reiniciar a sessão."
 }
 
 // reportCrashToAPI envia um evento BOT_CRASH detalhado diretamente à API backend
@@ -622,6 +632,6 @@ func (s *Service) ensureExecutable() (string, error) {
 		return targetPath, nil
 	}
 
-	return "", fmt.Errorf("o executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta (procurado em %s)", candidate)
+	return "", fmt.Errorf("os componentes essenciais de automação não foram encontrados no sistema ou a instalação está incompleta")
 }
 

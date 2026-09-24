@@ -144,9 +144,9 @@ def process_and_ocr(image, top, bottom, left, right, upscale, threshold, use_thr
 
     info = f"Texto completo: {full_text}\n\nConfiança média: {conf:.3f}"
     if number is not None:
-        info += f"\n\n✅ Número extraído: {number}"
+        info += f"\n\n[OK] Número extraído: {number}"
     else:
-        info += "\n\n⚠️ Não consegui extrair o número automaticamente"
+        info += "\n\n[AVISO] Não consegui extrair o número automaticamente"
 
     # Previews
     cropped_pil = cv2_to_pil(cropped)
@@ -172,7 +172,7 @@ def load_from_clipboard():
 
 with gr.Blocks(title="FiveM OCR Tester - Ações Restantes", theme=gr.themes.Soft()) as demo:
     gr.Markdown("""
-    # 🧪 FiveM OCR Tester — Ações Restantes
+    # FiveM OCR Tester — Ações Restantes
     
     1. Carrega uma print **ou** cola do clipboard  
     2. Ajusta a zona (crop) e os parâmetros de pré-processamento  

@@ -15,34 +15,9 @@ export function RootShell({ children }: { children: React.ReactNode }) {
       e.preventDefault();
     };
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Bloquear F12
-      if (e.key === "F12") {
-        e.preventDefault();
-        return;
-      }
-      // Bloquear Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.shiftKey &&
-        ["I", "i", "J", "j", "C", "c"].includes(e.key)
-      ) {
-        e.preventDefault();
-        return;
-      }
-      // Bloquear Ctrl+U (Ver Código-Fonte)
-      if ((e.ctrlKey || e.metaKey) && (e.key === "u" || e.key === "U")) {
-        e.preventDefault();
-        return;
-      }
-    };
-
     window.addEventListener("contextmenu", handleContextMenu);
-    window.addEventListener("keydown", handleKeyDown);
-
     return () => {
       window.removeEventListener("contextmenu", handleContextMenu);
-      window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 

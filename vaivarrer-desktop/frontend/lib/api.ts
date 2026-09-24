@@ -115,29 +115,68 @@ export function emitLicenseExpired(detail?: { message?: string; reason?: string 
   }
 }
 
+let refreshPromise: Promise<string> | null = null;
+
+export function isPermanentAuthError(err: any): boolean {
+  if (!err) return false;
+  const msg = (err?.message || String(err)).toLowerCase();
+  return (
+    msg.includes("401") ||
+    msg.includes("403") ||
+    msg.includes("expirada") ||
+    msg.includes("expirou") ||
+    msg.includes("sem sessão salva") ||
+    msg.includes("sessão expirada") ||
+    msg.includes("inválida") ||
+    msg.includes("revogado") ||
+    msg.includes("license_expired") ||
+    msg.includes("account_suspended") ||
+    msg.includes("user_not_found")
+  );
+}
+
 export async function refreshClientAccessToken(): Promise<string> {
-  try {
-    await SetAPIBaseURL(API_URL);
-    const session = await SilentLogin();
-    if (!session || !session.accessToken) {
-      throw new Error("Falha no login silencioso");
-    }
-    setAccessToken(session.accessToken);
-    if (session.licenseKey) {
-      inMemoryLicenseKey = session.licenseKey;
-    }
-    return session.accessToken;
-  } catch (err: any) {
-    const errMsg = err?.message || String(err);
-    if (errMsg.includes("403") || errMsg.includes("expirada")) {
-      emitLicenseExpired({
-        message: "A tua licença expirou. Por favor, renova a tua subscrição.",
-        reason: "LICENSE_EXPIRED",
-      });
-    }
-    await clearClientTokens();
-    throw err;
+  if (refreshPromise) {
+    return refreshPromise;
   }
+
+  refreshPromise = (async () => {
+    try {
+      await SetAPIBaseURL(API_URL);
+      const session = await SilentLogin();
+      if (!session || !session.accessToken) {
+        throw new Error("Falha no login silencioso: sessão inexistente");
+      }
+      setAccessToken(session.accessToken);
+      if (session.licenseKey) {
+        inMemoryLicenseKey = session.licenseKey;
+      }
+      return session.accessToken;
+    } catch (err: any) {
+      const errMsg = err?.message || String(err);
+      if (
+        errMsg.includes("403") ||
+        errMsg.includes("expirada") ||
+        errMsg.includes("LICENSE_EXPIRED")
+      ) {
+        emitLicenseExpired({
+          message: "A tua licença expirou. Por favor, renova a tua subscrição.",
+          reason: "LICENSE_EXPIRED",
+        });
+      }
+
+      // CRÍTICO: Só limpar credenciais locais se for um erro de autenticação/licença definitivo!
+      // Se for falha de rede/timeout/servidor indisponível, NÃO apagar o cofre DPAPI!
+      if (isPermanentAuthError(err)) {
+        await clearClientTokens();
+      }
+      throw err;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 export async function restoreSession(): Promise<boolean> {
@@ -146,6 +185,39 @@ export async function restoreSession(): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+export type AuthCheckResult =
+  | { success: true }
+  | { success: false; reason: "unauthorized" | "network_error" | "no_session"; error?: string };
+
+export async function verifyOrRestoreSession(): Promise<AuthCheckResult> {
+  try {
+    await clienteMe();
+    return { success: true };
+  } catch (err: any) {
+    const errMsg = err?.message || String(err);
+    if (
+      errMsg.includes("expirou") ||
+      errMsg.includes("expirada") ||
+      errMsg.includes("LICENSE_EXPIRED") ||
+      errMsg.includes("ACCOUNT_SUSPENDED")
+    ) {
+      return { success: false, reason: "unauthorized", error: errMsg };
+    }
+
+    try {
+      await refreshClientAccessToken();
+      await clienteMe();
+      return { success: true };
+    } catch (refreshErr: any) {
+      const refMsg = refreshErr?.message || String(refreshErr);
+      if (isPermanentAuthError(refreshErr)) {
+        return { success: false, reason: "unauthorized", error: refMsg };
+      }
+      return { success: false, reason: "network_error", error: refMsg };
+    }
   }
 }
 
@@ -168,7 +240,13 @@ async function withClientAuth(path: string, init: RequestInit = {}) {
       headers,
     });
 
-  let r = await exec();
+  let r: Response;
+  try {
+    r = await exec();
+  } catch (netErr: any) {
+    throw new Error(`Falha de ligação ao servidor: ${netErr?.message || netErr}`);
+  }
+
   if (r.status === 401) {
     try {
       access = await refreshClientAccessToken();
@@ -181,7 +259,10 @@ async function withClientAuth(path: string, init: RequestInit = {}) {
           reason: "LICENSE_EXPIRED",
         });
       }
-      throw new Error("Sessão expirada. Por favor, autentica-te novamente.");
+      if (isPermanentAuthError(e)) {
+        throw new Error("Sessão expirada. Por favor, autentica-te novamente.");
+      }
+      throw e;
     }
   }
 
@@ -287,6 +368,7 @@ export type ClienteSessao = {
   servidor_logo_url?: string | null;
   janela_processo?: string;
   duracao_segundos: number;
+  acoes_recolhidas?: number | null;
 };
 
 export async function clienteSessoes(limit = 10, offset = 0): Promise<{ rows: ClienteSessao[]; total: number }> {

@@ -15,7 +15,7 @@ from pathlib import Path
 try:
     from ultralytics import YOLO
 except ImportError:
-    print("❌ Erro: ultralytics não está instalado. Execute: pip install ultralytics")
+    print("[ERRO] ultralytics não está instalado. Execute: pip install ultralytics")
     sys.exit(1)
 
 
@@ -50,7 +50,7 @@ def export_model(
         raise FileNotFoundError(f"Ficheiro de pesos não encontrado: {weights_path}")
 
     pt_size_mb = weights_path.stat().st_size / (1024 * 1024)
-    print(f"📦 A carregar modelo PyTorch: {weights_path} ({pt_size_mb:.2f} MB)")
+    print(f"[INFO] A carregar modelo PyTorch: {weights_path} ({pt_size_mb:.2f} MB)")
 
     start_t = time.perf_counter()
     safe_weights = weights_path
@@ -65,7 +65,7 @@ def export_model(
     try:
         model = YOLO(str(safe_weights))
 
-        print(f"⚙️ A exportar para formato ONNX (imgsz={imgsz}, simplify={simplify}, half={half})...")
+        print(f"[INFO] A exportar para formato ONNX (imgsz={imgsz}, simplify={simplify}, half={half})...")
         exported_file = model.export(
             format="onnx",
             imgsz=imgsz,
@@ -94,15 +94,15 @@ def export_model(
             temp_dir.cleanup()
 
     onnx_size_mb = exported_path.stat().st_size / (1024 * 1024)
-    print(f"✅ Exportação concluída em {elapsed:.2f}s!")
-    print(f"📊 Tamanho PyTorch: {pt_size_mb:.2f} MB  ->  ONNX: {onnx_size_mb:.2f} MB")
-    print(f"📁 Ficheiro gerado: {exported_path.resolve()}")
+    print(f"[OK] Exportação concluída em {elapsed:.2f}s!")
+    print(f"[INFO] Tamanho PyTorch: {pt_size_mb:.2f} MB  ->  ONNX: {onnx_size_mb:.2f} MB")
+    print(f"[INFO] Ficheiro gerado: {exported_path.resolve()}")
 
     # Verificação de integridade via onnxruntime
     try:
         import onnxruntime as ort
 
-        print("🔍 A verificar integridade do modelo com ONNX Runtime...")
+        print("[INFO] A verificar integridade do modelo com ONNX Runtime...")
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         session = ort.InferenceSession(str(exported_path), sess_options=opts, providers=["CPUExecutionProvider"])
@@ -110,11 +110,11 @@ def export_model(
         outputs = session.get_outputs()
         print(f"   - Input name: {inputs[0].name}, shape: {inputs[0].shape}, type: {inputs[0].type}")
         print(f"   - Output name: {outputs[0].name}, shape: {outputs[0].shape}, type: {outputs[0].type}")
-        print("✅ Verificação ONNX Runtime com sucesso! Modelo pronto para produção.")
+        print("[OK] Verificação ONNX Runtime com sucesso! Modelo pronto para produção.")
     except ImportError:
-        print("⚠️ onnxruntime não está instalado neste ambiente para testar integridade (opcional).")
+        print("[AVISO] onnxruntime não está instalado neste ambiente para testar integridade (opcional).")
     except Exception as e:
-        print(f"⚠️ Aviso ao testar integridade com ONNX Runtime: {e}")
+        print(f"[AVISO] Aviso ao testar integridade com ONNX Runtime: {e}")
 
     return exported_path
 
@@ -171,7 +171,7 @@ def main():
             half=args.half,
         )
     except Exception as e:
-        print(f"❌ Erro na exportação: {e}")
+        print(f"[ERRO] Erro na exportação: {e}")
         sys.exit(1)
 
 

@@ -13,9 +13,32 @@ type BotConfig struct {
 	Path    string `json:"path"`
 }
 
+type UserSettings struct {
+	CameraSensitivity string `json:"cameraSensitivity"` // "slow", "normal", "fast"
+	PauseOnAltTab     bool   `json:"pauseOnAltTab"`     // true
+	EmergencyKey      string `json:"emergencyKey"`      // "Q"
+	GoalType          string `json:"goalType"`          // "complete", "stop_at_one", "count", "remaining"
+	GoalValue         int    `json:"goalValue"`         // meta numérica (ex: 50 cócós ou parar em X)
+	GoalAction        string `json:"goalAction"`        // "close_game", "f8_quit", "shutdown_pc", "suspend_pc", "lock_windows", "stop_agent"
+	NotifyDiscord     bool   `json:"notifyDiscord"`     // enviar printscreen e resumo por DM
+}
+
+func DefaultSettings() UserSettings {
+	return UserSettings{
+		CameraSensitivity: "normal",
+		PauseOnAltTab:     true,
+		EmergencyKey:      "Q",
+		GoalType:          "complete",
+		GoalValue:         0,
+		GoalAction:        "close_game",
+		NotifyDiscord:     true,
+	}
+}
+
 type Config struct {
 	SelectedServerId string               `json:"selectedServerId"`
 	DownloadedBots   map[string]BotConfig `json:"downloadedBots"` // serverId -> BotConfig
+	Settings         UserSettings         `json:"settings"`
 }
 
 type Service struct {
@@ -27,6 +50,7 @@ func New() *Service {
 	s := &Service{
 		data: Config{
 			DownloadedBots: make(map[string]BotConfig),
+			Settings:       DefaultSettings(),
 		},
 	}
 	s.load()
@@ -50,6 +74,15 @@ func (s *Service) load() {
 	_ = json.NewDecoder(f).Decode(&s.data)
 	if s.data.DownloadedBots == nil {
 		s.data.DownloadedBots = make(map[string]BotConfig)
+	}
+	if s.data.Settings.CameraSensitivity == "" {
+		s.data.Settings = DefaultSettings()
+	}
+	if s.data.Settings.GoalType == "" {
+		s.data.Settings.GoalType = "complete"
+	}
+	if s.data.Settings.GoalAction == "" {
+		s.data.Settings.GoalAction = "close_game"
 	}
 }
 
@@ -89,4 +122,40 @@ func (s *Service) RemoveDownloadedBot(serverId string) {
 	defer s.mu.Unlock()
 	delete(s.data.DownloadedBots, serverId)
 	s.save()
+}
+
+func (s *Service) GetSettings() UserSettings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.data.Settings.CameraSensitivity == "" {
+		return DefaultSettings()
+	}
+	return s.data.Settings
+}
+
+func (s *Service) UpdateSettings(settings UserSettings) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if settings.CameraSensitivity == "" {
+		settings.CameraSensitivity = "normal"
+	}
+	if settings.EmergencyKey == "" {
+		settings.EmergencyKey = "Q"
+	}
+	if settings.GoalType == "" {
+		settings.GoalType = "complete"
+	}
+	if settings.GoalAction == "" {
+		settings.GoalAction = "close_game"
+	}
+	s.data.Settings = settings
+	s.save()
+}
+
+func (s *Service) ResetSettings() UserSettings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Settings = DefaultSettings()
+	s.save()
+	return s.data.Settings
 }

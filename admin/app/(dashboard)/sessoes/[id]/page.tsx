@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -118,31 +118,53 @@ interface ChronoItem {
 // ─── Formatação de Tempo ─────────────────────────────────────────────────────
 
 function formatDuration(totalSec: number): string {
-  if (isNaN(totalSec) || totalSec < 0) totalSec = 0;
-  const mins = Math.floor(totalSec / 60);
-  const secs = Math.floor(totalSec % 60);
-  const ms = Math.floor((totalSec % 1) * 10);
-  if (mins >= 60) {
-    const hrs = Math.floor(mins / 60);
-    const remMins = mins % 60;
-    return `${hrs}h ${remMins.toString().padStart(2, "0")}m ${secs.toString().padStart(2, "0")}s`;
+  const m = Math.floor(totalSec / 60);
+  const s = Math.floor(totalSec % 60);
+  return `${m}m ${s}s`;
+}
+
+function formatDurationDetailed(totalSec: number): string {
+  const m = Math.floor(totalSec / 60);
+  const s = (totalSec % 60).toFixed(1);
+  return `${m}m ${s}s`;
+}
+
+function formatRelativeSec(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(1);
+  return `+${m}:${s.padStart(4, "0")}s`;
+}
+
+function formatIsoTime(isoStr: string): string {
+  try {
+    const d = new Date(isoStr);
+    return d.toLocaleTimeString("pt-PT", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return isoStr;
   }
-  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}.${ms}`;
 }
 
-function formatRelativeOffset(sec: number): string {
-  const mins = Math.floor(sec / 60);
-  const secs = Math.floor(sec % 60);
-  const tenths = Math.floor((sec % 1) * 10);
-  return `+${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}.${tenths}`;
+function formatIsoFull(isoStr: string): string {
+  try {
+    const d = new Date(isoStr);
+    return `${d.toLocaleDateString("pt-PT")} ${d.toLocaleTimeString("pt-PT")}`;
+  } catch {
+    return isoStr;
+  }
 }
 
-// ─── Formatação de Erros ─────────────────────────────────────────────────────
+// ─── Humanização de Erros e Diagnósticos ─────────────────────────────────────
 
-function formatCrashOrError(errorRaw: string, meta?: any): string {
-  const exitCode = meta?.exit_code;
-  const stderrTail = meta?.stderr_tail || "";
-  const combined = `${errorRaw || ""} ${stderrTail}`.toLowerCase();
+function humanizeDiagnosticError(ev: any): string {
+  if (!ev) return "Sem informação detalhada.";
+  const meta = typeof ev.meta === "string" ? JSON.parse(ev.meta || "{}") : ev.meta || {};
+  const errorRaw = meta.error || meta.message || meta.friendly_error || "";
+  const exitCode = meta.exit_code;
+  const combined = `${errorRaw} ${meta.stderr_tail || ""}`.toLowerCase();
 
   if (
     exitCode === 10 ||
@@ -180,22 +202,23 @@ function formatCrashOrError(errorRaw: string, meta?: any): string {
   return errorRaw || "Falha crítica no executável";
 }
 
-// ─── Componente de Resumo de Metadados Limpo ──────────────────────────────────
+function formatCrashOrError(errorRaw: string, meta?: any): string {
+  return humanizeDiagnosticError({ meta: { error: errorRaw, ...(meta || {}) } });
+}
 
-function MetadataSummary({
-  meta,
-  onOpenRaw,
-}: {
-  meta: any;
-  onOpenRaw?: () => void;
-}) {
+const formatRelativeOffset = formatRelativeSec;
+const MetadataSummary = MetaChips;
+
+// ─── Sub-Componente de Meta Chips ───────────────────────────────────────────
+
+function MetaChips({ meta, onOpenRaw }: { meta: any; onOpenRaw?: () => void }) {
   const parsed = React.useMemo(() => {
     if (!meta) return null;
     if (typeof meta === "string") {
       try {
         return JSON.parse(meta);
       } catch {
-        return { text: meta };
+        return { raw: meta };
       }
     }
     return meta;
@@ -249,26 +272,26 @@ function MetadataSummary({
         <button
           type="button"
           onClick={onOpenRaw}
-          className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground underline underline-offset-2 ml-1"
+          className="text-[11px] text-primary hover:underline ml-1 cursor-pointer font-sans"
         >
-          <EyeIcon className="size-3" />
-          <span>JSON</span>
+          JSON
         </button>
       )}
     </div>
   );
 }
 
-// ─── Componente Principal ────────────────────────────────────────────────────
+// ─── Componente Principal ───────────────────────────────────────────────────
 
-export default function SessaoTimelinePage() {
-  const params = useParams<{ id: string }>();
+export default function SessaoDetalhePage() {
+  const params = useParams();
   const router = useRouter();
-  const sessionId = params?.id;
+  const sessionId = params.id as string;
 
   const [sessao, setSessao] = React.useState<SessaoInfo | null>(null);
   const [events, setEvents] = React.useState<SessionEvent[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [stopping, setStopping] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
 
   // Filtros de visualização
@@ -312,6 +335,20 @@ export default function SessaoTimelinePage() {
     setCopiedLink(true);
     toast.success("Link da sessão copiado!");
     setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleStopSession = async () => {
+    if (!sessionId) return;
+    try {
+      setStopping(true);
+      await apiPost(`/admin/sessoes/${sessionId}/parar`);
+      toast.success("Comando de paragem enviado com sucesso!");
+      await loadData();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao parar sessão");
+    } finally {
+      setStopping(false);
+    }
   };
 
   const toggleSweepExpand = (id: string) => {
@@ -804,6 +841,19 @@ export default function SessaoTimelinePage() {
 
         {/* Ações */}
         <div className="flex items-center gap-2">
+          {sessao?.estado === "ativa" && (
+            <Button
+              variant="destructive"
+              size="sm"
+              isDisabled={stopping}
+              onPress={handleStopSession}
+              className="gap-1.5 text-xs rounded-lg font-medium shadow-xs cursor-pointer"
+            >
+              <SquareIcon className="size-3.5 fill-current" />
+              <span>{stopping ? "A parar..." : "Parar Sessão"}</span>
+            </Button>
+          )}
+
           <Button
             variant="outline"
             size="sm"

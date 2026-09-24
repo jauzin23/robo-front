@@ -4,6 +4,7 @@ import { writeFileSync, readFileSync, mkdirSync, existsSync, unlinkSync } from "
 import { join, extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
+import { sendLicenseKeyDM } from "../bot/index.js";
 
 // Admin panel sem autenticação no MVP.
 // TODO: Adicionar requireRole("admin") quando auth for implementada.
@@ -21,9 +22,13 @@ const UPLOADS_DIR =
 // Esta chave é a "chave mestra" que encripta os modelos em disco.
 // A chave one-time por execução é gerada em models.js na hora do download.
 function encryptForStorage(plainBuffer) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET must be defined to encrypt stored models");
+  }
   const masterKey = Buffer.from(
     createHash("sha256")
-      .update(process.env.JWT_SECRET ?? "change-me")
+      .update(secret)
       .digest(),
   ); // 32 bytes
   const nonce = randomBytes(12);
@@ -35,9 +40,13 @@ function encryptForStorage(plainBuffer) {
 
 // ─── Desencripta buffer com AES-256-GCM usando chave derivada da env ───────────
 function decryptFromStorage(encryptedBuffer) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET must be defined to decrypt stored models");
+  }
   const masterKey = Buffer.from(
     createHash("sha256")
-      .update(process.env.JWT_SECRET ?? "change-me")
+      .update(secret)
       .digest(),
   ); // 32 bytes
   const nonce = encryptedBuffer.subarray(0, 12);
@@ -104,8 +113,8 @@ export function adminRoutes({ db }) {
 
     try {
       const r = await db.query(
-        `SELECT u.id, u.nome_utilizador, u.hwid, u.chave, u.chave_tipo,
-                u.chave_expira_em AS expira_em, u.role, u.criado_em,
+        `SELECT u.id, u.nome_utilizador, u.discord_id, u.hwid, u.chave, u.chave_tipo,
+                u.chave_expira_em AS expira_em, u.role, u.bloqueado, u.criado_em,
                 CASE
                   WHEN u.chave_tipo = 'vitalicio' THEN 'vitalicio'
                   WHEN u.chave_expira_em IS NOT NULL AND u.chave_expira_em <= now() THEN 'expirada'
@@ -135,8 +144,8 @@ export function adminRoutes({ db }) {
     const { id } = req.params;
     try {
       const userRes = await db.query(
-        `SELECT u.id, u.nome_utilizador, u.hwid, u.chave, u.chave_tipo,
-                u.chave_expira_em AS expira_em, u.role, u.criado_em,
+        `SELECT u.id, u.nome_utilizador, u.discord_id, u.hwid, u.chave, u.chave_tipo,
+                u.chave_expira_em AS expira_em, u.role, u.bloqueado, u.criado_em,
                 CASE
                   WHEN u.chave_tipo = 'vitalicio' THEN 'vitalicio'
                   WHEN u.chave_expira_em IS NOT NULL AND u.chave_expira_em <= now() THEN 'expirada'
@@ -161,7 +170,7 @@ export function adminRoutes({ db }) {
           COUNT(s.id) FILTER (
             WHERE s.fim_em IS NULL AND NOT EXISTS (
               SELECT 1 FROM session_events se
-              WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+              WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
             )
             AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
           )::int AS sessoes_ativas,
@@ -205,14 +214,14 @@ export function adminRoutes({ db }) {
                   WHEN s.fim_em IS NOT NULL THEN 'concluida'
                   WHEN EXISTS (
                     SELECT 1 FROM session_events se
-                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
                   ) THEN 'concluida'
                   WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                   ELSE 'ativa'
                 END AS estado,
                 (EXISTS (
                   SELECT 1 FROM session_events se
-                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%')
+                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
                 ) OR (
                   s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
                 )) AS tem_erro
@@ -229,7 +238,7 @@ export function adminRoutes({ db }) {
     }
   });
 
-  // POST /admin/licencas - Criar licença manual (sem Discord)
+  // POST /admin/licencas - Criar licença
   router.post("/licencas", async (req, res) => {
     const { nome_utilizador, tipo = "vitalicio", discord_id } = req.body;
     if (!nome_utilizador || typeof nome_utilizador !== "string" || !nome_utilizador.trim())
@@ -242,24 +251,35 @@ export function adminRoutes({ db }) {
     if (tipo === "uma_semana") expira_em = new Date(Date.now() + 7 * 86400000);
     if (tipo === "um_mes") expira_em = new Date(Date.now() + 30 * 86400000);
 
-    const id = discord_id ? discord_id.trim() : `manual-${Date.now()}`;
+    const cleanDiscordId = discord_id && typeof discord_id === "string" && discord_id.trim() ? discord_id.trim() : null;
+    const id = cleanDiscordId || `manual-${Date.now()}`;
 
     try {
       await db.query(
-        `INSERT INTO usuarios (id, nome_utilizador, chave, chave_tipo, chave_expira_em)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [id, nome_utilizador.trim(), chave, tipo, expira_em],
+        `INSERT INTO usuarios (id, nome_utilizador, chave, chave_tipo, chave_expira_em, discord_id)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, nome_utilizador.trim(), chave, tipo, expira_em, cleanDiscordId],
       );
 
       try {
         await db.query(
           `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
            VALUES ($1, $2, $3, $4)`,
-          [id, "admin-web", "CRIAR_LICENCA", JSON.stringify({ nome_utilizador, tipo, expira_em })],
+          [id, "admin-web", "CRIAR_LICENCA", JSON.stringify({ nome_utilizador, tipo, expira_em, discord_id: cleanDiscordId })],
         );
       } catch (_) {}
 
-      return res.status(201).json({ id, chave, tipo, expira_em, nome_utilizador: nome_utilizador.trim() });
+      // Se fornecido Discord ID, enviar DM com a chave
+      if (cleanDiscordId) {
+        void sendLicenseKeyDM(cleanDiscordId, {
+          chave,
+          nome: nome_utilizador.trim(),
+          tipo,
+          expiraEm: expira_em,
+        });
+      }
+
+      return res.status(201).json({ id, chave, tipo, expira_em, nome_utilizador: nome_utilizador.trim(), discord_id: cleanDiscordId });
     } catch (err) {
       if (err.code === "23505")
         return res.status(409).json({ error: "ID ou chave já existe" });
@@ -267,10 +287,10 @@ export function adminRoutes({ db }) {
     }
   });
 
-  // PATCH /admin/licencas/:id - Atualizar dados da licença (nome de utilizador, plano, data de validade)
+  // PATCH /admin/licencas/:id - Atualizar dados da licença (todas as colunas suportadas)
   router.patch("/licencas/:id", async (req, res) => {
     const { id } = req.params;
-    const { nome_utilizador, chave_tipo, expira_em } = req.body;
+    const { nome_utilizador, discord_id, chave_tipo, expira_em, hwid, bloqueado, role } = req.body;
 
     const updates = [];
     const params = [id];
@@ -281,6 +301,12 @@ export function adminRoutes({ db }) {
       }
       params.push(nome_utilizador.trim());
       updates.push(`nome_utilizador = $${params.length}`);
+    }
+
+    if (discord_id !== undefined) {
+      const cleanDisc = discord_id && typeof discord_id === "string" && discord_id.trim() ? discord_id.trim() : null;
+      params.push(cleanDisc);
+      updates.push(`discord_id = $${params.length}`);
     }
 
     if (chave_tipo !== undefined) {
@@ -300,14 +326,33 @@ export function adminRoutes({ db }) {
       updates.push(`chave_expira_em = $${params.length}`);
     }
 
+    if (hwid !== undefined) {
+      const cleanHwid = hwid && typeof hwid === "string" && hwid.trim() ? hwid.trim() : null;
+      params.push(cleanHwid);
+      updates.push(`hwid = $${params.length}`);
+    }
+
+    if (bloqueado !== undefined) {
+      params.push(Boolean(bloqueado));
+      updates.push(`bloqueado = $${params.length}`);
+    }
+
+    if (role !== undefined) {
+      if (role !== "cliente" && role !== "admin") {
+        return res.status(400).json({ error: "role inválido (cliente ou admin)" });
+      }
+      params.push(role);
+      updates.push(`role = $${params.length}`);
+    }
+
     if (updates.length === 0) {
       return res.status(400).json({ error: "Nenhum campo fornecido para atualização" });
     }
 
     try {
       const r = await db.query(
-        `UPDATE usuarios SET ${updates.join(", ")} WHERE id = $1
-         RETURNING id, nome_utilizador, hwid, chave, chave_tipo, chave_expira_em AS expira_em, criado_em`,
+        `UPDATE usuarios SET ${updates.join(", ")}, atualizado_em = now() WHERE id = $1
+         RETURNING id, nome_utilizador, discord_id, hwid, chave, chave_tipo, chave_expira_em AS expira_em, bloqueado, role, criado_em`,
         params,
       );
 
@@ -327,6 +372,33 @@ export function adminRoutes({ db }) {
     } catch (err) {
       console.error("Erro ao atualizar licença:", err);
       return res.status(500).json({ error: "Erro interno ao atualizar licença" });
+    }
+  });
+
+  // GET /admin/seguranca/incidentes - Listar tentativas de acesso suspeitas / HWID divergente
+  router.get("/seguranca/incidentes", async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+
+    try {
+      const r = await db.query(
+        `SELECT i.id, i.tipo, i.id_utilizador, u.nome_utilizador, u.discord_id, i.chave,
+                i.hwid_registado, i.hwid_tentativa, i.detalhes, i.ts,
+                COUNT(*) OVER() AS total
+         FROM incidentes_seguranca i
+         LEFT JOIN usuarios u ON u.id = i.id_utilizador
+         ORDER BY i.ts DESC
+         LIMIT $1 OFFSET $2`,
+        [limit, offset],
+      );
+      const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
+      return res.json({
+        rows: r.rows.map(({ total: _t, ...rest }) => rest),
+        total,
+      });
+    } catch (err) {
+      console.error("Erro ao listar incidentes de seguranca:", err);
+      return res.status(500).json({ error: "Erro interno ao listar incidentes de seguranca" });
     }
   });
 
@@ -861,12 +933,12 @@ export function adminRoutes({ db }) {
     await db.query(
       `UPDATE sessoes s
        SET fim_em = COALESCE(
-         (SELECT se.ts FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP') ORDER BY se.ts DESC LIMIT 1),
+         (SELECT se.ts FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP') ORDER BY se.ts DESC LIMIT 1),
          now()
        )
        WHERE s.fim_em IS NULL AND EXISTS (
          SELECT 1 FROM session_events se
-         WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+         WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
        )`
     ).catch(() => {});
 
@@ -888,7 +960,7 @@ export function adminRoutes({ db }) {
       ? `WHERE s.fim_em IS NULL 
            AND NOT EXISTS (
              SELECT 1 FROM session_events se
-             WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+             WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
            )
            AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'` 
       : "";
@@ -906,14 +978,14 @@ export function adminRoutes({ db }) {
                 WHEN s.fim_em IS NOT NULL THEN 'concluida'
                 WHEN EXISTS (
                   SELECT 1 FROM session_events se
-                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
                 ) THEN 'concluida'
                 WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                 ELSE 'ativa' 
               END AS estado,
               (EXISTS (
                 SELECT 1 FROM session_events se
-                WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%')
+                WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
               ) OR (
                 s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
               )) AS tem_erro,
@@ -966,10 +1038,10 @@ export function adminRoutes({ db }) {
         SELECT
           to_char(b.bucket, '${dateFormat}') AS date,
           COUNT(s.id)::int AS sessoes,
-          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL OR EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')) OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes')::int AS concluidas,
+          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL OR EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')) OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes')::int AS concluidas,
           COUNT(s.id) FILTER (
             WHERE s.fim_em IS NULL 
-            AND NOT EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP'))
+            AND NOT EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP'))
             AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
           )::int AS ativas
         FROM time_buckets b
@@ -989,6 +1061,53 @@ export function adminRoutes({ db }) {
     } catch (err) {
       console.error("Erro ao obter atividade de sessoes:", err);
       return res.status(500).json({ error: "Erro ao obter atividade de sessões" });
+    }
+  });
+
+  // POST /admin/sessoes/:id/parar - Parar sessão ativa imediatamente a partir do Admin
+  router.post("/sessoes/:id/parar", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const sessaoRes = await db.query(
+        `SELECT id, id_utilizador, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
+        [id],
+      );
+      if (sessaoRes.rowCount === 0) {
+        return res.status(404).json({ error: "Sessão não encontrada" });
+      }
+
+      const agora = new Date();
+      await db.query(
+        `UPDATE sessoes SET fim_em = COALESCE(fim_em, $1) WHERE id = $2`,
+        [agora, id],
+      );
+
+      await db.query(
+        `INSERT INTO session_events (session_id, tipo, meta, ts)
+         VALUES ($1, 'ADMIN_STOP', $2, $3)`,
+        [
+          id,
+          JSON.stringify({
+            reason: "Sessão interrompida remotamente pelo Administrador",
+            stopped_by: "admin-web",
+            timestamp: agora.toISOString(),
+          }),
+          agora,
+        ],
+      );
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, 'admin-web', 'PARAR_SESSAO', $2)`,
+          [sessaoRes.rows[0].id_utilizador, JSON.stringify({ session_id: id })],
+        );
+      } catch (_) {}
+
+      return res.json({ ok: true, id, message: "Sessão parada com sucesso" });
+    } catch (err) {
+      console.error("Erro ao parar sessão pelo admin:", err);
+      return res.status(500).json({ error: "Erro interno ao parar sessão" });
     }
   });
 
@@ -1024,7 +1143,7 @@ export function adminRoutes({ db }) {
   router.get("/sessoes/:id/events", async (req, res) => {
     const { id } = req.params;
     try {
-      // Auto-fechar se estiver órfã ou contiver evento de erro/crash
+      // Auto-fechar se estiver órfã ou contiver evento de erro fatal/crash/stop
       await db.query(
         `UPDATE sessoes s
          SET fim_em = COALESCE(
@@ -1032,7 +1151,7 @@ export function adminRoutes({ db }) {
            s.inicio_em
          )
          WHERE s.id = $1 AND s.fim_em IS NULL AND (
-           EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP'))
+           EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP'))
            OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
          )`,
         [id],
@@ -1051,7 +1170,7 @@ export function adminRoutes({ db }) {
                   WHEN s.fim_em IS NOT NULL THEN 'concluida'
                   WHEN EXISTS (
                     SELECT 1 FROM session_events se
-                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo LIKE '%ERROR%' OR se.tipo = 'BOT_STOP')
+                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
                   ) THEN 'concluida'
                   WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                   ELSE 'ativa' 

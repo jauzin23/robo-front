@@ -59,6 +59,7 @@ import {
   FileUpIcon,
   DownloadIcon,
   SparklesIcon,
+  SlidersHorizontalIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -72,6 +73,26 @@ interface Modelo {
   criado_em: string;
 }
 
+export interface OcrCropConfig {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+}
+
+export interface OcrPreConfig {
+  upscale?: number;
+  threshold?: number;
+  use_threshold?: boolean;
+  invert?: boolean;
+  blur?: number;
+}
+
+export interface OcrConfig {
+  crop?: OcrCropConfig;
+  preprocessing?: OcrPreConfig;
+}
+
 interface Servidor {
   id: string;
   name: string;
@@ -79,6 +100,7 @@ interface Servidor {
   ativo: boolean;
   criado_em?: string;
   modelos: Modelo[] | null;
+  ocr_config?: OcrConfig | null;
 }
 
 function slugify(text: string): string {
@@ -187,6 +209,82 @@ export default function ServidoresPage() {
   const [deletingServerLoading, setDeletingServerLoading] =
     React.useState(false);
   const [downloadingModelId, setDownloadingModelId] = React.useState<string | null>(null);
+
+  const [ocrServer, setOcrServer] = React.useState<Servidor | null>(null);
+  const [ocrCropTop, setOcrCropTop] = React.useState<number>(0.94);
+  const [ocrCropBottom, setOcrCropBottom] = React.useState<number>(1.0);
+  const [ocrCropLeft, setOcrCropLeft] = React.useState<number>(0.15);
+  const [ocrCropRight, setOcrCropRight] = React.useState<number>(0.45);
+  const [ocrUpscale, setOcrUpscale] = React.useState<number>(1);
+  const [ocrThreshold, setOcrThreshold] = React.useState<number>(150);
+  const [ocrUseThreshold, setOcrUseThreshold] = React.useState<boolean>(false);
+  const [ocrInvert, setOcrInvert] = React.useState<boolean>(false);
+  const [ocrBlur, setOcrBlur] = React.useState<number>(0);
+  const [ocrSaving, setOcrSaving] = React.useState<boolean>(false);
+
+  const openOcrModalForServer = (srv: Servidor) => {
+    setOcrServer(srv);
+    const cfg = srv.ocr_config;
+    const crop = cfg?.crop || {};
+    const pre = cfg?.preprocessing || {};
+    setOcrCropTop(crop.top ?? 0.94);
+    setOcrCropBottom(crop.bottom ?? 1.0);
+    setOcrCropLeft(crop.left ?? 0.15);
+    setOcrCropRight(crop.right ?? 0.45);
+    setOcrUpscale(pre.upscale ?? 1);
+    setOcrThreshold(pre.threshold ?? 150);
+    setOcrUseThreshold(pre.use_threshold ?? false);
+    setOcrInvert(pre.invert ?? false);
+    setOcrBlur(pre.blur ?? 0);
+  };
+
+  const applyAtlanticPreset = () => {
+    setOcrCropTop(0.94);
+    setOcrCropBottom(1.0);
+    setOcrCropLeft(0.15);
+    setOcrCropRight(0.45);
+    setOcrUpscale(1);
+    setOcrThreshold(150);
+    setOcrUseThreshold(false);
+    setOcrInvert(false);
+    setOcrBlur(0);
+    toast.info("Valores padrão Atlantic RP repostos.");
+  };
+
+  async function handleSaveOcrConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ocrServer) return;
+    try {
+      setOcrSaving(true);
+      const newConfig: OcrConfig = {
+        crop: {
+          top: Number(ocrCropTop),
+          bottom: Number(ocrCropBottom),
+          left: Number(ocrCropLeft),
+          right: Number(ocrCropRight),
+        },
+        preprocessing: {
+          upscale: Number(ocrUpscale),
+          threshold: Number(ocrThreshold),
+          use_threshold: Boolean(ocrUseThreshold),
+          invert: Boolean(ocrInvert),
+          blur: Number(ocrBlur),
+        },
+      };
+
+      await apiPatch(`/admin/servidores/${ocrServer.id}`, {
+        ocr_config: newConfig,
+      });
+
+      toast.success(`Configuração OCR para "${ocrServer.name}" guardada com sucesso!`);
+      setOcrServer(null);
+      await loadServidores();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao guardar configuração OCR");
+    } finally {
+      setOcrSaving(false);
+    }
+  }
 
   const handleDownloadModel = async (
     serverId: string,
@@ -800,6 +898,15 @@ export default function ServidoresPage() {
                       <Button
                         variant="ghost"
                         size="icon-xs"
+                        onPress={() => openOcrModalForServer(srv)}
+                        className="text-muted-foreground hover:text-primary rounded-lg"
+                        title="Configurar OCR e Crop do Servidor"
+                      >
+                        <SlidersHorizontalIcon className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
                         onPress={() => openEditModalForServer(srv)}
                         className="text-muted-foreground hover:text-foreground rounded-lg"
                         title="Editar Perfil do Servidor"
@@ -1084,6 +1191,15 @@ export default function ServidoresPage() {
                           className="gap-1 text-xs text-primary"
                         >
                           <UploadIcon className="size-3" /> Modelo
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onPress={() => openOcrModalForServer(srv)}
+                          className="text-muted-foreground hover:text-primary"
+                          title="Configuração OCR"
+                        >
+                          <SlidersHorizontalIcon className="size-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -1757,6 +1873,190 @@ export default function ServidoresPage() {
                 : "Desativar Servidor"}
           </Button>
         </DialogFooter>
+      </Dialog>
+      <Dialog
+        isOpen={Boolean(ocrServer)}
+        onOpenChange={(open) => !open && !ocrSaving && setOcrServer(null)}
+      >
+        <form onSubmit={handleSaveOcrConfig}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <SlidersHorizontalIcon className="size-5 text-primary" />
+              Configuração OCR • {ocrServer?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Ajuste as coordenadas relativas de corte (0.00 a 1.00) e os parâmetros de leitura ótica para a contagem de ações restantes deste servidor.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-3">
+            {/* Secção 1: Área de Recorte (Crop Relativo) */}
+            <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground font-mono">
+                  Área de Corte Relativo (0.0 - 1.0)
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-[11px] text-primary h-6 px-2"
+                  onPress={applyAtlanticPreset}
+                >
+                  <RotateCwIcon className="size-3 mr-1" />
+                  Repor Defaults
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Topo (Top)
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={ocrCropTop}
+                    onChange={(e) => setOcrCropTop(parseFloat(e.target.value) || 0)}
+                    className="font-mono text-xs h-8"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Fundo (Bottom)
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={ocrCropBottom}
+                    onChange={(e) => setOcrCropBottom(parseFloat(e.target.value) || 0)}
+                    className="font-mono text-xs h-8"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Esquerda (Left)
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={ocrCropLeft}
+                    onChange={(e) => setOcrCropLeft(parseFloat(e.target.value) || 0)}
+                    className="font-mono text-xs h-8"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Direita (Right)
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value={ocrCropRight}
+                    onChange={(e) => setOcrCropRight(parseFloat(e.target.value) || 0)}
+                    className="font-mono text-xs h-8"
+                    required
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Exemplo: Top=0.94 e Bottom=1.00 seleciona os 6% inferiores do ecrã (onde surgem os avisos e contadores).
+              </p>
+            </div>
+
+            {/* Secção 2: Pré-processamento e Filtros */}
+            <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground font-mono">
+                Pré-processamento de Imagem
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Fator de Escala (Upscale)
+                  </label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="4"
+                    value={ocrUpscale}
+                    onChange={(e) => setOcrUpscale(parseInt(e.target.value, 10) || 1)}
+                    className="font-mono text-xs h-8"
+                  />
+                  <p className="text-[10px] text-muted-foreground">1x (recomendado para poupar CPU) ou 2x para fontes pequenas.</p>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Limiar Binarização (Threshold)
+                  </label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="255"
+                    disabled={!ocrUseThreshold}
+                    value={ocrThreshold}
+                    onChange={(e) => setOcrThreshold(parseInt(e.target.value, 10) || 150)}
+                    className="font-mono text-xs h-8"
+                  />
+                  <p className="text-[10px] text-muted-foreground">Valor de corte entre 0 e 255 (padrão 150).</p>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-1 border-t border-border/40">
+                <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ocrUseThreshold}
+                    onChange={(e) => setOcrUseThreshold(e.target.checked)}
+                    className="rounded border-border size-4"
+                  />
+                  <span>Aplicar Limiar Binarizado (Threshold)</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ocrInvert}
+                    onChange={(e) => setOcrInvert(e.target.checked)}
+                    className="rounded border-border size-4"
+                  />
+                  <span>Inverter Cores (Preto &harr; Branco)</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onPress={() => setOcrServer(null)}
+              isDisabled={ocrSaving}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isDisabled={ocrSaving}
+              className="font-semibold"
+            >
+              {ocrSaving ? "A guardar..." : "Guardar Configuração OCR"}
+            </Button>
+          </DialogFooter>
+        </form>
       </Dialog>
     </div>
   );

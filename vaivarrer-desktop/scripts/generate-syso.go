@@ -143,5 +143,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("✅ Successfully created %s\n", outPath)
+	fmt.Printf("[OK] Successfully created %s\n", outPath)
 }

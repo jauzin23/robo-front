@@ -29,12 +29,12 @@ export function getEnv() {
     REFRESH_SECRET: requireMinLength("REFRESH_SECRET", 32),
 
     // Discord Configuration
-    DISCORD_TOKEN:          requireEnv("DISCORD_TOKEN"),
-    DISCORD_CLIENT_ID:      requireEnv("DISCORD_CLIENT_ID"),
-    DISCORD_GUILD_ID:       requireEnv("DISCORD_GUILD_ID"),
-    DISCORD_CROWN_ID:       requireEnv("DISCORD_CROWN_ID"),
-    DISCORD_ADMIN_ROLE_ID:  requireEnv("DISCORD_ADMIN_ROLE_ID"),
-    DISCORD_LIVE_CHANNEL_ID: requireEnv("DISCORD_LIVE_CHANNEL_ID"),
+    DISCORD_TOKEN:          process.env.DISCORD_TOKEN || "",
+    DISCORD_CLIENT_ID:      process.env.DISCORD_CLIENT_ID || "",
+    DISCORD_GUILD_ID:       process.env.DISCORD_GUILD_ID || "",
+    DISCORD_CROWN_ID:       process.env.DISCORD_CROWN_ID || "",
+    DISCORD_ADMIN_ROLE_ID:  process.env.DISCORD_ADMIN_ROLE_ID || "",
+    DISCORD_LIVE_CHANNEL_ID: process.env.DISCORD_LIVE_CHANNEL_ID || "",
 
     // GitHub (para proxy de updates)
     GITHUB_PAT:   process.env.GITHUB_PAT   ?? "",

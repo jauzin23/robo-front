@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import { Toaster } from "@/components/ui/sonner";
 import { UpdaterGuard } from "@/components/updater-guard";
 import { UpdaterProvider } from "@/components/updater-context";
@@ -31,7 +30,6 @@ export default function RootLayout({
           </RootShell>
         </UpdaterProvider>
         <Toaster position="top-right" />
-        {process.env.NODE_ENV === "production" && <Analytics />}
       </body>
     </html>
   );

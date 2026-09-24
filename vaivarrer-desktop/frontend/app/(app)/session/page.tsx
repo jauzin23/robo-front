@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Monitor, RotateCcw, Square } from "lucide-react";
+import { ArrowLeft, Loader2, Monitor, Pause, RotateCcw, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { AnimatedCircularProgressBar } from "@/components/ui/animated-circular-progress-bar";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
 import {
   clienteSessaoIniciar,
   clienteSessaoFecharAberta,
@@ -87,11 +88,16 @@ export default function SessionPage() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
-  const [countdown, setCountdown] = useState(3);
+  const [countdown, setCountdown] = useState(5);
   const [startupMessage, setStartupMessage] = useState<string>(
     "A preparar motor de automação...",
   );
   const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
+  const [remainingActions, setRemainingActions] = useState<number | null>(null);
+  const [initialActions, setInitialActions] = useState<number | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [emergencyKey, setEmergencyKey] = useState("Q");
+  const [goalReachedMsg, setGoalReachedMsg] = useState<string | null>(null);
 
   // Timeout tolerante de inicialização (90s para acomodar PyTorch/CUDA, HWID e extração)
   const STARTUP_TIMEOUT_SECONDS = 90;
@@ -102,9 +108,11 @@ export default function SessionPage() {
   const sessionActiveRef = useRef(false);
   const isFailedRef = useRef(false);
   const elapsedRef = useRef(0);
+  const consecutiveNotRunningRef = useRef(0);
   const startedAtRef = useRef<number | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionIdRef = useRef<string>("");
+  const isStoppingRef = useRef(false);
 
   const executePreflight = useCallback(
     async (hwnd: number): Promise<boolean> => {
@@ -194,6 +202,9 @@ export default function SessionPage() {
         }
 
         const [cfg, srvs] = await Promise.all([GetConfig(), getModels()]);
+        if (cfg?.settings?.emergencyKey) {
+          setEmergencyKey(cfg.settings.emergencyKey);
+        }
         const current =
           srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
 
@@ -382,6 +393,8 @@ export default function SessionPage() {
 
   // 5. Parar o bot de forma segura
   async function handleStopBot() {
+    if (isStoppingRef.current) return;
+    isStoppingRef.current = true;
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
@@ -390,10 +403,15 @@ export default function SessionPage() {
       ? Date.now() - startedAtRef.current
       : elapsedRef.current;
     const activeSessionId = currentSessionIdRef.current;
+    const actionsDone =
+      initialActions !== null && remainingActions !== null && initialActions >= remainingActions
+        ? Math.max(0, initialActions - remainingActions)
+        : 0;
     if (activeSessionId) {
       void clienteSessaoEnviarEvento(activeSessionId, "BOT_STOP", {
         reason: "USER_STOP_BUTTON",
         duration_ms: currentElapsed,
+        actions_done: actionsDone,
         timestamp: new Date().toISOString(),
       });
       void clienteSessaoTerminar(activeSessionId);
@@ -404,19 +422,10 @@ export default function SessionPage() {
     } catch (e) {
       // ignore
     } finally {
-      try {
-        await CloseOpenSessionBestEffort();
-      } catch (e) {
-        console.error("Erro ao fechar sessão:", e);
-      }
-      if (activeSessionId) {
-        await clienteSessaoFecharAberta(activeSessionId).catch(() => {});
-      } else {
-        await clienteSessaoFecharAberta().catch(() => {});
-      }
       setFinalDuration(formatElapsed(currentElapsed));
       setSessionState("stopped");
       sessionActiveRef.current = false;
+      isStoppingRef.current = false;
     }
   }
 
@@ -472,35 +481,74 @@ export default function SessionPage() {
     const lowerError = combinedError.toLowerCase();
 
     if (
-      lowerError.includes("executável") ||
-      lowerError.includes("não encontrado") ||
-      lowerError.includes("vaivarrer-bot.exe") ||
-      lowerError.includes("vaivarrer-core.exe") ||
-      lowerError.includes("dummy") ||
-      lowerError.includes("placeholder")
+      exitCode === 10 ||
+      combinedError.includes("[SCREEN_ERROR]") ||
+      combinedError.includes("Windowed=1") ||
+      combinedError.includes("Windowed=2") ||
+      combinedError.toLowerCase().includes("modo 'janela'")
     ) {
       setErrorInfo({
-        code: exitCode || 1,
-        category: "generic",
-        badge: "Instalação • Ficheiro em Falta",
-        title: "Motor do Agente Não Encontrado",
+        code: 10,
+        category: "screen",
+        badge: "Modo de Ecrã",
+        title: "Modo de Ecrã Incompatível",
         message:
-          "O ficheiro executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta.",
+          "O FiveM precisa de estar configurado para Ecrã Inteiro Exclusivo.",
         steps: [
           {
-            text: "Reinstala a aplicação utilizando o ",
-            strong: "instalador oficial mais recente.",
+            kbd: "ESC",
+            text: "No FiveM, prime a tecla ",
+            strong: "ESC para abrir o menu do jogo.",
           },
           {
-            text: "Verifica se o ",
-            strong: "Antivírus / Windows Defender",
-            text2: " não colocou o motor de automação em quarentena.",
+            text: "Navega até ",
+            strong: "Definições (Settings) → Gráficos (Graphics).",
           },
           {
-            text: "Se o problema persistir após reinstalação, contacta o suporte.",
+            text: "No campo ",
+            strong: "Tipo de Ecrã (Screen Type)",
+            text2: ", seleciona ",
+            strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
+          },
+          {
+            text: "Aplica as definições no jogo e clica em ",
+            strong: "Tentar Novamente.",
           },
         ],
-        hint: "Reinstala a aplicação para repor os ficheiros em falta.",
+        hint: "ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro'",
+        rawError,
+        stderrTail,
+      });
+    } else if (
+      exitCode === 6 ||
+      combinedError.includes("[WINDOW_ERROR]") ||
+      combinedError.toLowerCase().includes("nenhuma janela") ||
+      combinedError.toLowerCase().includes("janela do fivem não encontrada")
+    ) {
+      setErrorInfo({
+        code: 6,
+        category: "window",
+        badge: "Janela do Jogo",
+        title: "Janela do Jogo Não Encontrada",
+        message:
+          "Não foi encontrada nenhuma janela ativa do FiveM no teu sistema.",
+        steps: [
+          {
+            text: "Abre o cliente do ",
+            strong: "FiveM",
+            text2: " e entra no servidor.",
+          },
+          {
+            text: "Certifica-te de que a janela do jogo ",
+            strong: "está aberta e visível no teu ecrã.",
+          },
+          {
+            text: "Clica em ",
+            strong: "Tentar Novamente",
+            text2: " para associar o agente ao jogo.",
+          },
+        ],
+        hint: "O FiveM tem de estar aberto e visível antes de iniciar a automação.",
         rawError,
         stderrTail,
       });
@@ -529,73 +577,35 @@ export default function SessionPage() {
         stderrTail,
       });
     } else if (
-      exitCode === 10 ||
-      combinedError.includes("[SCREEN_ERROR]") ||
-      combinedError.includes("Windowed=1") ||
-      combinedError.includes("Windowed=2") ||
-      combinedError.toLowerCase().includes("modo 'janela'")
+      (sessionState === "launching" || !sessionActiveRef.current) &&
+      (lowerError.includes("componentes essenciais") ||
+        lowerError.includes("instalação está incompleta") ||
+        lowerError.includes("missing_binary") ||
+        lowerError.includes("dummy") ||
+        lowerError.includes("placeholder"))
     ) {
       setErrorInfo({
-        code: 10,
-        category: "screen",
-        badge: "Anti-Cheat Protection • Erro #10",
-        title: "Modo de Ecrã Incompatível no FiveM",
+        code: exitCode || 1,
+        category: "generic",
+        badge: "Instalação • Ficheiros em Falta",
+        title: "Componentes do Agente em Falta",
         message:
-          "O FiveM tem de estar configurado para Ecrã Inteiro Exclusivo.",
+          "Os componentes essenciais de automação não foram encontrados no teu sistema ou a instalação está incompleta.",
         steps: [
           {
-            kbd: "ESC",
-            text: "No FiveM, prime a tecla ",
-            strong: "ESC para abrir o menu do jogo.",
+            text: "Reinstala a aplicação utilizando o ",
+            strong: "instalador oficial mais recente.",
           },
           {
-            text: "Navega até ",
-            strong: "Definições (Settings) → Gráficos (Graphics).",
+            text: "Verifica se o ",
+            strong: "Antivírus / Windows Defender",
+            text2: " não bloqueou ficheiros da aplicação.",
           },
           {
-            text: "No campo ",
-            strong: "Tipo de Ecrã (Screen Type)",
-            text2: ", seleciona ",
-            strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
-          },
-          {
-            text: "Aplica as definições no jogo e clica abaixo em ",
-            strong: "Tentar Novamente.",
+            text: "Se o problema persistir após reinstalação, contacta o suporte.",
           },
         ],
-        hint: "ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro' (Exclusive Fullscreen)",
-        rawError,
-        stderrTail,
-      });
-    } else if (
-      exitCode === 6 ||
-      combinedError.includes("[WINDOW_ERROR]") ||
-      combinedError.toLowerCase().includes("nenhuma janela")
-    ) {
-      setErrorInfo({
-        code: 6,
-        category: "window",
-        badge: "Janela do Jogo • Erro #06",
-        title: "Janela do FiveM Não Encontrada",
-        message:
-          "O agente procurou o processo do jogo no Windows mas não encontrou nenhuma janela aberta ou focada do FiveM / GTA V.",
-        steps: [
-          {
-            text: "Abre o cliente do ",
-            strong: "FiveM",
-            text2: " e entra no servidor da cidade.",
-          },
-          {
-            text: "Certifica-te de que a janela do jogo ",
-            strong: "está aberta e visível no teu ecrã.",
-          },
-          {
-            text: "Clica em ",
-            strong: "Tentar Novamente",
-            text2: " para associar o agente ao jogo.",
-          },
-        ],
-        hint: "O FiveM tem de estar aberto e visível no monitor antes de iniciar a automação.",
+        hint: "Reinstala a aplicação para repor os ficheiros em falta.",
         rawError,
         stderrTail,
       });
@@ -607,19 +617,16 @@ export default function SessionPage() {
       setErrorInfo({
         code: 3,
         category: "model",
-        badge: "Motor de Visão • Erro #03",
-        title: "Falha no Modelo de Visão IA",
+        badge: "Inicialização",
+        title: "Falha na Inicialização",
         message:
-          "Não foi possível carregar os módulos neurais necessários para o processamento de visão do bot.",
+          "Não foi possível carregar as definições do servidor selecionado.",
         steps: [
           { text: "Verifica se a tua ligação à Internet está estável." },
           {
-            text: "Certifica-te de que o antivírus não moveu ficheiros temporários para quarentena.",
-          },
-          {
             text: "Clica em ",
             strong: "Tentar Novamente",
-            text2: " para recarregar o modelo de contingência.",
+            text2: " para recarregar as definições.",
           },
         ],
         hint: "Verifica a tua ligação ou tenta reiniciar o agente.",
@@ -634,19 +641,16 @@ export default function SessionPage() {
       setErrorInfo({
         code: exitCode || 1,
         category: "generic",
-        badge: "Motor de Execução • Erro #01",
-        title: "Módulo do Motor em Falta",
+        badge: "Componentes",
+        title: "Componente em Falta",
         message:
-          "O executável do bot não encontrou componentes essenciais de visão (ex: OpenCV / cv2). A aplicação deve ser reinstalada ou atualizada.",
+          "Ocorreu um problema ao carregar os componentes da aplicação. Por favor atualiza a aplicação ou contacta o suporte.",
         steps: [
           {
-            text: "Certifica-te de que estás a utilizar a versão mais recente do VaiVarrer.",
+            text: "Certifica-te de que estás a utilizar a versão mais recente da aplicação.",
           },
           {
             text: "Se o problema persistir, reinstala o programa através do instalador oficial.",
-          },
-          {
-            text: "Contacta o suporte caso o erro se mantenha.",
           },
         ],
         hint: "Atualiza a aplicação para a versão mais recente.",
@@ -662,23 +666,23 @@ export default function SessionPage() {
       setErrorInfo({
         code: 2,
         category: "license",
-        badge: "Validação • Erro #02",
-        title: "Verificação de Licença Rejeitada",
+        badge: "Licença",
+        title: "Licença Não Autorizada",
         message:
-          "A tua chave de acesso não foi autorizada pelo servidor ou este computador (HWID) não corresponde ao registado.",
+          "A tua chave de acesso não foi autorizada pelo servidor ou este computador não corresponde ao registado.",
         steps: [
           {
-            text: "Confirma se a tua licença está ativa no ",
+            text: "Confirma se a tua licença se encontra ativa no ",
             strong: "portal web.",
           },
           {
-            text: "Se trocaste de hardware ou motherboard, solicita o reset de HWID ao suporte.",
+            text: "Se trocaste de computador ou componentes, solicita a atualização ao suporte.",
           },
           {
             text: "Termina sessão na aplicação e volta a autenticar-te com a tua conta.",
           },
         ],
-        hint: "Verifica se a tua licença está ativa ou contacta o suporte.",
+        hint: "Verifica a tua licença ou contacta o suporte.",
         rawError,
         stderrTail,
       });
@@ -690,18 +694,13 @@ export default function SessionPage() {
       setErrorInfo({
         code: exitCode,
         category: "generic",
-        badge: exitCode
-          ? `Encerramento Anormal • Código ${exitCode}`
-          : "Falha na Automação",
+        badge: "Aviso",
         title: "O Agente Encontrou uma Falha",
         message:
-          "Ocorreu uma falha inesperada durante a execução da automação. Se o problema persistir, contacta o suporte.",
+          "Ocorreu uma falha inesperada durante a execução da automação. Tenta reiniciar a sessão.",
         steps: [
           {
-            text: "Verifica se o FiveM ainda está ativo e sem erros no teu computador.",
-          },
-          {
-            text: "Contacta o suporte caso a falha persista após reiniciar.",
+            text: "Verifica se o FiveM ainda está ativo e a funcionar normalmente.",
           },
           {
             text: "Clica em ",
@@ -740,6 +739,26 @@ export default function SessionPage() {
           userStoppedByQ = true;
         }
 
+        // Leitura em tempo real do número de ações restantes via OCR
+        if (line.includes("[OCR] Ações restantes:")) {
+          const match = line.match(/Ações restantes:\s*(\d+)/);
+          if (match) {
+            const val = parseInt(match[1], 10);
+            if (!isNaN(val)) {
+              setRemainingActions(val);
+              setInitialActions((prev) => (prev === null ? val : prev));
+            }
+          }
+        }
+
+        // Deteção de meta atingida
+        if (line.includes("[GOAL] Meta atingida:")) {
+          const match = line.match(/\[GOAL\] Meta atingida:\s*(.+)/);
+          if (match) {
+            setGoalReachedMsg(match[1].trim());
+          }
+        }
+
         // Se for mensagem de progresso/carregamento, atualizar na interface
         if (line.startsWith("[LOADING]")) {
           const cleanMsg = line.replace(/^\[LOADING\]\s*/, "").trim();
@@ -747,6 +766,12 @@ export default function SessionPage() {
             setStartupMessage(cleanMsg);
           }
           return;
+        }
+
+        if (line.includes("[STATUS] PAUSED")) {
+          setIsPaused(true);
+        } else if (line.includes("[STATUS] RESUMED")) {
+          setIsPaused(false);
         }
 
         // Transição definitiva para running APENAS quando o motor reportar prontidão
@@ -764,6 +789,23 @@ export default function SessionPage() {
             setStartedAt(now);
           }
           setSessionState("running");
+        }
+      });
+
+      const offBotPause = Events.On("bot:pause", (ev: any) => {
+        const payload = unbox(ev);
+        setIsPaused(!!payload?.paused);
+      });
+
+      const offBotOcr = Events.On("bot:ocr", (ev: any) => {
+        const payload = unbox(ev);
+        const remaining =
+          typeof payload?.remaining === "number"
+            ? payload.remaining
+            : parseInt(payload?.remaining, 10);
+        if (!isNaN(remaining)) {
+          setRemainingActions(remaining);
+          setInitialActions((prev) => (prev === null ? remaining : prev));
         }
       });
 
@@ -787,6 +829,7 @@ export default function SessionPage() {
       });
 
       const offBotExit = Events.On("bot:exit", (ev: any) => {
+        setIsPaused(false);
         if (isFailedRef.current) {
           // Se já está em estado de falha/timeout, manter ecrã de erro e não sobrepor com 'stopped'
           return;
@@ -827,6 +870,8 @@ export default function SessionPage() {
 
       return () => {
         offBotLog();
+        offBotPause();
+        offBotOcr();
         offBotErr();
         offBotExit();
       };
@@ -835,23 +880,31 @@ export default function SessionPage() {
     }
   }, []);
 
-  // 8. Watchdog ativo de processo: garante deteção imediata de crash ou encerramento
+  // 8. Watchdog ativo de processo: tolera 3 segundos para recepção do evento nativo bot:exit
   useEffect(() => {
-    if (sessionState !== "running") return;
+    if (sessionState !== "running") {
+      consecutiveNotRunningRef.current = 0;
+      return;
+    }
 
     const watchdog = setInterval(async () => {
       try {
         const running = await IsRunning();
         if (!running && botRunningRef.current) {
-          // O processo encerrou no backend Go mas a interface ainda não recebeu o evento
-          botRunningRef.current = false;
-          sessionActiveRef.current = false;
-          setFinalDuration(formatElapsed(elapsedRef.current));
-          handleExitFailure(
-            "O motor de automação encerrou inesperadamente.",
-            1,
-            "O supervisor do sistema detetou que o executável do bot não está em execução.",
-          );
+          consecutiveNotRunningRef.current++;
+          if (consecutiveNotRunningRef.current >= 3) {
+            // O processo encerrou no backend Go e bot:exit não foi recebido após 3s
+            botRunningRef.current = false;
+            sessionActiveRef.current = false;
+            setFinalDuration(formatElapsed(elapsedRef.current));
+            handleExitFailure(
+              "O motor de automação encerrou inesperadamente.",
+              1,
+              "O supervisor do sistema detetou interrupção do processo do agente.",
+            );
+          }
+        } else {
+          consecutiveNotRunningRef.current = 0;
         }
       } catch {
         // Modo browser dev
@@ -916,9 +969,12 @@ export default function SessionPage() {
     } catch (_) {}
     void CloseOpenSessionBestEffort();
     void clienteSessaoFecharAberta().catch(() => {});
-    setCountdown(3);
+    setCountdown(5);
     setStartupMessage("A preparar motor de automação...");
     setErrorInfo(null);
+    setGoalReachedMsg(null);
+    setRemainingActions(null);
+    setInitialActions(null);
     setElapsed(0);
     setStartedAt(null);
     startedAtRef.current = null;
@@ -988,12 +1044,12 @@ export default function SessionPage() {
           </Card>
         )}
 
-        {/* ESTADO 2: CONTAGEM DECRESCENTE (3 segundos para Alt-Tab) */}
+        {/* ESTADO 2: CONTAGEM DECRESCENTE (5 segundos para Alt-Tab) */}
         {sessionState === "countdown" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
             <div className="flex items-center justify-center">
               <AnimatedCircularProgressBar
-                max={3}
+                max={5}
                 min={0}
                 value={countdown}
                 gaugePrimaryColor="hsl(var(--primary))"
@@ -1057,23 +1113,66 @@ export default function SessionPage() {
                 </h3>
               </div>
 
-              {/* Contador de Tempo Direto em Tipografia - SEM CARD */}
-              <div className="flex flex-col items-center justify-center my-1">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Tempo Decorrido
-                </span>
-                <span className="font-mono text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
-                  {formatElapsed(elapsed)}
-                </span>
+              {/* Contador de Tempo e OCR */}
+              <div className="flex items-center justify-center gap-6 sm:gap-8 my-1">
+                <div className="flex flex-col items-center">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors">
+                    {isPaused ? "Em Pausa" : "Tempo Decorrido"}
+                  </span>
+                  <div className="relative flex items-center justify-center mt-1">
+                    <span
+                      className={cn(
+                        "font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums transition-opacity duration-200",
+                        isPaused && "opacity-30",
+                      )}
+                    >
+                      {formatElapsed(elapsed)}
+                    </span>
+                    {isPaused && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="p-2.5 sm:p-3 rounded-full bg-background/95 backdrop-blur-sm border border-border shadow-md transition-all duration-200">
+                          <Pause className="size-7 sm:size-8 text-foreground fill-foreground" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {remainingActions !== null && (
+                  <div className="h-10 w-px bg-border/60" />
+                )}
+
+                {remainingActions !== null && (
+                  <div className="flex flex-col items-center">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Ações Restantes
+                    </span>
+                    <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                      {remainingActions}
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
+                <span className="text-[11px] font-mono text-muted-foreground -mt-3">
+                  {initialActions - remainingActions} ação(ões) recolhida(s)
+                </span>
+              )}
 
               {/* Instrução Simples */}
               <p className="text-xs text-muted-foreground">
-                Pressiona{" "}
-                <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
-                  Q
-                </kbd>{" "}
-                no FiveM para parar a qualquer momento.
+                {isPaused ? (
+                  <span>Jogo em segundo plano • Clica no FiveM para continuar</span>
+                ) : (
+                  <>
+                    Pressiona{" "}
+                    <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
+                      {emergencyKey}
+                    </kbd>{" "}
+                    no FiveM para parar a qualquer momento.
+                  </>
+                )}
               </p>
 
               {/* Botão de Paragem Proeminente */}
@@ -1093,23 +1192,45 @@ export default function SessionPage() {
         {/* ESTADO 4: SESSÃO TERMINADA NORMALMENTE */}
         {sessionState === "stopped" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5 items-center">
               <h3 className="text-xl font-bold text-foreground">
                 Sessão Concluída
               </h3>
-              <p className="text-xs text-muted-foreground">
-                O trabalho foi interrompido com sucesso.
-              </p>
+              {goalReachedMsg ? (
+                <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[11px] px-2.5 py-0.5">
+                  Meta: {goalReachedMsg}
+                </Badge>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  O trabalho foi interrompido com sucesso.
+                </p>
+              )}
             </div>
 
-            {/* Duração Direta em Tipografia - SEM CARD */}
-            <div className="flex flex-col items-center justify-center">
-              <span className="text-[11px] uppercase font-medium text-muted-foreground">
-                Duração Total
-              </span>
-              <span className="font-mono text-4xl font-bold text-foreground tabular-nums mt-1">
-                {finalDuration}
-              </span>
+            {/* Duração e Ações Concluídas */}
+            <div className="flex items-center justify-center gap-6 sm:gap-8">
+              <div className="flex flex-col items-center justify-center">
+                <span className="text-[11px] uppercase font-medium text-muted-foreground">
+                  Duração Total
+                </span>
+                <span className="font-mono text-3xl sm:text-4xl font-bold text-foreground tabular-nums mt-1">
+                  {finalDuration}
+                </span>
+              </div>
+
+              {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
+                <>
+                  <div className="h-8 w-px bg-border/60" />
+                  <div className="flex flex-col items-center justify-center">
+                    <span className="text-[11px] uppercase font-medium text-muted-foreground">
+                      Ações Realizadas
+                    </span>
+                    <span className="font-mono text-3xl sm:text-4xl font-bold text-foreground tabular-nums mt-1">
+                      {initialActions - remainingActions}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
@@ -1193,6 +1314,7 @@ export default function SessionPage() {
                 className="w-full sm:w-auto text-xs h-10 px-6 font-semibold gap-2 cursor-pointer"
               >
                 <RotateCcw className="size-3.5" />
+                <span>Tentar Novamente</span>
               </Button>
             </div>
           </Card>

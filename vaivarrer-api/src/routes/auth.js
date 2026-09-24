@@ -2,7 +2,6 @@ import { Router } from "express";
 import crypto from "crypto";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../auth/jwt.js";
 import { isRefreshTokenValid, revokeRefreshToken, storeRefreshToken } from "../auth/refresh-store.js";
-import { sendAdminAlert } from "../bot/index.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
 function parseClienteBody(body) {
@@ -25,25 +24,35 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
     catch (e) { return res.status(400).json({ error: e.message }); }
 
     const r = await db.query(
-      `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE chave = $1 LIMIT 1`,
+      `SELECT id, hwid, chave_expira_em AS expira_em, bloqueado FROM usuarios WHERE chave = $1 LIMIT 1`,
       [body.chave],
     );
     if (r.rowCount !== 1) return res.status(401).json({ error: "Chave de licença não encontrada ou inválida." });
     const row = r.rows[0];
 
+    if (row.bloqueado) {
+      return res.status(403).json({
+        error: "A tua conta/licença foi suspensa pelo administrador.",
+        code: "ACCOUNT_SUSPENDED",
+      });
+    }
+
     // HWID Check
     if (body.hwid) {
       if (row.hwid && row.hwid !== body.hwid) {
-        await sendAdminAlert(
-          "🚨 CONFLITO DE HWID DETETADO",
-          `Um utilizador tentou aceder com uma chave já vinculada a outro computador.`,
+        await db.query(
+          `INSERT INTO incidentes_seguranca (tipo, id_utilizador, chave, hwid_registado, hwid_tentativa, detalhes)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
           [
-            { name: "Chave", value: `\`${body.chave}\``, inline: true },
-            { name: "ID Utilizador", value: row.id, inline: true },
-            { name: "HWID Registado", value: `\`${row.hwid}\``, inline: false },
-            { name: "HWID Tentativa", value: `\`${body.hwid}\``, inline: false },
-          ]
-        );
+            "HWID_MISMATCH",
+            row.id,
+            body.chave,
+            row.hwid,
+            body.hwid,
+            JSON.stringify({ ip: req.ip, user_agent: req.headers["user-agent"], origem: "desktop_login" }),
+          ],
+        ).catch((err) => console.error("Erro ao registar incidente de seguranca:", err));
+
         return res.status(403).json({ error: "Esta chave já está vinculada a outro computador." });
       }
       if (!row.hwid) {
@@ -74,25 +83,32 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
       return res.status(400).json({ allowed: false, reason: "invalid_request" });
     
     const r = await db.query(
-      `SELECT id, hwid, chave_expira_em AS expira_em FROM usuarios WHERE chave = $1 LIMIT 1`,
+      `SELECT id, hwid, chave_expira_em AS expira_em, bloqueado FROM usuarios WHERE chave = $1 LIMIT 1`,
       [chave],
     );
     if (r.rowCount !== 1) return res.status(401).json({ allowed: false, reason: "invalid_key" });
     const row = r.rows[0];
 
+    if (row.bloqueado) {
+      return res.status(403).json({ allowed: false, reason: "account_suspended" });
+    }
+
     // HWID Check for License Verify (Python Bot)
     if (hwid) {
       if (row.hwid && row.hwid !== hwid) {
-        await sendAdminAlert(
-          "🚨 TENTATIVA DE ACESSO (BOT)",
-          `O bot tentou verificar uma licença com HWID divergente.`,
+        await db.query(
+          `INSERT INTO incidentes_seguranca (tipo, id_utilizador, chave, hwid_registado, hwid_tentativa, detalhes)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
           [
-            { name: "Chave", value: `\`${chave}\``, inline: true },
-            { name: "ID Utilizador", value: row.id, inline: true },
-            { name: "HWID Registado", value: `\`${row.hwid}\``, inline: false },
-            { name: "HWID Tentativa", value: `\`${hwid}\``, inline: false },
-          ]
-        );
+            "HWID_MISMATCH",
+            row.id,
+            chave,
+            row.hwid,
+            hwid,
+            JSON.stringify({ ip: req.ip, user_agent: req.headers["user-agent"], origem: "bot_verify" }),
+          ],
+        ).catch((err) => console.error("Erro ao registar incidente de seguranca:", err));
+
         return res.status(403).json({ allowed: false, reason: "hwid_mismatch" });
       }
       if (!row.hwid) {
@@ -116,8 +132,16 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
     try { parsed = verifyRefreshToken(token); }
     catch { return res.status(401).json({ error: "Refresh inválido" }); }
 
-    const valid = await isRefreshTokenValid({ db, jti: parsed.jti, token, tipo: parsed.role, idSujeito: parsed.sub });
-    if (!valid) return res.status(401).json({ error: "Refresh inválido" });
+    const tokenStatus = await isRefreshTokenValid({
+      db,
+      jti: parsed.jti,
+      token,
+      tipo: parsed.role,
+      idSujeito: parsed.sub,
+      allowGrace: true,
+      graceMs: 30_000,
+    });
+    if (!tokenStatus?.valid) return res.status(401).json({ error: "Refresh inválido" });
 
     // Se for cliente, validar se a licença continua ativa e não expirou/foi revogada
     if (parsed.role === "cliente") {
@@ -160,7 +184,9 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
       }
     }
 
-    await revokeRefreshToken({ db, jti: parsed.jti });
+    if (!tokenStatus.withinGrace) {
+      await revokeRefreshToken({ db, jti: parsed.jti });
+    }
     const newJti = crypto.randomUUID();
     const accessToken = signAccessToken({ sub: parsed.sub, role: parsed.role });
     const refreshToken = signRefreshToken({ sub: parsed.sub, role: parsed.role, jti: newJti }, "30d");
@@ -174,7 +200,10 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
   });
 
   router.post("/logout", async (req, res) => {
-    const token = req.cookies?.refresh_token;
+    const bearer = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const token =
+      req.cookies?.refresh_token ||
+      (bearer.startsWith("Bearer ") ? bearer.slice("Bearer ".length) : undefined);
     if (token) {
       try {
         const parsed = verifyRefreshToken(token);

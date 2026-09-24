@@ -5,7 +5,6 @@ import (
 	"vaivarrer-desktop/backend/auth"
 	"vaivarrer-desktop/backend/bot"
 	"vaivarrer-desktop/backend/config"
-	"vaivarrer-desktop/backend/deps"
 	"vaivarrer-desktop/backend/updater"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -13,7 +12,6 @@ import (
 
 type App struct {
 	App     *backendApp.Service
-	Deps    *deps.Service
 	Bot     *bot.Service
 	Auth    *auth.Service
 	Config  *config.Service
@@ -26,7 +24,6 @@ func NewApp(version string) *App {
 	cfg := config.New()
 	return &App{
 		App:     backendApp.New(),
-		Deps:    deps.New(),
 		Bot:     bot.New(cfg),
 		Auth:    auth.New(),
 		Config:  cfg,
@@ -36,11 +33,6 @@ func NewApp(version string) *App {
 }
 
 func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow) {
-	// Limpar qualquer sessão órfã de encerramentos abruptos anteriores
-	go func() {
-		_ = a.Auth.CloseOpenSessionBestEffort()
-	}()
-
 	// Associar o encerramento do bot ao fecho da sessão na API
 	a.Bot.OnExit = func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()

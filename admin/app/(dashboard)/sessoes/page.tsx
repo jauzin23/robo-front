@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { apiGet, apiDelete } from "@/lib/api";
+import { apiGet, apiPost, apiDelete } from "@/lib/api";
 import {
   flexRender,
   getCoreRowModel,
@@ -46,6 +46,7 @@ import {
   Trash2Icon,
   LayersIcon,
   AlertTriangleIcon,
+  SquareIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -70,8 +71,22 @@ export default function SessoesPage() {
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);
+  const [stoppingId, setStoppingId] = React.useState<string | null>(null);
   const [showClearModal, setShowClearModal] = React.useState(false);
   const [clearing, setClearing] = React.useState(false);
+
+  async function handleStopSession(id: string) {
+    try {
+      setStoppingId(id);
+      await apiPost(`/admin/sessoes/${id}/parar`);
+      toast.success("Comando de paragem enviado com sucesso!");
+      loadSessoes();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao parar sessão");
+    } finally {
+      setStoppingId(null);
+    }
+  }
 
   const loadSessoes = React.useCallback(
     async (showToast = false) => {
@@ -262,6 +277,19 @@ export default function SessoesPage() {
         header: () => <div className="text-right">Ações</div>,
         cell: ({ row }) => (
           <div className="flex items-center justify-end gap-1.5">
+            {row.original.estado === "ativa" && (
+              <Button
+                variant="destructive"
+                size="sm"
+                className="h-7 gap-1 text-xs rounded-lg font-medium px-2 shadow-xs cursor-pointer"
+                isDisabled={stoppingId === row.original.id}
+                onPress={() => handleStopSession(row.original.id)}
+                title="Parar sessão remotamente"
+              >
+                <SquareIcon className="size-2.5 fill-current" />
+                <span>{stoppingId === row.original.id ? "A parar..." : "Parar"}</span>
+              </Button>
+            )}
             <Link href={`/sessoes/${row.original.id}`}>
               <Button
                 variant="outline"

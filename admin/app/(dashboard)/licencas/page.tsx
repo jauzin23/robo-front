@@ -72,10 +72,13 @@ import { toast } from "sonner";
 interface Licenca {
   id: string;
   nome_utilizador: string;
+  discord_id?: string | null;
   hwid: string | null;
   chave: string;
   chave_tipo: string;
   expira_em: string | null;
+  bloqueado?: boolean;
+  role?: string;
   criado_em: string;
   status: "ativa" | "expirada" | "vitalicio";
 }
@@ -179,7 +182,17 @@ export default function LicencasPage() {
 
   // Campos de edição no Side Panel
   const [editNome, setEditNome] = React.useState("");
-  const [savingNome, setSavingNome] = React.useState(false);
+  const [editDiscordId, setEditDiscordId] = React.useState("");
+  const [editHwid, setEditHwid] = React.useState("");
+  const [editBloqueado, setEditBloqueado] = React.useState(false);
+  const [editRole, setEditRole] = React.useState("cliente");
+  const [savingParams, setSavingParams] = React.useState(false);
+
+  // Modal de Incidentes de Segurança / HWID
+  const [showIncidentesModal, setShowIncidentesModal] = React.useState(false);
+  const [incidentes, setIncidentes] = React.useState<any[]>([]);
+  const [loadingIncidentes, setLoadingIncidentes] = React.useState(false);
+
   const [panelRenewTipo, setPanelRenewTipo] = React.useState("um_mes");
   const [panelRenewExtender, setPanelRenewExtender] = React.useState(true);
   const [panelCustomDate, setPanelCustomDate] = React.useState("");
@@ -231,6 +244,10 @@ export default function LicencasPage() {
       setLicencaDetail(detail);
       setUserSessions(sessions || []);
       setEditNome(detail.nome_utilizador || "");
+      setEditDiscordId(detail.discord_id || "");
+      setEditHwid(detail.hwid || "");
+      setEditBloqueado(Boolean(detail.bloqueado));
+      setEditRole(detail.role || "cliente");
       setPanelRenewTipo(detail.chave_tipo === "vitalicio" ? "um_mes" : detail.chave_tipo || "um_mes");
     } catch (err: any) {
       toast.error(err.message || "Erro ao carregar detalhes da licença");
@@ -281,21 +298,43 @@ export default function LicencasPage() {
     }
   }
 
-  // Guardar Nome Editado
-  async function handleSaveNome() {
-    if (!licencaDetail || !editNome.trim()) return;
+  // Guardar Todos os Parâmetros do Utilizador
+  async function handleSaveUserParams() {
+    if (!licencaDetail) return;
+    if (!editNome.trim()) {
+      toast.error("O nome de utilizador é obrigatório");
+      return;
+    }
     try {
-      setSavingNome(true);
+      setSavingParams(true);
       const updated = await apiPatch(`/admin/licencas/${licencaDetail.id}`, {
         nome_utilizador: editNome.trim(),
+        discord_id: editDiscordId.trim() || null,
+        hwid: editHwid.trim() || null,
+        bloqueado: editBloqueado,
+        role: editRole,
       });
-      setLicencaDetail((prev) => (prev ? { ...prev, nome_utilizador: updated.nome_utilizador } : null));
-      toast.success("Nome de utilizador atualizado com sucesso!");
+      setLicencaDetail((prev) => (prev ? { ...prev, ...updated } : null));
+      toast.success("Parâmetros do utilizador guardados com sucesso!");
       loadLicencas();
     } catch (err: any) {
-      toast.error(err.message || "Erro ao atualizar nome");
+      toast.error(err.message || "Erro ao atualizar parâmetros");
     } finally {
-      setSavingNome(false);
+      setSavingParams(false);
+    }
+  }
+
+  // Abrir Modal de Incidentes de Segurança / HWID
+  async function handleOpenIncidentes() {
+    try {
+      setLoadingIncidentes(true);
+      setShowIncidentesModal(true);
+      const res = await apiGet("/admin/seguranca/incidentes?limit=100");
+      setIncidentes(res.rows || []);
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao carregar incidentes de segurança");
+    } finally {
+      setLoadingIncidentes(false);
     }
   }
 
@@ -752,6 +791,15 @@ export default function LicencasPage() {
             Atualizar
           </Button>
           <Button
+            variant="outline"
+            size="sm"
+            onPress={handleOpenIncidentes}
+            className="gap-1.5 text-xs text-amber-600 border-amber-500/30 hover:bg-amber-500/10"
+          >
+            <ShieldAlertIcon className="size-3.5" />
+            Incidentes HWID
+          </Button>
+          <Button
             size="sm"
             onPress={() => setShowCreateModal(true)}
             className="gap-1.5 text-xs font-semibold shadow-xs"
@@ -1101,36 +1149,105 @@ export default function LicencasPage() {
                   </div>
                 </div>
 
-                {/* 2. Parâmetros Editáveis do Utilizador */}
-                <div className="space-y-3 rounded-2xl border bg-card p-4 shadow-2xs">
-                  <div className="flex items-center justify-between">
+                {/* 2. Parâmetros do Utilizador (Edição de Todas as Colunas) */}
+                <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-2xs">
+                  <div className="flex items-center justify-between pb-1 border-b border-border/50">
                     <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                       <UserIcon className="size-3.5 text-primary" />
-                      Editar Parâmetros do Utilizador
+                      Parâmetros do Utilizador
                     </span>
+                    <Badge variant={editBloqueado ? "destructive" : "outline"} className="text-[10px]">
+                      {editBloqueado ? "Conta Suspensa" : "Conta Ativa"}
+                    </Badge>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">
-                      Nome do Utilizador (Visível no perfil e relatórios)
-                    </label>
-                    <div className="flex gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">
+                        Nome de Utilizador
+                      </label>
                       <Input
                         value={editNome}
                         onChange={(e) => setEditNome(e.target.value)}
                         placeholder="Nome do cliente"
-                        className="text-xs flex-1"
+                        className="text-xs"
                       />
-                      <Button
-                        size="sm"
-                        isDisabled={savingNome || !editNome.trim() || editNome.trim() === licencaDetail.nome_utilizador}
-                        onPress={handleSaveNome}
-                        className="text-xs font-semibold shrink-0"
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">
+                        Discord ID (Para DMs e alertas)
+                      </label>
+                      <Input
+                        value={editDiscordId}
+                        onChange={(e) => setEditDiscordId(e.target.value)}
+                        placeholder="ex: 382910293847582910"
+                        className="text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">
+                        Tipo de Conta (Role)
+                      </label>
+                      <select
+                        value={editRole}
+                        onChange={(e) => setEditRole(e.target.value)}
+                        className="w-full rounded-xl border bg-input/50 px-3 py-1.5 text-xs text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
                       >
-                        {savingNome ? "A guardar..." : "Guardar Nome"}
-                      </Button>
+                        <option value="cliente">Cliente (Utilizador Normal)</option>
+                        <option value="admin">Administrador</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">
+                        Estado da Licença
+                      </label>
+                      <select
+                        value={editBloqueado ? "bloqueado" : "ativo"}
+                        onChange={(e) => setEditBloqueado(e.target.value === "bloqueado")}
+                        className="w-full rounded-xl border bg-input/50 px-3 py-1.5 text-xs text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+                      >
+                        <option value="ativo">Ativo (Acesso Permitido)</option>
+                        <option value="bloqueado">Suspenso / Bloqueado</option>
+                      </select>
                     </div>
                   </div>
+
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Vínculo HWID (Identificador de Máquina)
+                    </label>
+                    <div className="flex gap-2">
+                      <Input
+                        value={editHwid}
+                        onChange={(e) => setEditHwid(e.target.value)}
+                        placeholder="Nenhum computador vinculado (Livre)"
+                        className="text-xs font-mono flex-1"
+                      />
+                      {editHwid && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          type="button"
+                          onPress={() => setEditHwid("")}
+                          className="text-xs text-amber-600 border-amber-500/30 shrink-0"
+                        >
+                          Limpar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    isDisabled={savingParams || !editNome.trim()}
+                    onPress={handleSaveUserParams}
+                    className="w-full text-xs font-semibold mt-2"
+                  >
+                    {savingParams ? "A guardar parâmetros..." : "Guardar Parâmetros do Utilizador"}
+                  </Button>
                 </div>
 
                 {/* 3. Chave de Acesso Criptográfica */}
@@ -1556,6 +1673,99 @@ export default function LicencasPage() {
             className="font-semibold"
           >
             {submittingRevoke ? "A revogar..." : "Sim, Revogar Agora"}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Modal: Incidentes de Segurança & HWID Mismatch */}
+      <Dialog isOpen={showIncidentesModal} onOpenChange={setShowIncidentesModal}>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-foreground">
+            <ShieldAlertIcon className="size-5 text-amber-500" />
+            Incidentes de Segurança & Divergência de HWID
+          </DialogTitle>
+          <DialogDescription>
+            Registo de tentativas de acesso com máquinas não autorizadas ou chaves partilhadas.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+          {loadingIncidentes ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-2 text-xs text-muted-foreground">
+              <RotateCwIcon className="size-5 animate-spin text-primary" />
+              <span>A carregar incidentes de segurança...</span>
+            </div>
+          ) : incidentes.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground">
+              <CheckCircle2Icon className="size-8 text-emerald-500 mb-2 opacity-80" />
+              <p className="font-semibold text-foreground">Nenhum incidente registado</p>
+              <p className="mt-0.5">Todas as tentativas de acesso correspondem aos computadores autorizados.</p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {incidentes.map((inc) => (
+                <div
+                  key={inc.id}
+                  className="p-3.5 rounded-xl border bg-card/60 text-xs space-y-2 border-border/80"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="border-amber-500/30 text-amber-600 bg-amber-500/10 text-[10px]">
+                        {inc.tipo || "HWID_MISMATCH"}
+                      </Badge>
+                      <span className="font-semibold text-foreground">
+                        {inc.nome_utilizador || "Utilizador Desconhecido"}
+                      </span>
+                      {inc.discord_id && (
+                        <span className="text-[11px] text-muted-foreground font-mono">
+                          ({inc.discord_id})
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-muted-foreground font-mono">
+                      {new Date(inc.ts).toLocaleString("pt-PT")}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 rounded-lg bg-muted/40 font-mono text-[11px]">
+                    <div>
+                      <span className="text-muted-foreground block text-[10px] uppercase">HWID Registado:</span>
+                      <span className="text-foreground break-all">{inc.hwid_registado || "N/A"}</span>
+                    </div>
+                    <div>
+                      <span className="text-amber-600 dark:text-amber-400 block text-[10px] uppercase">HWID Tentativa:</span>
+                      <span className="text-amber-600 dark:text-amber-400 font-semibold break-all">{inc.hwid_tentativa || "N/A"}</span>
+                    </div>
+                  </div>
+
+                  {inc.id_utilizador && (
+                    <div className="flex justify-end gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onPress={() => {
+                          handleResetHwid(inc.id_utilizador);
+                          setShowIncidentesModal(false);
+                        }}
+                        className="text-xs text-amber-600 border-amber-500/30"
+                      >
+                        Libertar HWID para esta Licença
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setShowIncidentesModal(false)}
+          >
+            Fechar
           </Button>
         </DialogFooter>
       </Dialog>

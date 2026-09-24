@@ -5,7 +5,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  restoreSession,
+  verifyOrRestoreSession,
   clienteMe,
   clearClientTokens,
   getClientAccessToken,
@@ -29,6 +29,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   const [allowed, setAllowed] = useState(hasSavedToken);
   const [checked, setChecked] = useState(hasSavedToken);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
   const isExpellingRef = useRef(false);
 
   const handleExpulsion = useCallback(
@@ -69,37 +71,47 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     [router],
   );
 
-  useEffect(() => {
-    async function checkAuth() {
-      let ok = false;
-      try {
-        await clienteMe();
-        ok = true;
-      } catch (err: any) {
-        const errMsg = err?.message || "";
-        if (
-          errMsg.includes("expirou") ||
-          errMsg.includes("LICENSE_EXPIRED") ||
-          errMsg.includes("ACCOUNT_SUSPENDED")
-        ) {
-          await handleExpulsion(errMsg);
-          setChecked(true);
-          return;
-        }
-        ok = await restoreSession();
-      }
+  const checkAuth = useCallback(async () => {
+    setIsRetrying(true);
+    setNetworkError(null);
 
-      if (!ok) {
-        await clearClientTokens();
-        setAllowed(false);
-        router.replace("/login");
-      } else {
-        setAllowed(true);
-      }
+    const res = await verifyOrRestoreSession();
+    setIsRetrying(false);
+
+    if (res.success) {
+      setAllowed(true);
       setChecked(true);
+      return;
     }
+
+    if (res.reason === "network_error") {
+      // NÃO apagar o cofre seguro! Mantém as credenciais salvas no DPAPI
+      setNetworkError(res.error || "Não foi possível contactar o servidor.");
+      setChecked(true);
+      return;
+    }
+
+    // Erro definitivo de autenticação (não autorizado / sem licença ativa)
+    await clearClientTokens();
+    setAllowed(false);
+    setChecked(true);
+    router.replace("/login");
+  }, [router]);
+
+  useEffect(() => {
     void checkAuth();
-  }, [router, handleExpulsion]);
+  }, [checkAuth]);
+
+  // Reconectar automaticamente quando a rede voltar
+  useEffect(() => {
+    const handleOnline = () => {
+      if (networkError || !allowed) {
+        void checkAuth();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [networkError, allowed, checkAuth]);
 
   // Ouvinte global para expulsão em tempo real vinda de qualquer chamada da API
   useEffect(() => {
@@ -130,11 +142,43 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         ) {
           void handleExpulsion(msg);
         }
+        // Se for erro temporário de rede, não expulsa o utilizador
       }
     }, 60_000);
 
     return () => clearInterval(interval);
   }, [allowed, handleExpulsion]);
+
+  if (networkError && !allowed) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 text-sm text-muted-foreground font-sans select-none">
+        <div className="flex flex-col items-center max-w-sm text-center gap-4 border border-border/60 bg-card/40 p-8 rounded-xl backdrop-blur-sm shadow-sm">
+          <img
+            src="/app-logo.png"
+            alt="VaiVarrer"
+            className="size-12 object-contain opacity-70"
+          />
+          <div className="space-y-1">
+            <h2 className="text-base font-medium text-foreground">Sem ligação ao servidor</h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Não foi possível validar a tua sessão. Verifica se tens ligação à internet e tenta novamente.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkAuth()}
+            disabled={isRetrying}
+            className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground shadow hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {isRetrying ? (
+              <div className="size-3.5 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
+            ) : null}
+            <span>{isRetrying ? "A reconectar..." : "Tentar novamente"}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!checked || !allowed) {
     return (

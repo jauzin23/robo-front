@@ -71,15 +71,6 @@ export default function LoginPage() {
       return;
     }
 
-    if (
-      licenseKey.toLowerCase().includes("sessão") ||
-      licenseKey.toLowerCase().includes("expirada") ||
-      licenseKey.toLowerCase().includes("autentica")
-    ) {
-      setLoading(false);
-      return;
-    }
-
     try {
       const hwid = await getDesktopInstallationId();
       const r = await fetch(`${API_URL}/auth/cliente/login`, {
