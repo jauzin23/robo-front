@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Monitor, RotateCcw, Square } from "lucide-react";
+import { ArrowLeft, Loader2, Monitor, Pause, RotateCcw, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { AnimatedCircularProgressBar } from "@/components/ui/animated-circular-progress-bar";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
 import {
   clienteSessaoIniciar,
   clienteSessaoFecharAberta,
@@ -94,6 +95,9 @@ export default function SessionPage() {
   const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
   const [remainingActions, setRemainingActions] = useState<number | null>(null);
   const [initialActions, setInitialActions] = useState<number | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [emergencyKey, setEmergencyKey] = useState("Q");
+  const [goalReachedMsg, setGoalReachedMsg] = useState<string | null>(null);
 
   // Timeout tolerante de inicialização (90s para acomodar PyTorch/CUDA, HWID e extração)
   const STARTUP_TIMEOUT_SECONDS = 90;
@@ -104,6 +108,7 @@ export default function SessionPage() {
   const sessionActiveRef = useRef(false);
   const isFailedRef = useRef(false);
   const elapsedRef = useRef(0);
+  const consecutiveNotRunningRef = useRef(0);
   const startedAtRef = useRef<number | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionIdRef = useRef<string>("");
@@ -197,6 +202,9 @@ export default function SessionPage() {
         }
 
         const [cfg, srvs] = await Promise.all([GetConfig(), getModels()]);
+        if (cfg?.settings?.emergencyKey) {
+          setEmergencyKey(cfg.settings.emergencyKey);
+        }
         const current =
           srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
 
@@ -395,10 +403,15 @@ export default function SessionPage() {
       ? Date.now() - startedAtRef.current
       : elapsedRef.current;
     const activeSessionId = currentSessionIdRef.current;
+    const actionsDone =
+      initialActions !== null && remainingActions !== null && initialActions >= remainingActions
+        ? Math.max(0, initialActions - remainingActions)
+        : 0;
     if (activeSessionId) {
       void clienteSessaoEnviarEvento(activeSessionId, "BOT_STOP", {
         reason: "USER_STOP_BUTTON",
         duration_ms: currentElapsed,
+        actions_done: actionsDone,
         timestamp: new Date().toISOString(),
       });
       void clienteSessaoTerminar(activeSessionId);
@@ -468,63 +481,6 @@ export default function SessionPage() {
     const lowerError = combinedError.toLowerCase();
 
     if (
-      lowerError.includes("executável") ||
-      lowerError.includes("não encontrado") ||
-      lowerError.includes("vaivarrer-bot.exe") ||
-      lowerError.includes("vaivarrer-core.exe") ||
-      lowerError.includes("dummy") ||
-      lowerError.includes("placeholder")
-    ) {
-      setErrorInfo({
-        code: exitCode || 1,
-        category: "generic",
-        badge: "Instalação • Ficheiro em Falta",
-        title: "Motor do Agente Não Encontrado",
-        message:
-          "O ficheiro executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta.",
-        steps: [
-          {
-            text: "Reinstala a aplicação utilizando o ",
-            strong: "instalador oficial mais recente.",
-          },
-          {
-            text: "Verifica se o ",
-            strong: "Antivírus / Windows Defender",
-            text2: " não colocou o motor de automação em quarentena.",
-          },
-          {
-            text: "Se o problema persistir após reinstalação, contacta o suporte.",
-          },
-        ],
-        hint: "Reinstala a aplicação para repor os ficheiros em falta.",
-        rawError,
-        stderrTail,
-      });
-    } else if (
-      lowerError.includes("timeout") ||
-      lowerError.includes("não respondeu em")
-    ) {
-      setErrorInfo({
-        code: exitCode || 1,
-        category: "generic",
-        badge: "Inicialização • Timeout",
-        title: "Tempo de Resposta Esgotado",
-        message: `O motor de automação não respondeu dentro do limite de ${STARTUP_TIMEOUT_SECONDS} segundos durante o arranque. O processo foi terminado com segurança.`,
-        steps: [
-          {
-            text: "Verifica se o computador está sob carga pesada de CPU ou disco.",
-          },
-          {
-            text: "Clica em ",
-            strong: "Tentar Novamente",
-            text2: " para reiniciar o agente.",
-          },
-        ],
-        hint: "Verifica a carga do sistema e tenta novamente.",
-        rawError,
-        stderrTail,
-      });
-    } else if (
       exitCode === 10 ||
       combinedError.includes("[SCREEN_ERROR]") ||
       combinedError.includes("Windowed=1") ||
@@ -566,7 +522,8 @@ export default function SessionPage() {
     } else if (
       exitCode === 6 ||
       combinedError.includes("[WINDOW_ERROR]") ||
-      combinedError.toLowerCase().includes("nenhuma janela")
+      combinedError.toLowerCase().includes("nenhuma janela") ||
+      combinedError.toLowerCase().includes("janela do fivem não encontrada")
     ) {
       setErrorInfo({
         code: 6,
@@ -592,6 +549,63 @@ export default function SessionPage() {
           },
         ],
         hint: "O FiveM tem de estar aberto e visível antes de iniciar a automação.",
+        rawError,
+        stderrTail,
+      });
+    } else if (
+      lowerError.includes("timeout") ||
+      lowerError.includes("não respondeu em")
+    ) {
+      setErrorInfo({
+        code: exitCode || 1,
+        category: "generic",
+        badge: "Inicialização • Timeout",
+        title: "Tempo de Resposta Esgotado",
+        message: `O motor de automação não respondeu dentro do limite de ${STARTUP_TIMEOUT_SECONDS} segundos durante o arranque. O processo foi terminado com segurança.`,
+        steps: [
+          {
+            text: "Verifica se o computador está sob carga pesada de CPU ou disco.",
+          },
+          {
+            text: "Clica em ",
+            strong: "Tentar Novamente",
+            text2: " para reiniciar o agente.",
+          },
+        ],
+        hint: "Verifica a carga do sistema e tenta novamente.",
+        rawError,
+        stderrTail,
+      });
+    } else if (
+      (sessionState === "launching" || !sessionActiveRef.current) &&
+      (lowerError.includes("componentes essenciais") ||
+        lowerError.includes("instalação está incompleta") ||
+        lowerError.includes("missing_binary") ||
+        lowerError.includes("dummy") ||
+        lowerError.includes("placeholder"))
+    ) {
+      setErrorInfo({
+        code: exitCode || 1,
+        category: "generic",
+        badge: "Instalação • Ficheiros em Falta",
+        title: "Componentes do Agente em Falta",
+        message:
+          "Os componentes essenciais de automação não foram encontrados no teu sistema ou a instalação está incompleta.",
+        steps: [
+          {
+            text: "Reinstala a aplicação utilizando o ",
+            strong: "instalador oficial mais recente.",
+          },
+          {
+            text: "Verifica se o ",
+            strong: "Antivírus / Windows Defender",
+            text2: " não bloqueou ficheiros da aplicação.",
+          },
+          {
+            text: "Se o problema persistir após reinstalação, contacta o suporte.",
+          },
+        ],
+        hint: "Reinstala a aplicação para repor os ficheiros em falta.",
         rawError,
         stderrTail,
       });
@@ -737,6 +751,14 @@ export default function SessionPage() {
           }
         }
 
+        // Deteção de meta atingida
+        if (line.includes("[GOAL] Meta atingida:")) {
+          const match = line.match(/\[GOAL\] Meta atingida:\s*(.+)/);
+          if (match) {
+            setGoalReachedMsg(match[1].trim());
+          }
+        }
+
         // Se for mensagem de progresso/carregamento, atualizar na interface
         if (line.startsWith("[LOADING]")) {
           const cleanMsg = line.replace(/^\[LOADING\]\s*/, "").trim();
@@ -744,6 +766,12 @@ export default function SessionPage() {
             setStartupMessage(cleanMsg);
           }
           return;
+        }
+
+        if (line.includes("[STATUS] PAUSED")) {
+          setIsPaused(true);
+        } else if (line.includes("[STATUS] RESUMED")) {
+          setIsPaused(false);
         }
 
         // Transição definitiva para running APENAS quando o motor reportar prontidão
@@ -762,6 +790,11 @@ export default function SessionPage() {
           }
           setSessionState("running");
         }
+      });
+
+      const offBotPause = Events.On("bot:pause", (ev: any) => {
+        const payload = unbox(ev);
+        setIsPaused(!!payload?.paused);
       });
 
       const offBotOcr = Events.On("bot:ocr", (ev: any) => {
@@ -796,6 +829,7 @@ export default function SessionPage() {
       });
 
       const offBotExit = Events.On("bot:exit", (ev: any) => {
+        setIsPaused(false);
         if (isFailedRef.current) {
           // Se já está em estado de falha/timeout, manter ecrã de erro e não sobrepor com 'stopped'
           return;
@@ -836,6 +870,7 @@ export default function SessionPage() {
 
       return () => {
         offBotLog();
+        offBotPause();
         offBotOcr();
         offBotErr();
         offBotExit();
@@ -845,23 +880,31 @@ export default function SessionPage() {
     }
   }, []);
 
-  // 8. Watchdog ativo de processo: garante deteção imediata de crash ou encerramento
+  // 8. Watchdog ativo de processo: tolera 3 segundos para recepção do evento nativo bot:exit
   useEffect(() => {
-    if (sessionState !== "running") return;
+    if (sessionState !== "running") {
+      consecutiveNotRunningRef.current = 0;
+      return;
+    }
 
     const watchdog = setInterval(async () => {
       try {
         const running = await IsRunning();
         if (!running && botRunningRef.current) {
-          // O processo encerrou no backend Go mas a interface ainda não recebeu o evento
-          botRunningRef.current = false;
-          sessionActiveRef.current = false;
-          setFinalDuration(formatElapsed(elapsedRef.current));
-          handleExitFailure(
-            "O motor de automação encerrou inesperadamente.",
-            1,
-            "O supervisor do sistema detetou que o executável do bot não está em execução.",
-          );
+          consecutiveNotRunningRef.current++;
+          if (consecutiveNotRunningRef.current >= 3) {
+            // O processo encerrou no backend Go e bot:exit não foi recebido após 3s
+            botRunningRef.current = false;
+            sessionActiveRef.current = false;
+            setFinalDuration(formatElapsed(elapsedRef.current));
+            handleExitFailure(
+              "O motor de automação encerrou inesperadamente.",
+              1,
+              "O supervisor do sistema detetou interrupção do processo do agente.",
+            );
+          }
+        } else {
+          consecutiveNotRunningRef.current = 0;
         }
       } catch {
         // Modo browser dev
@@ -929,6 +972,7 @@ export default function SessionPage() {
     setCountdown(5);
     setStartupMessage("A preparar motor de automação...");
     setErrorInfo(null);
+    setGoalReachedMsg(null);
     setRemainingActions(null);
     setInitialActions(null);
     setElapsed(0);
@@ -1072,12 +1116,26 @@ export default function SessionPage() {
               {/* Contador de Tempo e OCR */}
               <div className="flex items-center justify-center gap-6 sm:gap-8 my-1">
                 <div className="flex flex-col items-center">
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Tempo Decorrido
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors">
+                    {isPaused ? "Em Pausa" : "Tempo Decorrido"}
                   </span>
-                  <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
-                    {formatElapsed(elapsed)}
-                  </span>
+                  <div className="relative flex items-center justify-center mt-1">
+                    <span
+                      className={cn(
+                        "font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums transition-opacity duration-200",
+                        isPaused && "opacity-30",
+                      )}
+                    >
+                      {formatElapsed(elapsed)}
+                    </span>
+                    {isPaused && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="p-2.5 sm:p-3 rounded-full bg-background/95 backdrop-blur-sm border border-border shadow-md transition-all duration-200">
+                          <Pause className="size-7 sm:size-8 text-foreground fill-foreground" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {remainingActions !== null && (
@@ -1104,11 +1162,17 @@ export default function SessionPage() {
 
               {/* Instrução Simples */}
               <p className="text-xs text-muted-foreground">
-                Pressiona{" "}
-                <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
-                  Q
-                </kbd>{" "}
-                no FiveM para parar a qualquer momento.
+                {isPaused ? (
+                  <span>Jogo em segundo plano • Clica no FiveM para continuar</span>
+                ) : (
+                  <>
+                    Pressiona{" "}
+                    <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
+                      {emergencyKey}
+                    </kbd>{" "}
+                    no FiveM para parar a qualquer momento.
+                  </>
+                )}
               </p>
 
               {/* Botão de Paragem Proeminente */}
@@ -1128,13 +1192,19 @@ export default function SessionPage() {
         {/* ESTADO 4: SESSÃO TERMINADA NORMALMENTE */}
         {sessionState === "stopped" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5 items-center">
               <h3 className="text-xl font-bold text-foreground">
                 Sessão Concluída
               </h3>
-              <p className="text-xs text-muted-foreground">
-                O trabalho foi interrompido com sucesso.
-              </p>
+              {goalReachedMsg ? (
+                <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[11px] px-2.5 py-0.5">
+                  Meta: {goalReachedMsg}
+                </Badge>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  O trabalho foi interrompido com sucesso.
+                </p>
+              )}
             </div>
 
             {/* Duração e Ações Concluídas */}

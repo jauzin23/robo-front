@@ -22,7 +22,21 @@ export function createPool(databaseUrl) {
       CREATE INDEX IF NOT EXISTS idx_session_events_session_id ON session_events (session_id);
       CREATE INDEX IF NOT EXISTS idx_session_events_ts         ON session_events (ts ASC);
       ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS discord_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_usuarios_discord_id ON usuarios (discord_id);
       ALTER TABLE gta_servers ADD COLUMN IF NOT EXISTS ocr_config JSONB;
+
+      CREATE TABLE IF NOT EXISTS incidentes_seguranca (
+        id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        tipo            TEXT        NOT NULL,
+        id_utilizador   TEXT        REFERENCES usuarios (id) ON DELETE SET NULL,
+        chave           TEXT,
+        hwid_registado  TEXT,
+        hwid_tentativa  TEXT,
+        detalhes        JSONB,
+        ts              TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_incidentes_seguranca_ts ON incidentes_seguranca (ts DESC);
     `)
     .catch((err) => {
       logger.warn({ err }, "Aviso ao verificar/criar tabela session_events");

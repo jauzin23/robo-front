@@ -159,6 +159,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	if targetHwnd != 0 {
 		modelPayload["target_hwnd"] = targetHwnd
 	}
+	modelPayload["user_settings"] = s.config.GetSettings()
 
 	s.emit("bot:log", "[LOADING] A iniciar processo do motor de automação...")
 
@@ -239,8 +240,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		s.mu.Unlock()
 
 		if wasStoppedByUser {
-			s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
-			s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+			go s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
+			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 			if onExit != nil {
 				onExit()
 			}
@@ -268,8 +269,8 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			friendlyMsg := humanReadableBotError(exitCode, stderrTail, err.Error())
 
 			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
-			s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
-			s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+			go s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
+			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 
 			// Alertar imediatamente utilizador com som nativo do Windows e pulsação da barra de tarefas
 			s.mu.Lock()
@@ -293,11 +294,15 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			return
 		}
 
-		s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+		go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 		if onExit != nil {
 			onExit()
 		}
-		s.emit("bot:exit", map[string]any{"ok": true, "code": 0})
+		s.emit("bot:exit", map[string]any{
+			"ok":              true,
+			"code":            0,
+			"stopped_by_user": true,
+		})
 	}()
 
 	return nil
@@ -387,11 +392,21 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 		line := sc.Text()
 		s.emit(event, line)
 
-		if !isErr && strings.HasPrefix(line, "[OCR] Ações restantes:") {
-			var remaining int
-			if _, err := fmt.Sscanf(line, "[OCR] Ações restantes: %d", &remaining); err == nil {
-				s.emit("bot:ocr", map[string]any{
-					"remaining": remaining,
+		if !isErr {
+			if strings.HasPrefix(line, "[OCR] Ações restantes:") {
+				var remaining int
+				if _, err := fmt.Sscanf(line, "[OCR] Ações restantes: %d", &remaining); err == nil {
+					s.emit("bot:ocr", map[string]any{
+						"remaining": remaining,
+					})
+				}
+			} else if strings.Contains(line, "[STATUS] PAUSED") {
+				s.emit("bot:pause", map[string]any{
+					"paused": true,
+				})
+			} else if strings.Contains(line, "[STATUS] RESUMED") {
+				s.emit("bot:pause", map[string]any{
+					"paused": false,
 				})
 			}
 		}
@@ -617,6 +632,6 @@ func (s *Service) ensureExecutable() (string, error) {
 		return targetPath, nil
 	}
 
-	return "", fmt.Errorf("o executável do motor de automação (vaivarrer-bot.exe) não foi encontrado no teu sistema ou a instalação está incompleta (procurado em %s)", candidate)
+	return "", fmt.Errorf("os componentes essenciais de automação não foram encontrados no sistema ou a instalação está incompleta")
 }
 

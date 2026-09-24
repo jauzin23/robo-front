@@ -21,9 +21,27 @@ CREATE TABLE IF NOT EXISTS usuarios (
 ALTER TABLE usuarios DROP COLUMN IF EXISTS pais;
 ALTER TABLE usuarios DROP COLUMN IF EXISTS fuso_horario;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS discord_id TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_usuarios_chave ON usuarios (chave);
 CREATE INDEX IF NOT EXISTS idx_usuarios_hwid  ON usuarios (hwid);
+CREATE INDEX IF NOT EXISTS idx_usuarios_discord_id ON usuarios (discord_id);
+
+-- ============================================================
+-- INCIDENTES DE SEGURANÇA (HWID mismatch e acessos indevidos)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS incidentes_seguranca (
+  id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  tipo            TEXT        NOT NULL,
+  id_utilizador   TEXT        REFERENCES usuarios (id) ON DELETE SET NULL,
+  chave           TEXT,
+  hwid_registado  TEXT,
+  hwid_tentativa  TEXT,
+  detalhes        JSONB,
+  ts              TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_incidentes_seguranca_ts ON incidentes_seguranca (ts DESC);
 
 -- ============================================================
 -- SESSÕES (Rastreio de execuções do bot)

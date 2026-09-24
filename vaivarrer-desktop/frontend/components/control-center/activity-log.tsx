@@ -275,11 +275,14 @@ export function ActivityLog() {
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 border-b border-border text-muted-foreground font-medium select-none">
                 <tr>
-                  <th className="h-9 px-5 text-left font-medium w-[50%]">
+                  <th className="h-9 px-5 text-left font-medium w-[40%]">
                     Servidor
                   </th>
-                  <th className="h-9 px-4 text-left font-medium w-[30%]">
+                  <th className="h-9 px-4 text-left font-medium w-[25%]">
                     Início
+                  </th>
+                  <th className="h-9 px-4 text-center font-medium w-[15%]">
+                    Ações
                   </th>
                   <th className="h-9 px-5 text-right font-medium w-[20%]">
                     Duração
@@ -308,6 +311,9 @@ export function ActivityLog() {
                       <td className="px-4 py-3">
                         <Skeleton className="h-4 w-24 rounded-md" />
                       </td>
+                      <td className="px-4 py-3 text-center">
+                        <Skeleton className="h-4 w-10 mx-auto rounded-md" />
+                      </td>
                       <td className="px-5 py-3 text-right">
                         <Skeleton className="h-4 w-16 ml-auto rounded-md" />
                       </td>
@@ -316,7 +322,7 @@ export function ActivityLog() {
                 ) : sessions.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={3}
+                      colSpan={4}
                       className="py-14 text-center text-xs text-muted-foreground"
                     >
                       <div className="flex flex-col items-center justify-center gap-2">
@@ -382,6 +388,19 @@ export function ActivityLog() {
                               {formatFullISO(s.inicio_em)}
                             </TooltipContent>
                           </Tooltip>
+                        </td>
+
+                        {/* Ações Recolhidas */}
+                        <td className="px-4 py-3 text-center font-mono text-[11px] tabular-nums">
+                          {typeof s.acoes_recolhidas === "number" && s.acoes_recolhidas > 0 ? (
+                            <span className="font-semibold text-foreground">
+                              {s.acoes_recolhidas}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground/50 select-none font-mono">
+                              - -
+                            </span>
+                          )}
                         </td>
 
                         {/* Duração */}

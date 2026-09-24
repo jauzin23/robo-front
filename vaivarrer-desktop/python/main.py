@@ -39,6 +39,7 @@ import re
 import json
 import time
 import math
+import struct
 import base64
 import queue
 import logging
@@ -53,6 +54,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple, List, Dict, Any
 import urllib.request
 import urllib.error
+import subprocess
 
 print("[LOADING] A carregar módulos neurais e de visão...", flush=True)
 
@@ -231,6 +233,12 @@ SCANCODE_W = 0x11
 SCANCODE_E = 0x12
 SCANCODE_SPACE = 0x39
 SCANCODE_LSHIFT = 0x2A
+SCANCODE_Q = 0x10
+SCANCODE_U = 0x16
+SCANCODE_I = 0x17
+SCANCODE_T = 0x14
+SCANCODE_ENTER = 0x1C
+SCANCODE_F8 = 0x42
 SPAM_E_INTERVAL = 0.05        # Intervalo (s) entre cada toque de E (interação)
 BUNNY_HOP_DELAY_1 = 0.7       # Pausa (s) entre o 1.º e o 2.º salto (aterrar e correr um passo)
 BUNNY_HOP_DELAY_2 = 1.5       # Pausa (s) após o 2.º salto (reset obrigatório ao contador de quedas do FiveM)
@@ -619,6 +627,7 @@ def extract_actions_number(text: str) -> Optional[int]:
 shutdown_event = threading.Event()
 bot_active = threading.Event()
 is_moving_camera = threading.Event()
+is_focus_paused = threading.Event()
 
 
 class LatestQueue:
@@ -653,6 +662,7 @@ unstick_requested = threading.Event()
 shared_ocr_state = {
     "last_actions": None,
     "last_progress_time": None,
+    "initial_actions": None,
 }
 
 # ─── Telemetria & Eventos de Sessão em Tempo Real (Timeline) ───────────────────
@@ -664,6 +674,81 @@ telemetry_config = {
 }
 _is_clean_shutdown = False
 _crash_reported = False
+_active_model: Any = None
+
+
+def evict_resources_from_ram():
+    """
+    Descarrega o modelo YOLO ONNX e limpa buffers de memória/VRAM imediatamente.
+    Garante que o PC do utilizador fica 100% desimpedido antes de despachar eventos finais.
+    """
+    global _active_model
+    try:
+        if _active_model is not None:
+            del _active_model
+            _active_model = None
+    except Exception:
+        pass
+
+    for q_obj in (capture_queue, result_queue, ocr_frame_queue):
+        try:
+            while not q_obj._q.empty():
+                q_obj._q.get_nowait()
+        except Exception:
+            pass
+    for q in (move_queue, telemetry_queue):
+        try:
+            while not q.empty():
+                q.get_nowait()
+        except Exception:
+            pass
+    gc.collect()
+
+
+def execute_system_exit_action(action: str):
+    """
+    Executa a ação de saída configurada pelo utilizador com máxima fiabilidade e sem ruído.
+    """
+    log.info("[GOAL] Ação de saída solicitada: %s", action)
+    if action == "close_game":
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM_b*.exe"], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM.exe"], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "GTA5.exe"], capture_output=True)
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha ao terminar processos do jogo: %s", e)
+    elif action == "f8_quit":
+        try:
+            time.sleep(0.4)
+            tap_key(SCANCODE_F8, duration=0.05)
+            time.sleep(0.3)
+            # Digita 'quit' na consola do FiveM e prime Enter
+            for sc in (SCANCODE_Q, SCANCODE_U, SCANCODE_I, SCANCODE_T, SCANCODE_ENTER):
+                tap_key(sc, duration=0.03)
+                time.sleep(0.04)
+            time.sleep(2.0)
+            # Garantir encerramento se a consola do FiveM não responder
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM_b*.exe"], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM.exe"], capture_output=True)
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha no comando f8_quit: %s", e)
+    elif action == "shutdown_pc":
+        try:
+            subprocess.run(["shutdown", "/s", "/t", "10", "/c", "VaiVarrer: Meta atingida. O computador vai desligar."], capture_output=True)
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha ao agendar encerramento do PC: %s", e)
+    elif action == "suspend_pc":
+        try:
+            ctypes.windll.PowrProf.SetSuspendState(0, 1, 0)
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha ao suspender PC: %s", e)
+    elif action == "lock_windows":
+        try:
+            ctypes.windll.user32.LockWorkStation()
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha ao bloquear sessão do Windows: %s", e)
+    elif action == "stop_agent":
+        log.info("[GOAL] Agente parado. Jogo permanece em execução.")
 
 
 def init_telemetry(api_url: str, access_token: str, session_id: str):
@@ -959,7 +1044,18 @@ def load_model_dev() -> Tuple[Any, Dict[str, Any]]:
 
     log.info("[INFO] A carregar modelo dev ONNX: %s", model_path)
     model = OnnxYoloModel(model_path)
-    return model, {"api_url": "", "license_key": "dev", "access_token": "", "server_id": "dev", "hwid": "dev-hwid"}
+    return model, {
+        "api_url": "",
+        "license_key": "dev",
+        "access_token": "",
+        "server_id": "dev",
+        "hwid": "dev-hwid",
+        "user_settings": {
+            "cameraSensitivity": "normal",
+            "pauseOnAltTab": True,
+            "emergencyKey": "Q",
+        },
+    }
 
 
 # ─── Validação de HWID, Licença & Heartbeat ───────────────────────────────────
@@ -1219,13 +1315,11 @@ def capture_thread(region_func):
         log.exception("[FATAL_CAPTURE_ERROR] Falha ao inicializar mss: %s", e)
 
 
-def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
+def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[Dict[str, Any]] = None):
     """
     Thread de OCR independente — lê frames de ocr_frame_queue a cada ~4s.
-    Não faz capturas de ecrã: reutiliza frames já capturados pelo capture_thread.
-    Imprime o número de ações restantes apenas quando o valor mudar.
-
-    Em modo dev: guarda imagens de debug em ocr_debug/ (crop original + processada).
+    Reutiliza frames capturados pelo capture_thread (sem captura extra).
+    Avalia em tempo real metas de colheita/varrimento e ações de saída configuradas.
     """
     ocr_engine = None
     try:
@@ -1237,6 +1331,21 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
 
     if ocr_engine is None:
         return
+
+    # Parâmetros de metas & saída configuradas pelo utilizador
+    user_settings = (session_data or {}).get("user_settings") or {}
+    goal_type = user_settings.get("goalType", "complete")
+    goal_value = int(user_settings.get("goalValue", 0) or 0)
+    goal_action = user_settings.get("goalAction", "close_game")
+    notify_discord = bool(user_settings.get("notifyDiscord", True))
+    api_url = (session_data or {}).get("api_url", "")
+    session_id = (session_data or {}).get("session_id", "")
+    access_token = (session_data or {}).get("access_token", "")
+
+    initial_actions: Optional[int] = None
+    saw_remaining_one = False
+    frames_missing_after_one = 0
+    session_start_time = time.perf_counter()
 
     # Inicializar baseline de tempo do progresso
     shared_ocr_state["last_progress_time"] = time.perf_counter()
@@ -1291,11 +1400,18 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
             value = extract_actions_number(full_text)
             now_ocr = time.perf_counter()
 
+            goal_triggered = False
+            goal_reason = ""
+
             if value is not None:
+                if initial_actions is None:
+                    initial_actions = value
+                    shared_ocr_state["initial_actions"] = value
+
                 if shared_ocr_state["last_progress_time"] is None:
                     shared_ocr_state["last_progress_time"] = now_ocr
                 elif shared_ocr_state["last_actions"] is not None and value < shared_ocr_state["last_actions"]:
-                    # Houve progresso real (cócó recolhido com sucesso): reinicia o temporizador
+                    # Houve progresso real (recolha com sucesso): reinicia o temporizador
                     shared_ocr_state["last_progress_time"] = now_ocr
 
                 shared_ocr_state["last_actions"] = value
@@ -1308,6 +1424,98 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False):
                         "raw_text": full_text[:120],
                     })
                     last_value = value
+
+                if value == 1:
+                    saw_remaining_one = True
+                    frames_missing_after_one = 0
+
+                # Verificação de condições de metas
+                if goal_type == "stop_at_one" and value <= 1:
+                    goal_triggered = True
+                    goal_reason = "Paragem em 1 acao restante (anti-teleport)"
+                elif goal_type == "complete" and value == 0:
+                    goal_triggered = True
+                    goal_reason = "Conclusao de todas as acoes (0 restantes)"
+                elif goal_type == "count" and initial_actions is not None:
+                    done = initial_actions - value
+                    if done >= goal_value:
+                        goal_triggered = True
+                        goal_reason = f"Meta de contagem atingida ({done}/{goal_value})"
+                    elif value <= 1:
+                        goal_triggered = True
+                        goal_reason = f"Fim de servico atingido ({done} concluidas)"
+                elif goal_type == "remaining":
+                    if value <= goal_value:
+                        goal_triggered = True
+                        goal_reason = f"Limite restante alcancado ({value} <= {goal_value})"
+            else:
+                # Nenhum número detetado neste frame
+                if saw_remaining_one and goal_type == "complete":
+                    frames_missing_after_one += 1
+                    if frames_missing_after_one >= 2:
+                        goal_triggered = True
+                        goal_reason = "Teleport detetado (servico finalizado com sucesso)"
+
+            if goal_triggered:
+                if goal_type == "complete" and frames_missing_after_one >= 2:
+                    actions_done = initial_actions if initial_actions is not None else 1
+                    final_remaining = 0
+                else:
+                    actions_done = (initial_actions - value) if (initial_actions is not None and value is not None) else 0
+                    final_remaining = value if value is not None else 0
+
+                log.info("[GOAL] Meta atingida: %s. A encerrar motor e limpar RAM...", goal_reason)
+                print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
+
+                # 1. Copiar frame 1:1 nativo da janela
+                screenshot_b64 = None
+                try:
+                    success, buffer = cv2.imencode(".jpg", data.frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    if success:
+                        screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
+                except Exception as e:
+                    log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
+
+                # 2. Libertar teclas físicas imediatamente e parar movimentação
+                send_keyboard(SCANCODE_W, is_release=True)
+                send_keyboard(SCANCODE_LSHIFT, is_release=True)
+                bot_active.clear()
+                shutdown_event.set()
+
+                # 3. EVICT PESADO DA RAM / VRAM IMEDIATAMENTE
+                del ocr_engine
+                ocr_engine = None
+                evict_resources_from_ram()
+
+                # 4. Enviar conclusão para API / Discord com printscreen 1:1
+                if notify_discord and api_url and session_id and access_token:
+                    try:
+                        conclude_url = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/concluir"
+                        payload = {
+                            "screenshot_b64": screenshot_b64,
+                            "actions_done": actions_done,
+                            "remaining": final_remaining,
+                            "duration_seconds": int(time.perf_counter() - session_start_time),
+                            "exit_action": goal_action,
+                        }
+                        req = urllib.request.Request(
+                            conclude_url,
+                            data=json.dumps(payload).encode("utf-8"),
+                            headers={
+                                "Content-Type": "application/json",
+                                "Authorization": f"Bearer {access_token}"
+                            },
+                            method="POST"
+                        )
+                        with urllib.request.urlopen(req, timeout=10) as resp:
+                            pass
+                        log.info("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.")
+                    except Exception as e:
+                        log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
+
+                # 5. Executar ação de saída do SO configurada
+                execute_system_exit_action(goal_action)
+                break
 
             # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio
             if shared_ocr_state["last_progress_time"] is not None:
@@ -1368,13 +1576,15 @@ def inference_thread(model):
             time.sleep(0.01)
 
 
-def control_thread():
+def control_thread(target_window: int = 0, pause_on_alt_tab: bool = True):
     state = "SEARCHING"
     search_step_index = 0
     clean_frames_count = 0
     coast_start_time = 0.0
     sprinting_active = False
     last_aim_log_time = 0.0
+    last_focus_check_time = 0.0
+    is_paused_focus = False
     target: Optional[TargetInfo] = None
 
     def set_sprint(enable: bool):
@@ -1393,6 +1603,43 @@ def control_thread():
     while not shutdown_event.is_set():
         try:
             now = time.perf_counter()
+
+            # ─── VERIFICAÇÃO DE FOCO (PAUSA NO ALT-TAB) ───────────────────────
+            if pause_on_alt_tab and target_window > 0:
+                if (now - last_focus_check_time) >= 0.10:
+                    last_focus_check_time = now
+                    try:
+                        active_fg = win32gui.GetForegroundWindow()
+                    except Exception:
+                        active_fg = target_window
+
+                    if not is_paused_focus and active_fg != target_window:
+                        is_paused_focus = True
+                        is_focus_paused.set()
+                        set_sprint(False)
+                        bot_active.clear()
+                        send_keyboard(SCANCODE_W, is_release=True)
+                        send_keyboard(SCANCODE_LSHIFT, is_release=True)
+                        notify_sound("pause")
+                        log.info("[STATUS] PAUSED: Jogo em segundo plano (Alt-Tab)")
+                        print("[STATUS] PAUSED", flush=True)
+                        emit_event("BOT_PAUSED_FOCUS_LOST", {"reason": "alt_tab"})
+                    elif is_paused_focus and active_fg == target_window:
+                        time.sleep(0.4)
+                        is_paused_focus = False
+                        is_focus_paused.clear()
+                        state = "SEARCHING"
+                        clean_frames_count = 0
+                        search_step_index = 0
+                        tracker.reset()
+                        notify_sound("resume")
+                        log.info("[STATUS] RESUMED: Jogo recuperou o foco")
+                        print("[STATUS] RESUMED", flush=True)
+                        emit_event("BOT_RESUMED_FOCUS_REGAINED", {})
+
+            if is_paused_focus:
+                time.sleep(0.08)
+                continue
 
             # ─── VERIFICAÇÃO DE MANOBRA ANTI-STUCK (WATCHDOG OCR 60s) ────────
             if unstick_requested.is_set():
@@ -1547,28 +1794,111 @@ def control_thread():
 
 
 
+_SOUND_CACHE: Dict[str, bytes] = {}
+
+def _build_sound_wav(samples: List[float], sample_rate: int = 44100) -> bytes:
+    n_samples = len(samples)
+    buf = io.BytesIO()
+    buf.write(b"RIFF")
+    buf.write(struct.pack("<I", 36 + n_samples * 2))
+    buf.write(b"WAVEfmt ")
+    buf.write(struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16))
+    buf.write(b"data")
+    buf.write(struct.pack("<I", n_samples * 2))
+    for s in samples:
+        val = int(max(min(s, 1.0), -1.0) * 32767)
+        buf.write(struct.pack("<h", val))
+    return buf.getvalue()
+
+def _synth_chime(notes: List[Tuple[float, float, float, List[Tuple[float, float]]]], total_duration: float, volume: float = 0.32) -> bytes:
+    sample_rate = 44100
+    n_total = int(sample_rate * total_duration)
+    samples = [0.0] * n_total
+    for f, start_t, dur_t, harmonics in notes:
+        start_idx = int(start_t * sample_rate)
+        n_note = int(dur_t * sample_rate)
+        for i in range(n_note):
+            idx = start_idx + i
+            if idx >= n_total:
+                break
+            t = i / sample_rate
+            att = min(1.0, t / 0.005)
+            decay = math.exp(-t * (18.0 / max(0.01, dur_t)))
+            env = att * decay * volume
+            val = 0.0
+            for mult, weight in harmonics:
+                val += weight * math.sin(2.0 * math.pi * (f * mult) * t)
+            samples[idx] += val * env
+    return _build_sound_wav(samples, sample_rate)
+
+def _get_sound_bytes(event_type: str) -> Optional[bytes]:
+    if event_type in _SOUND_CACHE:
+        return _SOUND_CACHE[event_type]
+    try:
+        harmonics_warm = [(1.0, 0.75), (2.0, 0.20), (3.0, 0.05)]
+        if event_type == "start":
+            wav = _synth_chime([(587.33, 0.0, 0.09, harmonics_warm), (880.0, 0.06, 0.14, harmonics_warm)], 0.22, volume=0.32)
+        elif event_type == "pause":
+            wav = _synth_chime([(440.0, 0.0, 0.04, [(1.0, 0.8), (2.0, 0.2)]), (330.0, 0.03, 0.08, [(1.0, 0.8), (2.0, 0.2)])], 0.13, volume=0.22)
+        elif event_type == "resume":
+            wav = _synth_chime([(523.25, 0.0, 0.05, harmonics_warm), (783.99, 0.04, 0.10, harmonics_warm)], 0.16, volume=0.30)
+        elif event_type == "stop":
+            wav = _synth_chime([(659.25, 0.0, 0.07, harmonics_warm), (440.0, 0.05, 0.12, harmonics_warm)], 0.19, volume=0.28)
+        else:
+            return None
+        _SOUND_CACHE[event_type] = wav
+        return wav
+    except Exception:
+        return None
+
 def notify_sound(event_type: str):
     """
-    Toca feedback acústico nativo do Windows para o jogador no FiveM:
-    - 'start': Tom ascendente ao entrar em [READY]
-    - 'stop': Tom descendente antes de sair (ex: tecla Q)
+    Toca feedback acústico nativo de estúdio (PCM WAV 44.1kHz) diretamente na placa de som do utilizador:
+    - 'start': Acorde suave de sino cristalino ao entrar em [READY]
+    - 'stop': Tom harmónico suave descendente ao parar
+    - 'pause': Tom abafado e subtil de unfocus ao perder foco (Alt-Tab)
+    - 'resume': Duplo tom harmónico nítido ao recuperar foco no FiveM
     """
-    def _beep():
+    def _play():
         try:
             import winsound
-            if event_type == "start":
-                winsound.Beep(988, 80)
-                winsound.Beep(1318, 120)
-            elif event_type == "stop":
-                winsound.Beep(784, 90)
-                winsound.Beep(523, 140)
+            data = _get_sound_bytes(event_type)
+            if data:
+                winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_ASYNC)
+                return
         except Exception:
-            try:
-                ctypes.windll.user32.MessageBeep(0xFFFFFFFF if event_type == "start" else 0)
-            except Exception:
-                pass
+            pass
+        try:
+            ctypes.windll.user32.MessageBeep(0xFFFFFFFF if event_type in ("start", "resume") else 0)
+        except Exception:
+            pass
 
-    threading.Thread(target=_beep, daemon=True, name="notify_sound").start()
+    threading.Thread(target=_play, daemon=True, name="notify_sound").start()
+
+
+def parse_virtual_key(key_str: str) -> Tuple[int, str]:
+    """Converte nome de tecla legível para código de tecla virtual (VK_*) do Windows."""
+    if not key_str:
+        return 0x51, "Q"
+    clean = str(key_str).strip().upper()
+    if clean.startswith("F") and clean[1:].isdigit():
+        fn_num = int(clean[1:])
+        if 1 <= fn_num <= 12:
+            return 0x70 + (fn_num - 1), clean
+    if len(clean) == 1:
+        code = ord(clean)
+        if (0x30 <= code <= 0x39) or (0x41 <= code <= 0x5A):
+            return code, clean
+    special_keys = {
+        "END": 0x23,
+        "PAUSE": 0x13,
+        "HOME": 0x24,
+        "INSERT": 0x2D,
+        "DELETE": 0x2E,
+    }
+    if clean in special_keys:
+        return special_keys[clean], clean
+    return 0x51, "Q"
 
 
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
@@ -1593,6 +1923,9 @@ def main():
         model, session_data = load_model_dev()
     else:
         model, session_data = load_session_and_model_from_stdin()
+
+    global _active_model
+    _active_model = model
 
     # 2. Localizar Janela do Jogo (prioridade: janela selecionada pelo utilizador no Wails)
     print("[LOADING] A associar à janela do jogo...", flush=True)
@@ -1652,10 +1985,29 @@ def main():
     # Configuração de OCR — lida do session_data (API) ou defaults Atlantic RP em dev
     ocr_cfg = build_ocr_config_from_session(session_data)
 
+    user_settings = session_data.get("user_settings") or {}
+
+    # 1. Configurar Sensibilidade da Câmara
+    cam_sens = user_settings.get("cameraSensitivity", "normal")
+    sens_map = {"slow": 0.7, "normal": 1.0, "fast": 1.35}
+    sens_factor = sens_map.get(cam_sens, 1.0)
+    global YAW_COUNTS_PER_DEGREE, UNSTICK_TURN_MICKEYS
+    YAW_COUNTS_PER_DEGREE = round(7.0 * sens_factor, 3)
+    UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
+    log.info("[INFO] Sensibilidade da câmara: %s (%.2fx | %.1f counts/deg)", cam_sens, sens_factor, YAW_COUNTS_PER_DEGREE)
+
+    # 2. Configurar Pausa no Alt-Tab
+    pause_on_alt_tab = bool(user_settings.get("pauseOnAltTab", True))
+
+    # 3. Configurar Tecla de Paragem
+    emergency_key = user_settings.get("emergencyKey", "Q")
+    vk_stop, stop_key_name = parse_virtual_key(emergency_key)
+    log.info("[INFO] Tecla de paragem de emergência: %s", stop_key_name)
+
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
-        threading.Thread(target=control_thread, daemon=True, name="control"),
+        threading.Thread(target=control_thread, args=(target_window, pause_on_alt_tab), daemon=True, name="control"),
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
@@ -1666,7 +2018,7 @@ def main():
     threads.append(
         threading.Thread(
             target=ocr_thread,
-            args=(ocr_cfg, is_dev),
+            args=(ocr_cfg, is_dev, session_data),
             daemon=True,
             name="ocr",
         )
@@ -1706,26 +2058,38 @@ def main():
     stop_reason = "SHUTDOWN"
     try:
         user32 = ctypes.windll.user32
-        VK_Q = 0x51
         while not shutdown_event.is_set():
-            # GetAsyncKeyState lê diretamente o estado da tecla da fila do Windows
-            # sem instalar hooks globais WH_KEYBOARD_LL (evita crash 0xC000041D no término)
-            if bool(user32.GetAsyncKeyState(VK_Q) & 0x8000):
-                notify_sound("stop")
-                log.info("[INFO] Tecla Q premida - a encerrar bot...")
-                stop_reason = "USER_KEY_Q"
-                shutdown_event.set()
-                break
+            # A tecla de paragem configurada (ex: Q) NÃO deve funcionar quando o bot está pausado (Alt-Tab)
+            # ou quando a janela do FiveM não é a janela em foco ativo no Windows.
+            if not is_focus_paused.is_set():
+                is_foreground_game = True
+                if target_window > 0:
+                    try:
+                        is_foreground_game = (user32.GetForegroundWindow() == target_window)
+                    except Exception:
+                        is_foreground_game = True
+
+                if is_foreground_game and bool(user32.GetAsyncKeyState(vk_stop) & 0x8000):
+                    notify_sound("stop")
+                    log.info("[INFO] Tecla %s premida no jogo - a encerrar bot...", stop_key_name)
+                    stop_reason = f"USER_KEY_{stop_key_name}"
+                    shutdown_event.set()
+                    break
             time.sleep(0.05)
     except KeyboardInterrupt:
         stop_reason = "KEYBOARD_INTERRUPT"
         shutdown_event.set()
     finally:
-        if stop_reason != "USER_KEY_Q":
+        if not stop_reason.startswith("USER_KEY_"):
             notify_sound("stop")
         global _is_clean_shutdown
         _is_clean_shutdown = True
-        emit_event_sync("BOT_STOP", {"reason": stop_reason}, timeout=2.0)
+        actions_done = 0
+        init_act = shared_ocr_state.get("initial_actions")
+        last_act = shared_ocr_state.get("last_actions")
+        if init_act is not None and last_act is not None and init_act >= last_act:
+            actions_done = max(0, int(init_act - last_act))
+        emit_event_sync("BOT_STOP", {"reason": stop_reason, "actions_done": actions_done}, timeout=2.0)
         bot_active.clear()
         send_keyboard(SCANCODE_W, is_release=True)
         send_keyboard(SCANCODE_LSHIFT, is_release=True)

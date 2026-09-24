@@ -30,6 +30,32 @@ export class BotConfig {
     }
 }
 
+export class UserSettings {
+    "cameraSensitivity": "slow" | "normal" | "fast";
+    "pauseOnAltTab": boolean;
+    "emergencyKey": string;
+    "goalType": "complete" | "stop_at_one" | "count" | "remaining";
+    "goalValue": number;
+    "goalAction": "close_game" | "f8_quit" | "shutdown_pc" | "suspend_pc" | "lock_windows" | "stop_agent";
+    "notifyDiscord": boolean;
+
+    constructor($$source: Partial<UserSettings> = {}) {
+        this["cameraSensitivity"] = $$source.cameraSensitivity ?? "normal";
+        this["pauseOnAltTab"] = $$source.pauseOnAltTab ?? true;
+        this["emergencyKey"] = $$source.emergencyKey ?? "Q";
+        this["goalType"] = $$source.goalType ?? "complete";
+        this["goalValue"] = $$source.goalValue ?? 0;
+        this["goalAction"] = $$source.goalAction ?? "close_game";
+        this["notifyDiscord"] = $$source.notifyDiscord ?? true;
+        Object.assign(this, $$source);
+    }
+
+    static createFrom($$source: any = {}): UserSettings {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UserSettings($$parsedSource as Partial<UserSettings>);
+    }
+}
+
 export class Config {
     "selectedServerId": string;
 
@@ -37,6 +63,7 @@ export class Config {
      * serverId -> BotConfig
      */
     "downloadedBots": { [_ in string]?: BotConfig };
+    "settings": UserSettings;
 
     /** Creates a new Config instance. */
     constructor($$source: Partial<Config> = {}) {
@@ -46,6 +73,7 @@ export class Config {
         if (!("downloadedBots" in $$source)) {
             this["downloadedBots"] = {};
         }
+        this["settings"] = $$source.settings ? new UserSettings($$source.settings) : new UserSettings();
 
         Object.assign(this, $$source);
     }
@@ -58,6 +86,9 @@ export class Config {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("downloadedBots" in $$parsedSource) {
             $$parsedSource["downloadedBots"] = $$createField1_0($$parsedSource["downloadedBots"]);
+        }
+        if ("settings" in $$parsedSource) {
+            $$parsedSource["settings"] = UserSettings.createFrom($$parsedSource["settings"]);
         }
         return new Config($$parsedSource as Partial<Config>);
     }

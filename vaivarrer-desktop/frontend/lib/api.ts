@@ -368,6 +368,7 @@ export type ClienteSessao = {
   servidor_logo_url?: string | null;
   janela_processo?: string;
   duracao_segundos: number;
+  acoes_recolhidas?: number | null;
 };
 
 export async function clienteSessoes(limit = 10, offset = 0): Promise<{ rows: ClienteSessao[]; total: number }> {

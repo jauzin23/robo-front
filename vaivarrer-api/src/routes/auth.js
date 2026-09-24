@@ -2,7 +2,6 @@ import { Router } from "express";
 import crypto from "crypto";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../auth/jwt.js";
 import { isRefreshTokenValid, revokeRefreshToken, storeRefreshToken } from "../auth/refresh-store.js";
-import { sendAdminAlert } from "../bot/index.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
 function parseClienteBody(body) {
@@ -41,16 +40,19 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
     // HWID Check
     if (body.hwid) {
       if (row.hwid && row.hwid !== body.hwid) {
-        await sendAdminAlert(
-          "🚨 CONFLITO DE HWID DETETADO",
-          `Um utilizador tentou aceder com uma chave já vinculada a outro computador.`,
+        await db.query(
+          `INSERT INTO incidentes_seguranca (tipo, id_utilizador, chave, hwid_registado, hwid_tentativa, detalhes)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
           [
-            { name: "Chave", value: `\`${body.chave}\``, inline: true },
-            { name: "ID Utilizador", value: row.id, inline: true },
-            { name: "HWID Registado", value: `\`${row.hwid}\``, inline: false },
-            { name: "HWID Tentativa", value: `\`${body.hwid}\``, inline: false },
-          ]
-        );
+            "HWID_MISMATCH",
+            row.id,
+            body.chave,
+            row.hwid,
+            body.hwid,
+            JSON.stringify({ ip: req.ip, user_agent: req.headers["user-agent"], origem: "desktop_login" }),
+          ],
+        ).catch((err) => console.error("Erro ao registar incidente de seguranca:", err));
+
         return res.status(403).json({ error: "Esta chave já está vinculada a outro computador." });
       }
       if (!row.hwid) {
@@ -94,16 +96,19 @@ export function authRoutes({ db, isProd, limiterAuth: customLimiterAuth, limiter
     // HWID Check for License Verify (Python Bot)
     if (hwid) {
       if (row.hwid && row.hwid !== hwid) {
-        await sendAdminAlert(
-          "🚨 TENTATIVA DE ACESSO (BOT)",
-          `O bot tentou verificar uma licença com HWID divergente.`,
+        await db.query(
+          `INSERT INTO incidentes_seguranca (tipo, id_utilizador, chave, hwid_registado, hwid_tentativa, detalhes)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
           [
-            { name: "Chave", value: `\`${chave}\``, inline: true },
-            { name: "ID Utilizador", value: row.id, inline: true },
-            { name: "HWID Registado", value: `\`${row.hwid}\``, inline: false },
-            { name: "HWID Tentativa", value: `\`${hwid}\``, inline: false },
-          ]
-        );
+            "HWID_MISMATCH",
+            row.id,
+            chave,
+            row.hwid,
+            hwid,
+            JSON.stringify({ ip: req.ip, user_agent: req.headers["user-agent"], origem: "bot_verify" }),
+          ],
+        ).catch((err) => console.error("Erro ao registar incidente de seguranca:", err));
+
         return res.status(403).json({ allowed: false, reason: "hwid_mismatch" });
       }
       if (!row.hwid) {

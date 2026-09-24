@@ -27,5 +27,21 @@ export function UpdateDownloadedBot(serverId: string, version: string, path: str
     return $Call.ByID(303140664, serverId, version, path);
 }
 
+export function GetSettings(): $CancellablePromise<$models.UserSettings> {
+    return $Call.ByName("vaivarrer-desktop/backend/config.Service.GetSettings").then(($result: any) => {
+        return $models.UserSettings.createFrom($result);
+    });
+}
+
+export function UpdateSettings(settings: $models.UserSettings): $CancellablePromise<void> {
+    return $Call.ByName("vaivarrer-desktop/backend/config.Service.UpdateSettings", settings);
+}
+
+export function ResetSettings(): $CancellablePromise<$models.UserSettings> {
+    return $Call.ByName("vaivarrer-desktop/backend/config.Service.ResetSettings").then(($result: any) => {
+        return $models.UserSettings.createFrom($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.Config.createFrom;

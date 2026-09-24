@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Monitor, Play, RefreshCw } from "lucide-react";
+import { Check, ChevronsUpDown, Monitor, Play, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { PreferencesPopover } from "@/components/settings/preferences-popover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Popover,
@@ -356,16 +357,20 @@ export function StartControl() {
         </Popover>
       </div>
 
-      {/* Botão Primário: Iniciar Agente */}
-      <Button
-        onClick={handleStartSession}
-        disabled={!isServerReady}
-        size="lg"
-        className="h-11 px-6 rounded-xl text-xs font-semibold gap-2 shrink-0 shadow-xs cursor-pointer transition-all hover:shadow-md"
-      >
-        <Play className="size-3.5 fill-current" />
-        <span>Iniciar Automação</span>
-      </Button>
+      {/* Ações: Preferências e Iniciar Agente */}
+      <div className="flex items-center gap-2 shrink-0">
+        <PreferencesPopover />
+
+        <Button
+          onClick={handleStartSession}
+          disabled={!isServerReady}
+          size="lg"
+          className="h-11 px-6 rounded-xl text-xs font-semibold gap-2 shrink-0 shadow-xs cursor-pointer transition-all hover:shadow-md"
+        >
+          <Play className="size-3.5 fill-current" />
+          <span>Iniciar Automação</span>
+        </Button>
+      </div>
     </div>
   );
 }
