@@ -2,12 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Monitor, Play, RefreshCw, SlidersHorizontal } from "lucide-react";
+import {
+  Check,
+  ChevronsUpDown,
+  Monitor,
+  Play,
+  RefreshCw,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { PreferencesPopover } from "@/components/settings/preferences-popover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Popover,
@@ -27,27 +32,31 @@ import { CheckStatus } from "@/bindings/vaivarrer-desktop/backend/updater/servic
 import {
   GetConfig,
   SetSelectedServer,
+  GetSettings,
 } from "@/bindings/vaivarrer-desktop/backend/config/service";
 import { GetOpenWindows } from "@/bindings/vaivarrer-desktop/backend/app/service";
 import type { WindowEntry } from "@/bindings/vaivarrer-desktop/backend/app";
+import { UserSettings } from "@/bindings/vaivarrer-desktop/backend/config/models";
+import { PreferencesPopover } from "@/components/settings/preferences-popover";
 
 export function StartControl() {
   const router = useRouter();
 
-  // Estados dos Servidores
+  // Servidores
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [servers, setServers] = useState<ServerInfo[]>([]);
-  const [serverStatuses, setServerStatuses] = useState<Record<string, string>>(
-    {},
-  );
+  const [serverStatuses, setServerStatuses] = useState<Record<string, string>>({});
   const [loadingServers, setLoadingServers] = useState(true);
   const [serverComboOpen, setServerComboOpen] = useState(false);
 
-  // Estados das Janelas
+  // Janelas
   const [windows, setWindows] = useState<WindowEntry[]>([]);
   const [selectedHwnd, setSelectedHwnd] = useState<number | null>(null);
   const [loadingWindows, setLoadingWindows] = useState(false);
   const [windowComboOpen, setWindowComboOpen] = useState(false);
+
+  // Definições
+  const [settings, setSettings] = useState<UserSettings | null>(null);
 
   const selectedServer = useMemo(
     () => servers.find((s) => s.id === selectedServerId),
@@ -59,25 +68,29 @@ export function StartControl() {
     [windows, selectedHwnd],
   );
 
-  // 1. Carregar servidores e definições
+  // 1. Carregar definições e servidores
   useEffect(() => {
     let active = true;
     setLoadingServers(true);
 
     Promise.all([
       GetConfig().catch(() => ({ selectedServerId: "" })),
-      getModels(),
+      getModels().catch(() => []),
+      GetSettings().catch(() => null),
     ])
-      .then(async ([cfg, srvs]) => {
+      .then(async ([cfg, srvsRaw, userSettings]) => {
         if (!active) return;
+        const srvs = Array.isArray(srvsRaw) ? srvsRaw : [];
         setServers(srvs);
+        if (userSettings) setSettings(userSettings);
 
         const statuses: Record<string, string> = {};
         await Promise.all(
           srvs.map(async (s) => {
-            statuses[s.id] = await CheckStatus(s.id, s.latest_bot?.version ?? "").catch(
-              () => "ready",
-            );
+            statuses[s.id] = await CheckStatus(
+              s.id,
+              s.latest_bot?.version ?? "",
+            ).catch(() => "ready");
           }),
         );
         if (!active) return;
@@ -97,7 +110,7 @@ export function StartControl() {
         }
       })
       .catch((err) => {
-        console.error("Erro ao carregar configurações de servidores:", err);
+        console.error("Erro ao carregar servidores:", err);
       })
       .finally(() => {
         if (active) setLoadingServers(false);
@@ -135,7 +148,7 @@ export function StartControl() {
   const isServerReady =
     selectedServerId && serverStatuses[selectedServerId] === "ready";
 
-  const handleStartSession = () => {
+  const handleStartAutomation = () => {
     if (!selectedServerId) {
       toast.error("Seleciona um servidor primeiro.");
       return;
@@ -144,14 +157,14 @@ export function StartControl() {
     const status = serverStatuses[selectedServerId];
     if (status && status !== "ready") {
       toast.error("Servidor indisponível no momento.", {
-        description: "Tenta selecionar outro servidor suportado ou verifica a tua ligação.",
+        description: "Tenta selecionar outro servidor suportado.",
       });
       return;
     }
 
     if (!selectedHwnd) {
-      toast.error("Nenhuma janela do FiveM detetada.", {
-        description: "Inicia o FiveM antes de arrancar a automação.",
+      toast.warning("FiveM não detetado", {
+        description: "Certifica-te de que o FiveM está aberto antes de arrancar.",
       });
       return;
     }
@@ -168,18 +181,21 @@ export function StartControl() {
   };
 
   return (
-    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-      {/* Seletores: Servidor e Janela */}
-      <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-        {/* Seletor de Servidor */}
+    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
+      {/* Grupo de Configurações da Sessão (Servidor, Janela Alvo, Definições) */}
+      <div className="flex flex-1 items-center gap-2 min-w-0">
+        {/* 1. Seletor de Servidor */}
         <Popover open={serverComboOpen} onOpenChange={setServerComboOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="flex-1 flex items-center justify-between gap-3 h-11 px-3.5 rounded-xl border border-border/70 bg-background/50 hover:bg-muted/40 hover:border-border transition-colors text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+              className={cn(
+                "flex-1 flex items-center justify-between gap-2 h-9 px-3 rounded-xl border border-input bg-background/50 hover:bg-muted/40 transition-colors text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring cursor-pointer min-w-0 select-none shadow-xs",
+                serverComboOpen && "border-ring ring-1 ring-ring/50",
+              )}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Avatar className="size-6 border border-border/60 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0 overflow-hidden">
+                <Avatar className="size-5 rounded-full border border-border/70 shrink-0">
                   {selectedServer?.logo_url && (
                     <AvatarImage
                       src={resolveImageUrl(selectedServer.logo_url)}
@@ -187,7 +203,7 @@ export function StartControl() {
                       className="object-cover"
                     />
                   )}
-                  <AvatarFallback className="text-[9px] font-semibold bg-muted">
+                  <AvatarFallback className="text-[9px] font-semibold bg-muted text-foreground">
                     {selectedServer?.name
                       ? selectedServer.name.substring(0, 2).toUpperCase()
                       : "SV"}
@@ -197,133 +213,142 @@ export function StartControl() {
                   {selectedServer ? selectedServer.name : "Selecionar servidor"}
                 </span>
               </div>
-              <ChevronsUpDown className="size-3.5 text-muted-foreground shrink-0 opacity-50" />
+              <ChevronsUpDown className="size-3.5 text-muted-foreground/60 shrink-0" />
             </button>
           </PopoverTrigger>
 
-          <PopoverContent className="w-[260px] p-0" align="start">
-            <Command>
+          <PopoverContent className="w-[280px] p-0 rounded-xl" align="start">
+            <Command className="rounded-xl">
               <CommandInput
                 placeholder="Procurar servidor..."
                 className="text-xs"
               />
               <CommandList>
-                <CommandEmpty>Nenhum servidor encontrado.</CommandEmpty>
-                <CommandGroup heading="Servidores Suportados">
-                  {servers.map((server) => {
-                    const status = serverStatuses[server.id] || "not_installed";
-                    const isReady = status === "ready";
+                {loadingServers && (
+                  <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
+                    <RefreshCw className="size-3.5 animate-spin text-primary" />
+                    <span>A carregar servidores...</span>
+                  </div>
+                )}
+                {!loadingServers && (
+                  <>
+                    <CommandEmpty>Nenhum servidor encontrado.</CommandEmpty>
+                    <CommandGroup heading="Servidores Suportados">
+                      {(Array.isArray(servers) ? servers : []).map((server) => {
+                        if (!server || !server.id) return null;
+                        const status = serverStatuses[server.id] || "not_installed";
+                        const isReady = status === "ready";
+                        const serverName = server.name || "Servidor";
+                        const initials = serverName.substring(0, 2).toUpperCase();
 
-                    return (
-                      <CommandItem
-                        key={server.id}
-                        value={server.name}
-                        disabled={!isReady}
-                        onSelect={async () => {
-                          if (!isReady) return;
-                          setSelectedServerId(server.id);
-                          await SetSelectedServer(server.id);
-                          setServerComboOpen(false);
-                        }}
-                        className={cn(
-                          "flex items-center justify-between text-xs py-2 cursor-pointer",
-                          !isReady && "opacity-50 cursor-not-allowed",
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Avatar className="size-6 border border-border ring-1 ring-border/50 shrink-0">
-                            <AvatarImage
-                              src={resolveImageUrl(server.logo_url)}
-                              alt={server.name}
-                              className="object-cover"
-                            />
-                            <AvatarFallback className="bg-secondary text-[9px] font-bold text-foreground">
-                              {server.name.substring(0, 2).toUpperCase()}
-                            </AvatarFallback>
-                          </Avatar>
-                          <span className="truncate">{server.name}</span>
-                        </div>
+                        return (
+                          <CommandItem
+                            key={server.id}
+                            value={serverName}
+                            disabled={!isReady}
+                            onSelect={async () => {
+                              if (!isReady) return;
+                              setSelectedServerId(server.id);
+                              await SetSelectedServer(server.id);
+                              setServerComboOpen(false);
+                            }}
+                            className={cn(
+                              "flex items-center justify-between text-xs py-2 cursor-pointer",
+                              !isReady && "opacity-50 cursor-not-allowed",
+                            )}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Avatar className="size-6 border border-border shrink-0">
+                                <AvatarImage
+                                  src={resolveImageUrl(server.logo_url)}
+                                  alt={serverName}
+                                  className="object-cover"
+                                />
+                                <AvatarFallback className="bg-secondary text-[9px] font-bold text-foreground">
+                                  {initials}
+                                </AvatarFallback>
+                              </Avatar>
+                              <span className="truncate text-xs font-medium">{serverName}</span>
+                            </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {!isReady ? (
-                            <span className="text-[10px] text-muted-foreground/70">
-                              Indisponível
-                            </span>
-                          ) : (
-                            <Check
-                              className={cn(
-                                "size-3.5 text-primary",
-                                selectedServerId === server.id
-                                  ? "opacity-100"
-                                  : "opacity-0",
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!isReady ? (
+                                <span className="text-[10px] text-muted-foreground/70">
+                                  Indisponível
+                                </span>
+                              ) : (
+                                <Check
+                                  className={cn(
+                                    "size-3.5 text-primary",
+                                    selectedServerId === server.id
+                                      ? "opacity-100"
+                                      : "opacity-0",
+                                  )}
+                                />
                               )}
-                            />
-                          )}
-                        </div>
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
+                            </div>
+                          </CommandItem>
+                        );
+                      })}
+                    </CommandGroup>
+                  </>
+                )}
               </CommandList>
             </Command>
           </PopoverContent>
         </Popover>
 
-        {/* Seletor de Janela */}
+        {/* 2. Seletor de Janela Alvo */}
         <Popover open={windowComboOpen} onOpenChange={setWindowComboOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="flex-1 flex items-center justify-between gap-3 h-11 px-3.5 rounded-xl border border-border/70 bg-background/50 hover:bg-muted/40 hover:border-border transition-colors text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+              className={cn(
+                "flex-1 flex items-center justify-between gap-2 h-9 px-3 rounded-xl border border-input bg-background/50 hover:bg-muted/40 transition-colors text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring cursor-pointer min-w-0 select-none shadow-xs",
+                windowComboOpen && "border-ring ring-1 ring-ring/50",
+              )}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 overflow-hidden">
                 <Monitor className="size-4 text-muted-foreground shrink-0" />
                 <span className="text-xs font-medium text-foreground truncate">
-                  {selectedWindow ? selectedWindow.title : "Selecionar janela"}
+                  {selectedWindow ? selectedWindow.title : "Nenhuma janela"}
                 </span>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void loadWindows();
-                  }}
-                  className="p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  title="Atualizar lista de janelas"
-                >
-                  <RefreshCw
-                    className={cn("size-3", loadingWindows && "animate-spin")}
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {selectedWindow?.is_game && (
+                  <span
+                    className="size-1.5 rounded-full bg-emerald-500 shrink-0"
+                    title="FiveM detetado"
                   />
-                </span>
-                <ChevronsUpDown className="size-3.5 text-muted-foreground opacity-50" />
+                )}
+                <ChevronsUpDown className="size-3.5 text-muted-foreground/60 shrink-0" />
               </div>
             </button>
           </PopoverTrigger>
 
-          <PopoverContent className="w-[280px] p-0" align="start">
-            <Command>
-              <div className="flex items-center justify-between border-b border-border pr-2">
+          <PopoverContent className="w-[300px] p-0 rounded-xl" align="start">
+            <Command className="rounded-xl">
+              <div className="flex items-center justify-between border-b border-border px-2">
                 <CommandInput
                   placeholder="Procurar janela..."
                   className="text-xs border-0"
                 />
-                <span
-                  role="button"
-                  tabIndex={0}
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={loadWindows}
-                  className="p-1.5 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
                   title="Atualizar janelas"
                 >
                   <RefreshCw
                     className={cn("size-3", loadingWindows && "animate-spin")}
                   />
-                </span>
+                </Button>
               </div>
               <CommandList>
                 <CommandEmpty>Nenhuma janela encontrada.</CommandEmpty>
-                <CommandGroup>
+                <CommandGroup heading="Janelas Abertas">
                   {windows.map((win) => (
                     <CommandItem
                       key={win.hwnd}
@@ -339,11 +364,18 @@ export function StartControl() {
                           className={cn(
                             "size-3.5 shrink-0",
                             win.is_game
-                              ? "text-primary"
+                              ? "text-primary font-medium"
                               : "text-muted-foreground",
                           )}
                         />
-                        <span className="truncate">{win.title}</span>
+                        <span
+                          className={cn(
+                            "truncate text-xs font-medium",
+                            win.is_game && "font-semibold text-foreground",
+                          )}
+                        >
+                          {win.title}
+                        </span>
                       </div>
                       {selectedHwnd === win.hwnd && (
                         <Check className="size-3.5 text-primary shrink-0" />
@@ -355,19 +387,24 @@ export function StartControl() {
             </Command>
           </PopoverContent>
         </Popover>
+
+        {/* 3. Botão de Definições */}
+        <PreferencesPopover
+          settings={settings}
+          onSettingsChange={(newSettings) => setSettings(newSettings)}
+        />
       </div>
 
-      {/* Ações: Preferências e Iniciar Agente */}
-      <div className="flex items-center gap-2 shrink-0">
-        <PreferencesPopover />
-
+      {/* Ação Primária: Iniciar Automação */}
+      <div className="shrink-0 flex items-center">
         <Button
-          onClick={handleStartSession}
+          onClick={handleStartAutomation}
           disabled={!isServerReady}
-          size="lg"
-          className="h-11 px-6 rounded-xl text-xs font-semibold gap-2 shrink-0 shadow-xs cursor-pointer transition-all hover:shadow-md"
+          size="default"
+          className="h-9 px-4 rounded-xl text-xs font-semibold gap-2 shadow-xs cursor-pointer shrink-0 transition-all hover:shadow-sm"
+          title="Iniciar Automação"
         >
-          <Play className="size-3.5 fill-current" />
+          <Play className="size-3.5 fill-current shrink-0" />
           <span>Iniciar Automação</span>
         </Button>
       </div>

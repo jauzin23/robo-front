@@ -460,11 +460,23 @@ export async function getModels(forceRefresh = false): Promise<ServerInfo[]> {
   const isExpired = Date.now() - cachedModelsTimestamp > MODELS_CACHE_TTL_MS;
   if (!forceRefresh && !isExpired && cachedModels) return cachedModels;
 
-  const r = await withClientAuth("/models");
-  const data = await r.json();
-  if (Array.isArray(data)) {
-    cachedModels = data;
-    cachedModelsTimestamp = Date.now();
+  try {
+    const r = await withClientAuth("/models");
+    if (!r.ok) {
+      console.warn("Resposta não-OK de /models:", r.status);
+      return cachedModels || [];
+    }
+    const data = await r.json();
+    if (Array.isArray(data)) {
+      cachedModels = data;
+      cachedModelsTimestamp = Date.now();
+      return data;
+    }
+    console.warn("Formato de /models não é array:", data);
+    return cachedModels || [];
+  } catch (err) {
+    console.error("Falha ao obter /models:", err);
+    return cachedModels || [];
   }
-  return data;
 }
+

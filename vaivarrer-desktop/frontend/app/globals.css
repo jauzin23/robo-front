@@ -185,7 +185,11 @@
 
   /* Prevenir captura de drag pelo Wails em áreas interativas */
   .no-drag,
-  [data-no-drag] {
+  .no-drag *,
+  [data-no-drag],
+  [data-no-drag] *,
+  [data-wails-no-drag],
+  [data-wails-no-drag] * {
     --wails-draggable: no-drag !important;
   }
 }

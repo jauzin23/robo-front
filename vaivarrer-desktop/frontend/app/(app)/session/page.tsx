@@ -1,14 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Monitor, Pause, RotateCcw, Square } from "lucide-react";
+import {
+  ArrowLeft,
+  Loader2,
+  Monitor,
+  Pause,
+  RotateCcw,
+  Square,
+  CircleDot,
+  AlertTriangle,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { AnimatedCircularProgressBar } from "@/components/ui/animated-circular-progress-bar";
-import { NumberTicker } from "@/components/ui/number-ticker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import {
@@ -28,7 +35,6 @@ import {
 } from "@/lib/api";
 import { CloseOpenSessionBestEffort } from "@/bindings/vaivarrer-desktop/backend/auth/service";
 import {
-  StartWithWindow,
   StartWithSessionAndWindow,
   Stop as StopBot,
   IsRunning,
@@ -50,222 +56,145 @@ function formatElapsed(ms: number) {
 
 type SessionState =
   | "initializing"
-  | "preflight"
   | "countdown"
   | "launching"
   | "running"
   | "stopped"
   | "error";
 
-interface ErrorStep {
-  text: string;
-  kbd?: string;
-  strong?: string;
-  text2?: string;
-  strong2?: string;
-}
-
-interface StructuredError {
-  code?: number;
-  category: "screen" | "window" | "license" | "model" | "generic";
-  badge: string;
+interface ErrorInfo {
   title: string;
   message: string;
-  steps: ErrorStep[];
-  hint: string;
-  rawError?: string;
-  stderrTail?: string;
+  solution?: string;
 }
 
 export default function SessionPage() {
   const router = useRouter();
 
-  const [sessionState, setSessionState] =
-    useState<SessionState>("initializing");
+  const [sessionState, setSessionState] = useState<SessionState>("initializing");
   const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
   const [targetHwnd, setTargetHwnd] = useState<number>(0);
   const [targetWindowTitle, setTargetWindowTitle] = useState<string>("");
-  const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
-  const [countdown, setCountdown] = useState(5);
-  const [startupMessage, setStartupMessage] = useState<string>(
-    "A preparar motor de automação...",
-  );
-  const [errorInfo, setErrorInfo] = useState<StructuredError | null>(null);
+  const [countdown, setCountdown] = useState(3);
+  const [startupMessage, setStartupMessage] = useState<string>("A preparar motor de automação...");
+  const [errorInfo, setErrorInfo] = useState<ErrorInfo | null>(null);
   const [remainingActions, setRemainingActions] = useState<number | null>(null);
   const [initialActions, setInitialActions] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [emergencyKey, setEmergencyKey] = useState("Q");
   const [goalReachedMsg, setGoalReachedMsg] = useState<string | null>(null);
 
-  // Timeout tolerante de inicialização (90s para acomodar PyTorch/CUDA, HWID e extração)
-  const STARTUP_TIMEOUT_SECONDS = 90;
-  const STARTUP_TIMEOUT_MS = STARTUP_TIMEOUT_SECONDS * 1000;
-
-  // Refs para prevenir stale closures e garantir limpeza de recursos
   const botRunningRef = useRef(false);
-  const sessionActiveRef = useRef(false);
-  const isFailedRef = useRef(false);
-  const elapsedRef = useRef(0);
-  const consecutiveNotRunningRef = useRef(0);
-  const startedAtRef = useRef<number | null>(null);
-  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const currentSessionIdRef = useRef<string>("");
   const isStoppingRef = useRef(false);
+  const startedAtRef = useRef<number | null>(null);
+  const currentSessionIdRef = useRef<string>("");
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const executePreflight = useCallback(
-    async (hwnd: number): Promise<boolean> => {
-      setSessionState("preflight");
-      try {
-        const preflight = await PreflightCheck(hwnd);
-        if (preflight && !preflight.ok) {
-          const isScreen = preflight.code === 10;
-          const isWindow = preflight.code === 6;
+  // Executar pré-verificação do modo de ecrã e janela
+  const executePreflight = useCallback(async (hwnd: number): Promise<boolean> => {
+    try {
+      const preflight = await PreflightCheck(hwnd);
+      if (preflight && !preflight.ok) {
+        if (preflight.code === 10) {
           setErrorInfo({
-            code: preflight.code,
-            category: isScreen ? "screen" : isWindow ? "window" : "generic",
-            badge: isScreen
-              ? "Modo de Ecrã • Verificação"
-              : isWindow
-                ? "Janela do Jogo • Verificação"
-                : "Pré-Verificação",
-            title: isScreen
-              ? "Modo de Ecrã Incompatível no FiveM"
-              : isWindow
-                ? "Janela do Jogo Não Encontrada"
-                : "Falha na Verificação Prévia",
-            message: preflight.message,
-            steps: isScreen
-              ? [
-                  {
-                    kbd: "ESC",
-                    text: "No FiveM, prime a tecla ",
-                    strong: "ESC para abrir o menu do jogo.",
-                  },
-                  {
-                    text: "Navega até ",
-                    strong: "Definições (Settings) → Gráficos (Graphics).",
-                  },
-                  {
-                    text: "No campo ",
-                    strong: "Tipo de Ecrã (Screen Type)",
-                    text2: ", seleciona ",
-                    strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
-                  },
-                ]
-              : isWindow
-                ? [
-                    {
-                      text: "Inicia o ",
-                      strong: "FiveM / GTA V",
-                      text2: " antes de arrancar a automação.",
-                    },
-                    {
-                      text: "Aguarda que o jogo carregue e clica em ",
-                      strong: "Tentar Novamente",
-                      text2: ".",
-                    },
-                  ]
-                : [{ text: preflight.message }],
-            hint: preflight.message,
+            title: "Modo de Ecrã Incompatível",
+            message: "O FiveM precisa de estar em Ecrã Inteiro Exclusivo para o agente capturar corretamente.",
+            solution: "No FiveM: ESC → Definições → Gráficos → Tipo de Ecrã: Ecrã Inteiro (Exclusive Fullscreen).",
           });
-          setSessionState("error");
-          return false;
+        } else if (preflight.code === 6) {
+          setErrorInfo({
+            title: "Janela do FiveM Não Encontrada",
+            message: "Não foi possível detetar a janela do jogo ativa.",
+            solution: "Inicia o FiveM e certifica-te de que está aberto antes de arrancar.",
+          });
+        } else {
+          setErrorInfo({
+            title: "Falha de Verificação",
+            message: preflight.message || "Não foi possível validar o ambiente de jogo.",
+          });
         }
-      } catch (err) {
-        console.warn("PreflightCheck ignorado ou erro IPC:", err);
+        setSessionState("error");
+        return false;
       }
-      return true;
-    },
-    [],
-  );
+    } catch (e) {
+      console.warn("PreflightCheck ignorado:", e);
+    }
+    return true;
+  }, []);
 
-  // 1. Carregar servidor selecionado, HWND alvo e iniciar fluxo
+  // 1. Inicialização e recuperação se o bot já estiver ativo
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
 
-    async function loadAndPrepare() {
+    async function init() {
       try {
+        // Verificar se o bot já está em execução (recuperação de refresh)
+        const alreadyRunning = await IsRunning().catch(() => false);
+        if (alreadyRunning) {
+          botRunningRef.current = true;
+          startedAtRef.current = Date.now();
+          setSessionState("running");
+          return;
+        }
+
         let parsedHwnd = 0;
+        let storedTitle = "FiveM";
         if (typeof window !== "undefined") {
           const storedHwnd = sessionStorage.getItem("target_hwnd");
-          const storedTitle =
-            sessionStorage.getItem("target_window_title") || "";
+          storedTitle = sessionStorage.getItem("target_window_title") || "FiveM";
           parsedHwnd = storedHwnd ? parseInt(storedHwnd, 10) : 0;
           setTargetHwnd(parsedHwnd);
           setTargetWindowTitle(storedTitle);
-
-          if (parsedHwnd > 0) {
-            void FocusWindow(parsedHwnd);
-          }
         }
 
         const [cfg, srvs] = await Promise.all([GetConfig(), getModels()]);
+        if (!active) return;
+
         if (cfg?.settings?.emergencyKey) {
           setEmergencyKey(cfg.settings.emergencyKey);
         }
-        const current =
-          srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
 
-        if (!isMounted) return;
-
-        if (!current) {
+        const server = srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
+        if (!server) {
           setErrorInfo({
-            category: "generic",
-            badge: "Configuração de Servidor",
             title: "Nenhum Servidor Selecionado",
-            message:
-              "Precisas de selecionar um servidor antes de iniciar a automação.",
-            steps: [
-              {
-                text: "Clica abaixo para voltar ao ",
-                strong: "Centro de Controlo.",
-              },
-              { text: "Escolhe o teu servidor da lista e clica em Iniciar." },
-            ],
-            hint: "Volta ao Centro de Controlo e escolhe o teu servidor.",
+            message: "Seleciona um servidor no Centro de Controlo antes de iniciar.",
           });
           setSessionState("error");
           return;
         }
+        setSelectedServer(server);
 
-        setSelectedServer(current);
+        if (parsedHwnd > 0) {
+          void FocusWindow(parsedHwnd);
+        }
 
         const ok = await executePreflight(parsedHwnd);
-        if (!isMounted) return;
+        if (!active) return;
         if (ok) {
+          setCountdown(3);
           setSessionState("countdown");
         }
       } catch (err: any) {
-        if (!isMounted) return;
+        if (!active) return;
         setErrorInfo({
-          category: "generic",
-          badge: "Conexão",
-          title: "Erro de Configuração",
-          message: "Não foi possível carregar os dados de conexão do servidor.",
-          steps: [
-            { text: "Verifica se estás conectado à Internet." },
-            {
-              text: "Clica em ",
-              strong: "Tentar Novamente",
-              text2: " para recarregar as definições.",
-            },
-          ],
-          hint: "Verifica a tua ligação à internet e tenta novamente.",
+          title: "Erro ao Iniciar",
+          message: err?.message || "Não foi possível preparar os dados da sessão.",
         });
         setSessionState("error");
       }
     }
 
-    void loadAndPrepare();
+    void init();
 
     return () => {
-      isMounted = false;
+      active = false;
     };
-  }, []);
+  }, [executePreflight]);
 
-  // 2. Countdown de 5 segundos para dar tempo ao utilizador de dar Alt-Tab
+  // 2. Countdown de 3 segundos para Alt-Tab
   useEffect(() => {
     if (sessionState !== "countdown") return;
 
@@ -276,39 +205,32 @@ export default function SessionPage() {
       return () => clearTimeout(timer);
     }
 
-    // Quando o countdown atinge 0, inicia o bot
     void launchBotProcess();
   }, [sessionState, countdown]);
 
-  // 3. Atualizador de cronómetro enquanto ativo
+  // 3. Atualizador de cronómetro
   useEffect(() => {
-    if (sessionState !== "running" || startedAt === null) return;
+    if (sessionState !== "running" || !startedAtRef.current) return;
     const interval = setInterval(() => {
-      const nowElapsed = Date.now() - startedAt;
-      elapsedRef.current = nowElapsed;
-      setElapsed(nowElapsed);
+      if (startedAtRef.current) {
+        setElapsed(Date.now() - startedAtRef.current);
+      }
     }, 250);
     return () => clearInterval(interval);
-  }, [sessionState, startedAt]);
+  }, [sessionState]);
 
-  // 4. Lançar o processo do bot com a janela alvo
+  // 4. Lançar o processo do bot
   async function launchBotProcess() {
     try {
       setSessionState("launching");
       setErrorInfo(null);
-      setStartupMessage("A contactar servidor e autenticar sessão...");
+      setStartupMessage("A autenticar e descarregar motor...");
+
       const licenseKey = await getClientLicenseKey();
       if (!licenseKey) {
         setErrorInfo({
-          category: "license",
-          badge: "Autenticação",
-          title: "Sessão Expirada",
-          message: "Não foi encontrada uma licença válida no teu dispositivo.",
-          steps: [
-            { text: "Termina sessão na aplicação." },
-            { text: "Inicia sessão novamente para atualizar a tua licença." },
-          ],
-          hint: "Termina sessão e volta a entrar na tua conta.",
+          title: "Licença Indisponível",
+          message: "Autentica-te novamente para atualizar a tua licença.",
         });
         setSessionState("error");
         return;
@@ -319,7 +241,6 @@ export default function SessionPage() {
         accessToken = await refreshClientAccessToken().catch(() => "");
       }
 
-      // Foca a janela antes de iniciar se disponível
       if (targetHwnd > 0) {
         void FocusWindow(targetHwnd);
       }
@@ -327,43 +248,27 @@ export default function SessionPage() {
       const hwid = await getDesktopInstallationId();
       let sessionId = "";
       try {
-        const windowTitleToReport =
-          targetWindowTitle ||
-          (typeof window !== "undefined"
-            ? sessionStorage.getItem("target_window_title") || ""
-            : "") ||
-          "FiveM";
-
         const sessaoResp = await clienteSessaoIniciar({
-          hwid: hwid,
+          hwid,
           servidor: selectedServer?.name,
-          janela_processo: windowTitleToReport,
+          janela_processo: targetWindowTitle || "FiveM",
         });
         if (sessaoResp?.id) {
           sessionId = sessaoResp.id;
           currentSessionIdRef.current = sessaoResp.id;
-          if (startedAtRef.current === null) {
-            const now = Date.now();
-            startedAtRef.current = now;
-            setStartedAt(now);
-          }
           void clienteSessaoEnviarEvento(sessaoResp.id, "SESSION_START", {
             server: selectedServer?.name,
-            window: windowTitleToReport,
             target_hwnd: targetHwnd,
             stage: "launching",
             timestamp: new Date().toISOString(),
           });
         }
       } catch (sessErr) {
-        console.warn("Aviso ao registar sessão na API:", sessErr);
+        console.warn("Aviso ao registar sessão:", sessErr);
       }
 
-      if (startedAtRef.current === null) {
-        const now = Date.now();
-        startedAtRef.current = now;
-        setStartedAt(now);
-      }
+      const now = Date.now();
+      startedAtRef.current = now;
 
       await StartWithSessionAndWindow(
         licenseKey,
@@ -373,373 +278,140 @@ export default function SessionPage() {
         targetHwnd,
       );
 
-      isFailedRef.current = false;
       botRunningRef.current = true;
-      sessionActiveRef.current = true;
 
-      if (watchdogRef.current) {
-        clearTimeout(watchdogRef.current);
-      }
+      // Timeout de segurança (90s)
+      if (watchdogRef.current) clearTimeout(watchdogRef.current);
       watchdogRef.current = setTimeout(() => {
-        void handleExitFailure(
-          `Timeout: o agente não respondeu em ${STARTUP_TIMEOUT_SECONDS} segundos`,
-        );
-      }, STARTUP_TIMEOUT_MS);
+        void handleBotFailure("O motor de automação demorou demasiado a responder.");
+      }, 90000);
     } catch (err: any) {
-      const errMsg = err?.message || String(err);
-      void handleExitFailure(errMsg);
+      void handleBotFailure(err?.message || String(err));
     }
   }
 
-  // 5. Parar o bot de forma segura
+function playStopChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Nota 1: 659.25 Hz (E5)
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = "sine";
+    osc1.frequency.setValueAtTime(659.25, now);
+    gain1.gain.setValueAtTime(0.25, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.12);
+
+    // Nota 2: 440.0 Hz (A4) com início aos 0.05s
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(440.0, now + 0.05);
+    gain2.gain.setValueAtTime(0.25, now + 0.05);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(now + 0.05);
+    osc2.stop(now + 0.19);
+  } catch (_) {}
+}
+
+  // 5. Parar o bot de forma limpa
   async function handleStopBot() {
     if (isStoppingRef.current) return;
     isStoppingRef.current = true;
+    playStopChime();
+
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
     }
+
     const currentElapsed = startedAtRef.current
       ? Date.now() - startedAtRef.current
-      : elapsedRef.current;
+      : elapsed;
+
     const activeSessionId = currentSessionIdRef.current;
-    const actionsDone =
-      initialActions !== null && remainingActions !== null && initialActions >= remainingActions
-        ? Math.max(0, initialActions - remainingActions)
-        : 0;
     if (activeSessionId) {
       void clienteSessaoEnviarEvento(activeSessionId, "BOT_STOP", {
         reason: "USER_STOP_BUTTON",
         duration_ms: currentElapsed,
-        actions_done: actionsDone,
         timestamp: new Date().toISOString(),
       });
       void clienteSessaoTerminar(activeSessionId);
     }
+
     try {
       botRunningRef.current = false;
       await StopBot();
-    } catch (e) {
-      // ignore
+    } catch (_) {
     } finally {
       setFinalDuration(formatElapsed(currentElapsed));
       setSessionState("stopped");
-      sessionActiveRef.current = false;
       isStoppingRef.current = false;
     }
   }
 
-  // 6. Conversor de erros técnicos para mensagens humanas e acionáveis
-  async function handleExitFailure(
-    rawError: string,
-    exitCode?: number,
-    stderrTail?: string,
-  ) {
+  // 6. Tratamento de erros do bot
+  async function handleBotFailure(errorMessage: string) {
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
     }
-    isFailedRef.current = true;
     botRunningRef.current = false;
-    sessionActiveRef.current = false;
-    const currentElapsed = startedAtRef.current
-      ? Date.now() - startedAtRef.current
-      : elapsedRef.current;
-    setFinalDuration(formatElapsed(currentElapsed));
 
-    // CRITICAL: Garantir fecho forçado e imediato do processo do bot no SO (evita processos órfãos)
     try {
       await StopBot();
-    } catch (stopErr) {
-      console.error("Erro ao forçar encerramento do processo do bot:", stopErr);
-    }
+    } catch (_) {}
 
     const activeSessionId = currentSessionIdRef.current;
     if (activeSessionId) {
-      // 1. Enviar evento de crash com diagnóstico detalhado para a timeline do admin
-      await clienteSessaoEnviarEvento(activeSessionId, "BOT_CRASH", {
-        error: rawError,
-        exit_code: exitCode,
-        stderr_tail: stderrTail,
-        stage: sessionState,
-        detected_by: "desktop_ui",
-        timestamp: new Date().toISOString(),
-      });
-      // 2. Terminar a sessão na API para não ficar 'ativa' no painel
-      await clienteSessaoTerminar(activeSessionId);
+      void clienteSessaoTerminar(activeSessionId);
+      void CloseOpenSessionBestEffort();
+      void clienteSessaoFecharAberta(activeSessionId).catch(() => {});
     }
 
-    // Garantir fecho imediato da sessão aberta no backend e na API
-    void CloseOpenSessionBestEffort();
-    if (activeSessionId) {
-      await clienteSessaoFecharAberta(activeSessionId).catch(() => {});
-    } else {
-      await clienteSessaoFecharAberta().catch(() => {});
-    }
-
-    const combinedError = `${rawError || ""} ${stderrTail || ""}`;
-    const lowerError = combinedError.toLowerCase();
-
-    if (
-      exitCode === 10 ||
-      combinedError.includes("[SCREEN_ERROR]") ||
-      combinedError.includes("Windowed=1") ||
-      combinedError.includes("Windowed=2") ||
-      combinedError.toLowerCase().includes("modo 'janela'")
-    ) {
+    const lower = errorMessage.toLowerCase();
+    if (lower.includes("screen") || lower.includes("ecrã") || lower.includes("windowed")) {
       setErrorInfo({
-        code: 10,
-        category: "screen",
-        badge: "Modo de Ecrã",
         title: "Modo de Ecrã Incompatível",
-        message:
-          "O FiveM precisa de estar configurado para Ecrã Inteiro Exclusivo.",
-        steps: [
-          {
-            kbd: "ESC",
-            text: "No FiveM, prime a tecla ",
-            strong: "ESC para abrir o menu do jogo.",
-          },
-          {
-            text: "Navega até ",
-            strong: "Definições (Settings) → Gráficos (Graphics).",
-          },
-          {
-            text: "No campo ",
-            strong: "Tipo de Ecrã (Screen Type)",
-            text2: ", seleciona ",
-            strong2: "Ecrã Inteiro (Exclusive Fullscreen).",
-          },
-          {
-            text: "Aplica as definições no jogo e clica em ",
-            strong: "Tentar Novamente.",
-          },
-        ],
-        hint: "ESC → Definições → Gráficos → Tipo de Ecrã → 'Ecrã Inteiro'",
-        rawError,
-        stderrTail,
+        message: "O FiveM precisa de estar em Ecrã Inteiro Exclusivo.",
+        solution: "ESC → Definições → Gráficos → Tipo de Ecrã: 'Ecrã Inteiro'.",
       });
-    } else if (
-      exitCode === 6 ||
-      combinedError.includes("[WINDOW_ERROR]") ||
-      combinedError.toLowerCase().includes("nenhuma janela") ||
-      combinedError.toLowerCase().includes("janela do fivem não encontrada")
-    ) {
+    } else if (lower.includes("licença") || lower.includes("license")) {
       setErrorInfo({
-        code: 6,
-        category: "window",
-        badge: "Janela do Jogo",
-        title: "Janela do Jogo Não Encontrada",
-        message:
-          "Não foi encontrada nenhuma janela ativa do FiveM no teu sistema.",
-        steps: [
-          {
-            text: "Abre o cliente do ",
-            strong: "FiveM",
-            text2: " e entra no servidor.",
-          },
-          {
-            text: "Certifica-te de que a janela do jogo ",
-            strong: "está aberta e visível no teu ecrã.",
-          },
-          {
-            text: "Clica em ",
-            strong: "Tentar Novamente",
-            text2: " para associar o agente ao jogo.",
-          },
-        ],
-        hint: "O FiveM tem de estar aberto e visível antes de iniciar a automação.",
-        rawError,
-        stderrTail,
+        title: "Licença Expirada ou Não Autorizada",
+        message: "A tua chave de acesso não foi autorizada pelo servidor.",
+        solution: "Verifica a tua licença no painel web ou contacta o suporte.",
       });
-    } else if (
-      lowerError.includes("timeout") ||
-      lowerError.includes("não respondeu em")
-    ) {
-      setErrorInfo({
-        code: exitCode || 1,
-        category: "generic",
-        badge: "Inicialização • Timeout",
-        title: "Tempo de Resposta Esgotado",
-        message: `O motor de automação não respondeu dentro do limite de ${STARTUP_TIMEOUT_SECONDS} segundos durante o arranque. O processo foi terminado com segurança.`,
-        steps: [
-          {
-            text: "Verifica se o computador está sob carga pesada de CPU ou disco.",
-          },
-          {
-            text: "Clica em ",
-            strong: "Tentar Novamente",
-            text2: " para reiniciar o agente.",
-          },
-        ],
-        hint: "Verifica a carga do sistema e tenta novamente.",
-        rawError,
-        stderrTail,
-      });
-    } else if (
-      (sessionState === "launching" || !sessionActiveRef.current) &&
-      (lowerError.includes("componentes essenciais") ||
-        lowerError.includes("instalação está incompleta") ||
-        lowerError.includes("missing_binary") ||
-        lowerError.includes("dummy") ||
-        lowerError.includes("placeholder"))
-    ) {
-      setErrorInfo({
-        code: exitCode || 1,
-        category: "generic",
-        badge: "Instalação • Ficheiros em Falta",
-        title: "Componentes do Agente em Falta",
-        message:
-          "Os componentes essenciais de automação não foram encontrados no teu sistema ou a instalação está incompleta.",
-        steps: [
-          {
-            text: "Reinstala a aplicação utilizando o ",
-            strong: "instalador oficial mais recente.",
-          },
-          {
-            text: "Verifica se o ",
-            strong: "Antivírus / Windows Defender",
-            text2: " não bloqueou ficheiros da aplicação.",
-          },
-          {
-            text: "Se o problema persistir após reinstalação, contacta o suporte.",
-          },
-        ],
-        hint: "Reinstala a aplicação para repor os ficheiros em falta.",
-        rawError,
-        stderrTail,
-      });
-    } else if (
-      exitCode === 3 ||
-      combinedError.includes("[MODEL_ERROR]") ||
-      combinedError.toLowerCase().includes("modelo")
-    ) {
-      setErrorInfo({
-        code: 3,
-        category: "model",
-        badge: "Inicialização",
-        title: "Falha na Inicialização",
-        message:
-          "Não foi possível carregar as definições do servidor selecionado.",
-        steps: [
-          { text: "Verifica se a tua ligação à Internet está estável." },
-          {
-            text: "Clica em ",
-            strong: "Tentar Novamente",
-            text2: " para recarregar as definições.",
-          },
-        ],
-        hint: "Verifica a tua ligação ou tenta reiniciar o agente.",
-        rawError,
-        stderrTail,
-      });
-    } else if (
-      combinedError.includes("ModuleNotFoundError") ||
-      combinedError.includes("ImportError") ||
-      combinedError.includes("Failed to execute script")
-    ) {
-      setErrorInfo({
-        code: exitCode || 1,
-        category: "generic",
-        badge: "Componentes",
-        title: "Componente em Falta",
-        message:
-          "Ocorreu um problema ao carregar os componentes da aplicação. Por favor atualiza a aplicação ou contacta o suporte.",
-        steps: [
-          {
-            text: "Certifica-te de que estás a utilizar a versão mais recente da aplicação.",
-          },
-          {
-            text: "Se o problema persistir, reinstala o programa através do instalador oficial.",
-          },
-        ],
-        hint: "Atualiza a aplicação para a versão mais recente.",
-        rawError,
-        stderrTail,
-      });
-    } else if (
-      exitCode === 2 ||
-      combinedError.includes("[LICENSE_ERROR]") ||
-      combinedError.toLowerCase().includes("licença") ||
-      combinedError.toLowerCase().includes("hwid")
-    ) {
-      setErrorInfo({
-        code: 2,
-        category: "license",
-        badge: "Licença",
-        title: "Licença Não Autorizada",
-        message:
-          "A tua chave de acesso não foi autorizada pelo servidor ou este computador não corresponde ao registado.",
-        steps: [
-          {
-            text: "Confirma se a tua licença se encontra ativa no ",
-            strong: "portal web.",
-          },
-          {
-            text: "Se trocaste de computador ou componentes, solicita a atualização ao suporte.",
-          },
-          {
-            text: "Termina sessão na aplicação e volta a autenticar-te com a tua conta.",
-          },
-        ],
-        hint: "Verifica a tua licença ou contacta o suporte.",
-        rawError,
-        stderrTail,
-      });
-      emitLicenseExpired({
-        message: "A tua licença expirou ou não foi autorizada pelo servidor.",
-        reason: "LICENSE_EXPIRED",
-      });
+      emitLicenseExpired({ message: "Licença não autorizada", reason: "LICENSE_EXPIRED" });
     } else {
       setErrorInfo({
-        code: exitCode,
-        category: "generic",
-        badge: "Aviso",
-        title: "O Agente Encontrou uma Falha",
-        message:
-          "Ocorreu uma falha inesperada durante a execução da automação. Tenta reiniciar a sessão.",
-        steps: [
-          {
-            text: "Verifica se o FiveM ainda está ativo e a funcionar normalmente.",
-          },
-          {
-            text: "Clica em ",
-            strong: "Tentar Novamente",
-            text2: " para reiniciar a sessão.",
-          },
-        ],
-        hint: "Reinicia o agente ou verifica se o FiveM está ativo.",
-        rawError,
-        stderrTail,
+        title: "Interrupção Inesperada",
+        message: errorMessage || "O agente encerrou a execução de forma imprevista.",
+        solution: "Verifica se o FiveM ainda está ativo e tenta novamente.",
       });
     }
 
     setSessionState("error");
   }
 
-  // 7. Eventos do Wails (escuta persistente de erros e saída)
+  // 7. Eventos do Wails
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    let lastError = "";
-    let lastStderr = "";
-    let userStoppedByQ = false;
-    let isTerminatingWithError = false;
-
-    const unbox = (ev: any) => {
-      const raw = ev?.data !== undefined ? ev.data : ev;
-      return Array.isArray(raw) ? raw[0] : raw;
-    };
-
     try {
-      const offBotLog = Events.On("bot:log", (ev: any) => {
-        const payload = unbox(ev);
-        const line = typeof payload === "string" ? payload : "";
-        if (line.includes("Tecla Q premida")) {
-          userStoppedByQ = true;
-        }
+      const offLog = Events.On("bot:log", (ev: any) => {
+        const raw = ev?.data !== undefined ? ev.data : ev;
+        const line = typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : "";
 
-        // Leitura em tempo real do número de ações restantes via OCR
         if (line.includes("[OCR] Ações restantes:")) {
           const match = line.match(/Ações restantes:\s*(\d+)/);
           if (match) {
@@ -751,247 +423,91 @@ export default function SessionPage() {
           }
         }
 
-        // Deteção de meta atingida
         if (line.includes("[GOAL] Meta atingida:")) {
           const match = line.match(/\[GOAL\] Meta atingida:\s*(.+)/);
-          if (match) {
-            setGoalReachedMsg(match[1].trim());
-          }
+          if (match) setGoalReachedMsg(match[1].trim());
         }
 
-        // Se for mensagem de progresso/carregamento, atualizar na interface
         if (line.startsWith("[LOADING]")) {
-          const cleanMsg = line.replace(/^\[LOADING\]\s*/, "").trim();
-          if (cleanMsg) {
-            setStartupMessage(cleanMsg);
-          }
-          return;
+          setStartupMessage(line.replace(/^\[LOADING\]\s*/, "").trim());
         }
 
-        if (line.includes("[STATUS] PAUSED")) {
-          setIsPaused(true);
-        } else if (line.includes("[STATUS] RESUMED")) {
-          setIsPaused(false);
-        }
+        if (line.includes("[STATUS] PAUSED")) setIsPaused(true);
+        if (line.includes("[STATUS] RESUMED")) setIsPaused(false);
 
-        // Transição definitiva para running APENAS quando o motor reportar prontidão
-        if (
-          line.includes("[READY]") ||
-          line.includes("[SUCESSO] Agente ativo")
-        ) {
+        if (line.includes("[READY]") || line.includes("[SUCESSO] Agente ativo")) {
           if (watchdogRef.current) {
             clearTimeout(watchdogRef.current);
             watchdogRef.current = null;
-          }
-          if (startedAtRef.current === null) {
-            const now = Date.now();
-            startedAtRef.current = now;
-            setStartedAt(now);
           }
           setSessionState("running");
         }
       });
 
-      const offBotPause = Events.On("bot:pause", (ev: any) => {
-        const payload = unbox(ev);
+      const offPause = Events.On("bot:pause", (ev: any) => {
+        const payload = ev?.data !== undefined ? ev.data : ev;
         setIsPaused(!!payload?.paused);
       });
 
-      const offBotOcr = Events.On("bot:ocr", (ev: any) => {
-        const payload = unbox(ev);
-        const remaining =
-          typeof payload?.remaining === "number"
-            ? payload.remaining
-            : parseInt(payload?.remaining, 10);
-        if (!isNaN(remaining)) {
-          setRemainingActions(remaining);
-          setInitialActions((prev) => (prev === null ? remaining : prev));
-        }
-      });
-
-      const offBotErr = Events.On("bot:error", (ev: any) => {
-        const payload = unbox(ev);
-        const line =
-          typeof payload === "string" ? payload : JSON.stringify(payload);
-        lastError = line;
-        lastStderr += (lastStderr ? "\n" : "") + line;
-        if (
-          line.includes("[SCREEN_ERROR]") ||
-          line.includes("[WINDOW_ERROR]") ||
-          line.includes("[LICENSE_ERROR]") ||
-          line.includes("[MODEL_ERROR]") ||
-          line.includes("ModuleNotFoundError") ||
-          line.includes("ImportError")
-        ) {
-          isTerminatingWithError = true;
-          handleExitFailure(line, undefined, lastStderr);
-        }
-      });
-
-      const offBotExit = Events.On("bot:exit", (ev: any) => {
+      const offExit = Events.On("bot:exit", (ev: any) => {
         setIsPaused(false);
-        if (isFailedRef.current) {
-          // Se já está em estado de falha/timeout, manter ecrã de erro e não sobrepor com 'stopped'
-          return;
-        }
-        const payload = unbox(ev);
-        const ok = !!payload?.ok;
+        const payload = ev?.data !== undefined ? ev.data : ev;
         const code = payload?.code;
-        const error = payload?.error || lastError || "";
-        const stderrTail = payload?.stderr_tail || lastStderr || "";
-        const stoppedByUser = !!payload?.stopped_by_user;
-        const isQExit =
-          userStoppedByQ ||
-          code === 0xc000041d ||
-          code === -1073740771 ||
-          (typeof error === "string" && error.includes("0xc000041d"));
+        const isClean = payload?.ok || payload?.stopped_by_user || code === 0;
 
-        const isNormalCleanExit =
-          (ok && (code === 0 || code === undefined)) ||
-          stoppedByUser ||
-          isQExit;
+        botRunningRef.current = false;
+        const currentElapsed = startedAtRef.current
+          ? Date.now() - startedAtRef.current
+          : elapsed;
+        setFinalDuration(formatElapsed(currentElapsed));
 
-        if (isNormalCleanExit && !isTerminatingWithError) {
-          // Encerramento limpo normal (ex: utilizador carregou Q no jogo ou clicou em Parar)
-          botRunningRef.current = false;
-          sessionActiveRef.current = false;
-          const currentElapsed = startedAtRef.current
-            ? Date.now() - startedAtRef.current
-            : elapsedRef.current;
-          setFinalDuration(formatElapsed(currentElapsed));
+        if (isClean) {
           setSessionState("stopped");
-          void CloseOpenSessionBestEffort();
-          void clienteSessaoFecharAberta().catch(() => {});
         } else {
-          isTerminatingWithError = true;
-          handleExitFailure(error, code, stderrTail);
+          void handleBotFailure(payload?.error || "Encerramento com código de erro.");
         }
       });
 
       return () => {
-        offBotLog();
-        offBotPause();
-        offBotOcr();
-        offBotErr();
-        offBotExit();
+        offLog();
+        offPause();
+        offExit();
       };
-    } catch {
-      // Modo preview no browser
-    }
-  }, []);
-
-  // 8. Watchdog ativo de processo: tolera 3 segundos para recepção do evento nativo bot:exit
-  useEffect(() => {
-    if (sessionState !== "running") {
-      consecutiveNotRunningRef.current = 0;
-      return;
-    }
-
-    const watchdog = setInterval(async () => {
-      try {
-        const running = await IsRunning();
-        if (!running && botRunningRef.current) {
-          consecutiveNotRunningRef.current++;
-          if (consecutiveNotRunningRef.current >= 3) {
-            // O processo encerrou no backend Go e bot:exit não foi recebido após 3s
-            botRunningRef.current = false;
-            sessionActiveRef.current = false;
-            setFinalDuration(formatElapsed(elapsedRef.current));
-            handleExitFailure(
-              "O motor de automação encerrou inesperadamente.",
-              1,
-              "O supervisor do sistema detetou interrupção do processo do agente.",
-            );
-          }
-        } else {
-          consecutiveNotRunningRef.current = 0;
-        }
-      } catch {
-        // Modo browser dev
-      }
-    }, 1000);
-
-    return () => clearInterval(watchdog);
-  }, [sessionState]);
-
-  // 8. GARANTIA ABSOLUTA DE PARAGEM: Cleanup ao desmontar a página e ao fechar a janela
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      if (watchdogRef.current) {
-        clearTimeout(watchdogRef.current);
-        watchdogRef.current = null;
-      }
-      void StopBot();
-      void CloseOpenSessionBestEffort();
-      void clienteSessaoFecharAberta().catch(() => {});
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      if (watchdogRef.current) {
-        clearTimeout(watchdogRef.current);
-        watchdogRef.current = null;
-      }
-      void StopBot();
-      void CloseOpenSessionBestEffort();
-      void clienteSessaoFecharAberta().catch(() => {});
-    };
-  }, []);
+    } catch (_) {}
+  }, [elapsed]);
 
   const handleGoBack = async () => {
-    if (watchdogRef.current) {
-      clearTimeout(watchdogRef.current);
-      watchdogRef.current = null;
-    }
-    isFailedRef.current = false;
-    try {
-      await StopBot();
-    } catch (_) {}
-    if (botRunningRef.current) {
+    if (sessionState === "running") {
       await handleStopBot();
     } else {
-      void CloseOpenSessionBestEffort();
-      void clienteSessaoFecharAberta().catch(() => {});
+      try {
+        await StopBot();
+      } catch (_) {}
     }
     router.push("/");
   };
 
   const handleRestart = async () => {
-    if (watchdogRef.current) {
-      clearTimeout(watchdogRef.current);
-      watchdogRef.current = null;
-    }
-    isFailedRef.current = false;
-    try {
-      await StopBot();
-    } catch (_) {}
-    void CloseOpenSessionBestEffort();
-    void clienteSessaoFecharAberta().catch(() => {});
-    setCountdown(5);
+    setCountdown(3);
     setStartupMessage("A preparar motor de automação...");
     setErrorInfo(null);
     setGoalReachedMsg(null);
     setRemainingActions(null);
     setInitialActions(null);
     setElapsed(0);
-    setStartedAt(null);
     startedAtRef.current = null;
-    elapsedRef.current = 0;
+
     if (targetHwnd > 0) {
       void FocusWindow(targetHwnd);
     }
     const ok = await executePreflight(targetHwnd);
-    if (ok) {
-      setSessionState("countdown");
-    }
+    if (ok) setSessionState("countdown");
   };
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-full">
-      {/* Barra de Topo: Voltar e Badge normal shadcn com Avatar do Servidor */}
-      <div className="w-full max-w-lg flex items-center justify-between mb-8">
+      {/* Topo: Voltar e Servidor Ativo */}
+      <div className="w-full max-w-md flex items-center justify-between mb-6">
         <Button
           variant="ghost"
           size="sm"
@@ -1003,76 +519,56 @@ export default function SessionPage() {
         </Button>
 
         {selectedServer && (
-          <Badge
-            variant="outline"
-            className="gap-2 py-1 px-2.5 text-xs font-medium border-border"
-          >
+          <Badge variant="outline" className="gap-2 py-1 px-2.5 text-xs font-medium border-border">
             <Avatar className="size-4 shrink-0 border border-border">
-              <AvatarImage
-                src={resolveImageUrl(selectedServer.logo_url)}
-                alt={selectedServer.name}
-                className="object-cover"
-              />
-              <AvatarFallback className="bg-secondary text-[7px] font-bold text-foreground">
+              {selectedServer.logo_url && (
+                <AvatarImage
+                  src={resolveImageUrl(selectedServer.logo_url)}
+                  alt={selectedServer.name}
+                  className="object-cover"
+                />
+              )}
+              <AvatarFallback className="text-[8px] font-bold">
                 {selectedServer.name.substring(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
-            <span className="truncate max-w-[150px] text-foreground">
+            <span className="truncate max-w-[140px] text-foreground">
               {selectedServer.name}
             </span>
           </Badge>
         )}
       </div>
 
-      <div className="w-full max-w-lg">
-        {/* ESTADO 1: INICIALIZAÇÃO E PRÉ-VERIFICAÇÃO */}
-        {(sessionState === "initializing" || sessionState === "preflight") && (
-          <Card className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4">
-            <Loader2 className="size-8 animate-spin text-primary opacity-80" />
-            <div className="flex flex-col gap-1">
-              <h3 className="text-base font-semibold text-foreground">
-                {sessionState === "preflight"
-                  ? "A verificar requisitos..."
-                  : "A preparar agente..."}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {sessionState === "preflight"
-                  ? "A verificar janela do jogo e modo de ecrã."
-                  : "A carregar configurações de sessão."}
-              </p>
-            </div>
+      <div className="w-full max-w-md">
+        {/* ESTADO 1: INICIALIZAÇÃO */}
+        {sessionState === "initializing" && (
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
+            <Loader2 className="size-7 animate-spin text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">A preparar ambiente...</h3>
+            <p className="text-xs text-muted-foreground">A verificar janela do jogo e permissões.</p>
           </Card>
         )}
 
-        {/* ESTADO 2: CONTAGEM DECRESCENTE (5 segundos para Alt-Tab) */}
+        {/* ESTADO 2: CONTAGEM DECRESCENTE (Alt-Tab) */}
         {sessionState === "countdown" && (
-          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
-            <div className="flex items-center justify-center">
-              <AnimatedCircularProgressBar
-                max={5}
-                min={0}
-                value={countdown}
-                gaugePrimaryColor="hsl(var(--primary))"
-                gaugeSecondaryColor="hsl(var(--muted))"
-                className="size-24 text-3xl font-bold font-mono text-primary"
-              >
-                <span>{countdown}</span>
-              </AnimatedCircularProgressBar>
+          <Card className="rounded-2xl border border-border bg-card p-8 text-center shadow-xs flex flex-col items-center justify-center gap-5">
+            <div className="size-20 rounded-full border-2 border-primary/30 flex items-center justify-center">
+              <span className="text-4xl font-extrabold font-mono text-primary animate-pulse">
+                {countdown}
+              </span>
             </div>
 
-            <div className="flex flex-col gap-1.5 max-w-sm">
-              <h3 className="text-lg font-semibold tracking-tight text-foreground">
-                Dá Alt+Tab para o FiveM agora
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-foreground">
+                Muda para a janela do FiveM agora
               </h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Muda para a janela do jogo.
+              <p className="text-xs text-muted-foreground">
+                Prime <kbd className="font-mono font-bold bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">Alt + Tab</kbd> para focar o jogo.
               </p>
               {targetWindowTitle && (
-                <div className="flex items-center justify-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
+                <div className="flex items-center justify-center gap-1.5 mt-2 text-[11px] text-muted-foreground">
                   <Monitor className="size-3" />
-                  <span className="truncate max-w-[250px]">
-                    {targetWindowTitle}
-                  </span>
+                  <span className="truncate max-w-[200px]">{targetWindowTitle}</span>
                 </div>
               )}
             </div>
@@ -1088,132 +584,106 @@ export default function SessionPage() {
           </Card>
         )}
 
+        {/* ESTADO 3: A LANÇAR PROCESSO */}
         {sessionState === "launching" && (
-          <Card className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs flex flex-col items-center justify-center gap-4">
-            <Loader2 className="size-8 animate-spin text-primary opacity-80" />
-            <div className="flex flex-col gap-1.5 max-w-sm">
-              <h3 className="text-base font-semibold text-foreground">
-                A iniciar agente...
-              </h3>
-              <p className="text-xs text-muted-foreground animate-pulse leading-relaxed">
-                {startupMessage}
-              </p>
-            </div>
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
+            <Loader2 className="size-7 animate-spin text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">A iniciar automação...</h3>
+            <p className="text-xs text-muted-foreground animate-pulse">{startupMessage}</p>
           </Card>
         )}
 
-        {/* ESTADO 3: ATIVO E A CORRER (Design limpo, calmo e direto) */}
+        {/* ESTADO 4: ATIVO / EM EXECUÇÃO */}
         {sessionState === "running" && (
-          <Card className="rounded-2xl border border-border bg-card p-8 sm:p-10 shadow-xs">
+          <Card className="rounded-2xl border border-border bg-card p-8 shadow-xs">
             <div className="flex flex-col items-center text-center gap-6">
-              {/* Título de Estado Humano */}
-              <div className="flex flex-col gap-1">
-                <h3 className="text-xxl font-bold tracking-tight text-foreground mt-0.5">
-                  Agente Ativo
-                </h3>
+              {/* Indicador de Estado */}
+              <div className="flex items-center gap-2">
+                {isPaused ? (
+                  <Badge variant="outline" className="gap-1.5 py-1 px-3 text-xs text-amber-500 border-amber-500/30 bg-amber-500/10">
+                    <Pause className="size-3" />
+                    Em Pausa (Alt-Tab)
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="gap-1.5 py-1 px-3 text-xs text-emerald-500 border-emerald-500/30 bg-emerald-500/10">
+                    <CircleDot className="size-2 fill-emerald-500" />
+                    Agente Ativo
+                  </Badge>
+                )}
               </div>
 
-              {/* Contador de Tempo e OCR */}
-              <div className="flex items-center justify-center gap-6 sm:gap-8 my-1">
+              {/* Tempo Decorrido & Metas */}
+              <div className="flex items-center justify-center gap-8 my-1">
                 <div className="flex flex-col items-center">
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors">
-                    {isPaused ? "Em Pausa" : "Tempo Decorrido"}
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Duração
                   </span>
-                  <div className="relative flex items-center justify-center mt-1">
-                    <span
-                      className={cn(
-                        "font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums transition-opacity duration-200",
-                        isPaused && "opacity-30",
-                      )}
-                    >
-                      {formatElapsed(elapsed)}
-                    </span>
-                    {isPaused && (
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="p-2.5 sm:p-3 rounded-full bg-background/95 backdrop-blur-sm border border-border shadow-md transition-all duration-200">
-                          <Pause className="size-7 sm:size-8 text-foreground fill-foreground" />
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <span className="font-mono text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground tabular-nums mt-1">
+                    {formatElapsed(elapsed)}
+                  </span>
                 </div>
 
                 {remainingActions !== null && (
-                  <div className="h-10 w-px bg-border/60" />
-                )}
-
-                {remainingActions !== null && (
-                  <div className="flex flex-col items-center">
-                    <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Ações Restantes
-                    </span>
-                    <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
-                      {remainingActions}
-                    </span>
-                  </div>
+                  <>
+                    <div className="h-10 w-px bg-border/60" />
+                    <div className="flex flex-col items-center">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Restantes
+                      </span>
+                      <span className="font-mono text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground tabular-nums mt-1">
+                        {remainingActions}
+                      </span>
+                    </div>
+                  </>
                 )}
               </div>
 
+              {/* Ações concluídas */}
               {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
-                <span className="text-[11px] font-mono text-muted-foreground -mt-3">
-                  {initialActions - remainingActions} ação(ões) recolhida(s)
+                <span className="text-xs font-mono text-muted-foreground -mt-3">
+                  {initialActions - remainingActions} tarefa(s) recolhida(s)
                 </span>
               )}
 
-              {/* Instrução Simples */}
+              {/* Dica de Paragem */}
               <p className="text-xs text-muted-foreground">
-                {isPaused ? (
-                  <span>Jogo em segundo plano • Clica no FiveM para continuar</span>
-                ) : (
-                  <>
-                    Pressiona{" "}
-                    <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
-                      {emergencyKey}
-                    </kbd>{" "}
-                    no FiveM para parar a qualquer momento.
-                  </>
-                )}
+                Prime{" "}
+                <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
+                  {emergencyKey}
+                </kbd>{" "}
+                no FiveM para parar a qualquer momento.
               </p>
 
-              {/* Botão de Paragem Proeminente */}
+              {/* Botão de Paragem */}
               <Button
                 variant="destructive"
-                size="lg"
+                size="default"
                 onClick={handleStopBot}
-                className="w-full sm:w-auto h-10 px-7 gap-2 text-xs font-semibold cursor-pointer"
+                className="w-full h-10 gap-2 text-xs font-semibold cursor-pointer"
               >
                 <Square className="size-3.5 fill-current" />
-                <span>Parar Agente</span>
+                <span>Parar Automação</span>
               </Button>
             </div>
           </Card>
         )}
 
-        {/* ESTADO 4: SESSÃO TERMINADA NORMALMENTE */}
+        {/* ESTADO 5: CONCLUÍDO / PARADO */}
         {sessionState === "stopped" && (
-          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-6">
-            <div className="flex flex-col gap-1.5 items-center">
-              <h3 className="text-xl font-bold text-foreground">
-                Sessão Concluída
-              </h3>
-              {goalReachedMsg ? (
-                <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[11px] px-2.5 py-0.5">
-                  Meta: {goalReachedMsg}
-                </Badge>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  O trabalho foi interrompido com sucesso.
-                </p>
-              )}
+          <Card className="rounded-2xl border border-border bg-card p-8 text-center shadow-xs flex flex-col items-center justify-center gap-6">
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-foreground">Sessão Concluída</h3>
+              <p className="text-xs text-muted-foreground">
+                {goalReachedMsg || "Automação finalizada com sucesso."}
+              </p>
             </div>
 
-            {/* Duração e Ações Concluídas */}
-            <div className="flex items-center justify-center gap-6 sm:gap-8">
-              <div className="flex flex-col items-center justify-center">
-                <span className="text-[11px] uppercase font-medium text-muted-foreground">
-                  Duração Total
+            <div className="flex items-center justify-center gap-8">
+              <div className="flex flex-col items-center">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Tempo Total
                 </span>
-                <span className="font-mono text-3xl sm:text-4xl font-bold text-foreground tabular-nums mt-1">
+                <span className="font-mono text-3xl font-bold text-foreground tabular-nums mt-1">
                   {finalDuration}
                 </span>
               </div>
@@ -1221,11 +691,11 @@ export default function SessionPage() {
               {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
                 <>
                   <div className="h-8 w-px bg-border/60" />
-                  <div className="flex flex-col items-center justify-center">
-                    <span className="text-[11px] uppercase font-medium text-muted-foreground">
-                      Ações Realizadas
+                  <div className="flex flex-col items-center">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Concluídas
                     </span>
-                    <span className="font-mono text-3xl sm:text-4xl font-bold text-foreground tabular-nums mt-1">
+                    <span className="font-mono text-3xl font-bold text-foreground tabular-nums mt-1">
                       {initialActions - remainingActions}
                     </span>
                   </div>
@@ -1233,86 +703,53 @@ export default function SessionPage() {
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-2">
+            <div className="flex items-center gap-2 w-full">
               <Button
-                size="default"
+                variant="outline"
+                size="sm"
+                onClick={handleGoBack}
+                className="flex-1 h-9 text-xs"
+              >
+                Voltar
+              </Button>
+              <Button
+                size="sm"
                 onClick={handleRestart}
-                className="w-full sm:w-auto text-xs h-10 px-5 gap-2 font-semibold"
+                className="flex-1 h-9 text-xs gap-1.5 font-semibold"
               >
                 <RotateCcw className="size-3.5" />
-                <span>Reiniciar</span>
+                <span>Nova Sessão</span>
               </Button>
             </div>
           </Card>
         )}
 
-        {/* ESTADO 5: CARTÃO DE ERRO */}
+        {/* ESTADO 6: ERRO */}
         {sessionState === "error" && errorInfo && (
-          <Card className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xs flex flex-col items-center text-center gap-6 animate-in fade-in zoom-in-95 duration-200">
-            {/* Título & Explicação */}
-            <div className="flex flex-col gap-1.5 max-w-md">
-              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-foreground">
-                {errorInfo.title}
-              </h3>
-              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                {errorInfo.message}
-              </p>
+          <Card className="rounded-2xl border border-border bg-card p-6 text-center shadow-xs flex flex-col items-center gap-5">
+            <div className="p-3 rounded-full bg-destructive/10 text-destructive">
+              <AlertTriangle className="size-6" />
             </div>
 
-            {/* Caixa de Passos Práticos para Resolução */}
-            {errorInfo.steps && errorInfo.steps.length > 0 && (
-              <div className="w-full rounded-xl border border-border/70 bg-muted/40 p-4 text-left space-y-2.5 shadow-2xs">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-                  Como Resolver
-                </div>
-                <ol className="space-y-2 text-xs text-muted-foreground">
-                  {errorInfo.steps.map((step, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted border border-border text-[11px] font-semibold text-foreground leading-none text-center tabular-nums select-none mt-0.5">
-                        {idx + 1}
-                      </span>
-                      <span className="leading-relaxed">
-                        {step.kbd && (
-                          <kbd className="inline-block font-mono font-bold text-foreground bg-background px-1.5 py-0.5 rounded border border-border text-[10px] mr-1.5 shadow-2xs">
-                            {step.kbd}
-                          </kbd>
-                        )}
-                        {step.text}
-                        {step.strong && (
-                          <strong className="font-semibold text-foreground">
-                            {step.strong}
-                          </strong>
-                        )}
-                        {step.text2}
-                        {step.strong2 && (
-                          <strong className="font-semibold text-foreground">
-                            {step.strong2}
-                          </strong>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-foreground">{errorInfo.title}</h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">{errorInfo.message}</p>
+            </div>
+
+            {errorInfo.solution && (
+              <div className="w-full p-3 rounded-xl bg-muted/40 border border-border/60 text-left text-xs space-y-1">
+                <span className="text-xs font-semibold text-foreground/80">
+                  Como resolver:
+                </span>
+                <p className="text-muted-foreground leading-relaxed">{errorInfo.solution}</p>
               </div>
             )}
 
-            {/* Botões de Ação */}
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto mt-1">
-              <Button
-                variant="outline"
-                size="default"
-                onClick={handleGoBack}
-                className="w-full sm:w-auto text-xs h-10 px-5 gap-2 cursor-pointer"
-              >
-                <ArrowLeft className="size-3.5" />
-                <span>Voltar</span>
+            <div className="flex items-center gap-2 w-full">
+              <Button variant="outline" size="sm" onClick={handleGoBack} className="flex-1 h-9 text-xs">
+                Voltar
               </Button>
-
-              <Button
-                size="default"
-                onClick={handleRestart}
-                className="w-full sm:w-auto text-xs h-10 px-6 font-semibold gap-2 cursor-pointer"
-              >
+              <Button size="sm" onClick={handleRestart} className="flex-1 h-9 text-xs gap-1.5 font-semibold">
                 <RotateCcw className="size-3.5" />
                 <span>Tentar Novamente</span>
               </Button>

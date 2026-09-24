@@ -27,12 +27,13 @@ export default function ServersPage() {
     try {
       setLoading(true);
       const data = await getModels(force);
-      setServers(data);
+      setServers(Array.isArray(data) ? data : []);
       if (force) {
         toast.success("Lista de servidores atualizada");
       }
     } catch {
       toast.error("Erro ao carregar servidores");
+      setServers([]);
     } finally {
       setLoading(false);
     }
@@ -41,6 +42,8 @@ export default function ServersPage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const safeServers = Array.isArray(servers) ? servers : [];
 
   return (
     <div className="mx-auto flex w-full max-w-6xl xl:max-w-7xl flex-1 flex-col gap-6 px-6 sm:px-8 py-6">
@@ -51,11 +54,11 @@ export default function ServersPage() {
             Servidores
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1">
-            {!loading && servers.length > 0 && (
+            {!loading && safeServers.length > 0 && (
               <>
                 <span className="font-semibold text-foreground">
                   <NumberTicker
-                    value={servers.length}
+                    value={safeServers.length}
                     className="text-foreground font-semibold inline-block"
                   />{" "}
                   disponíveis
@@ -99,7 +102,7 @@ export default function ServersPage() {
                   </div>
                 </TableCell>
               </TableRow>
-            ) : servers.length === 0 ? (
+            ) : safeServers.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={2} className="h-32 text-center">
                   <div className="flex flex-col items-center gap-2 text-muted-foreground">
@@ -109,7 +112,10 @@ export default function ServersPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              servers.map((server) => {
+              safeServers.map((server) => {
+                if (!server || !server.id) return null;
+                const serverName = server.name || "Servidor";
+                const initials = serverName.substring(0, 2).toUpperCase();
                 const resolvedLogo = resolveImageUrl(server.logo_url);
                 return (
                   <TableRow
@@ -122,15 +128,15 @@ export default function ServersPage() {
                         <Avatar className="size-9 border border-border ring-1 ring-border/50 shrink-0">
                           <AvatarImage
                             src={resolvedLogo}
-                            alt={server.name}
+                            alt={serverName}
                             className="object-cover"
                           />
                           <AvatarFallback className="bg-secondary text-[10px] font-bold text-foreground">
-                            {server.name.substring(0, 2).toUpperCase()}
+                            {initials}
                           </AvatarFallback>
                         </Avatar>
                         <span className="font-medium text-xs text-foreground">
-                          {server.name}
+                          {serverName}
                         </span>
                       </div>
                     </TableCell>

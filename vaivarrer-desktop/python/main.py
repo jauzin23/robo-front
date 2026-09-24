@@ -1430,12 +1430,14 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     frames_missing_after_one = 0
 
                 # Verificação de condições de metas
-                if goal_type == "stop_at_one" and value <= 1:
+                if goal_type in ("none", "disabled", "off"):
+                    pass
+                elif goal_type == "stop_at_one" and value <= 1:
                     goal_triggered = True
-                    goal_reason = "Paragem em 1 acao restante (anti-teleport)"
+                    goal_reason = "Margem de seguranca (1 tarefa restante)"
                 elif goal_type == "complete" and value == 0:
                     goal_triggered = True
-                    goal_reason = "Conclusao de todas as acoes (0 restantes)"
+                    goal_reason = "Conclusao de todas as tarefas (0 restantes)"
                 elif goal_type == "count" and initial_actions is not None:
                     done = initial_actions - value
                     if done >= goal_value:
@@ -1454,7 +1456,7 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     frames_missing_after_one += 1
                     if frames_missing_after_one >= 2:
                         goal_triggered = True
-                        goal_reason = "Teleport detetado (servico finalizado com sucesso)"
+                        goal_reason = "Servico finalizado com sucesso"
 
             if goal_triggered:
                 if goal_type == "complete" and frames_missing_after_one >= 2:
@@ -1476,10 +1478,11 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 except Exception as e:
                     log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
 
-                # 2. Libertar teclas físicas imediatamente e parar movimentação
+                # 2. Libertar teclas físicas imediatamente, parar movimentação e emitir som de paragem
                 send_keyboard(SCANCODE_W, is_release=True)
                 send_keyboard(SCANCODE_LSHIFT, is_release=True)
                 bot_active.clear()
+                notify_sound("stop")
                 shutdown_event.set()
 
                 # 3. EVICT PESADO DA RAM / VRAM IMEDIATAMENTE
@@ -1513,7 +1516,11 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     except Exception as e:
                         log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
 
-                # 5. Executar ação de saída do SO configurada
+                # 5. Garantir que o som de paragem é concluído antes da ação de saída do jogo/SO
+                notify_sound("stop", block=True)
+                time.sleep(0.1)
+
+                # 6. Executar ação de saída do SO configurada
                 execute_system_exit_action(goal_action)
                 break
 
@@ -1576,7 +1583,7 @@ def inference_thread(model):
             time.sleep(0.01)
 
 
-def control_thread(target_window: int = 0, pause_on_alt_tab: bool = True):
+def control_thread(target_window: int = 0):
     state = "SEARCHING"
     search_step_index = 0
     clean_frames_count = 0
@@ -1604,8 +1611,8 @@ def control_thread(target_window: int = 0, pause_on_alt_tab: bool = True):
         try:
             now = time.perf_counter()
 
-            # ─── VERIFICAÇÃO DE FOCO (PAUSA NO ALT-TAB) ───────────────────────
-            if pause_on_alt_tab and target_window > 0:
+            # ─── VERIFICAÇÃO DE FOCO (PAUSA NO ALT-TAB OBRIGATÓRIA) ───────────
+            if target_window > 0:
                 if (now - last_focus_check_time) >= 0.10:
                     last_focus_check_time = now
                     try:
@@ -1851,7 +1858,7 @@ def _get_sound_bytes(event_type: str) -> Optional[bytes]:
     except Exception:
         return None
 
-def notify_sound(event_type: str):
+def notify_sound(event_type: str, block: bool = False):
     """
     Toca feedback acústico nativo de estúdio (PCM WAV 44.1kHz) diretamente na placa de som do utilizador:
     - 'start': Acorde suave de sino cristalino ao entrar em [READY]
@@ -1859,12 +1866,13 @@ def notify_sound(event_type: str):
     - 'pause': Tom abafado e subtil de unfocus ao perder foco (Alt-Tab)
     - 'resume': Duplo tom harmónico nítido ao recuperar foco no FiveM
     """
-    def _play():
+    def _play_internal():
         try:
             import winsound
             data = _get_sound_bytes(event_type)
             if data:
-                winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_ASYNC)
+                flags = winsound.SND_MEMORY if block else (winsound.SND_MEMORY | winsound.SND_ASYNC)
+                winsound.PlaySound(data, flags)
                 return
         except Exception:
             pass
@@ -1873,7 +1881,10 @@ def notify_sound(event_type: str):
         except Exception:
             pass
 
-    threading.Thread(target=_play, daemon=True, name="notify_sound").start()
+    if block:
+        _play_internal()
+    else:
+        threading.Thread(target=_play_internal, daemon=True, name="notify_sound").start()
 
 
 def parse_virtual_key(key_str: str) -> Tuple[int, str]:
@@ -1996,10 +2007,7 @@ def main():
     UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
     log.info("[INFO] Sensibilidade da câmara: %s (%.2fx | %.1f counts/deg)", cam_sens, sens_factor, YAW_COUNTS_PER_DEGREE)
 
-    # 2. Configurar Pausa no Alt-Tab
-    pause_on_alt_tab = bool(user_settings.get("pauseOnAltTab", True))
-
-    # 3. Configurar Tecla de Paragem
+    # 2. Configurar Tecla de Paragem
     emergency_key = user_settings.get("emergencyKey", "Q")
     vk_stop, stop_key_name = parse_virtual_key(emergency_key)
     log.info("[INFO] Tecla de paragem de emergência: %s", stop_key_name)
@@ -2007,7 +2015,7 @@ def main():
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
-        threading.Thread(target=control_thread, args=(target_window, pause_on_alt_tab), daemon=True, name="control"),
+        threading.Thread(target=control_thread, args=(target_window,), daemon=True, name="control"),
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),

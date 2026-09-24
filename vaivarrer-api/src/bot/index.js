@@ -29,10 +29,17 @@ export async function initBot() {
 }
 
 export async function sendLicenseKeyDM(discordId, { chave, nome, tipo, expiraEm }) {
-  if (!botClient || !discordId) return false;
+  if (!discordId) return { success: false, error: "Discord ID não fornecido" };
+  if (!botClient) {
+    logger.warn({ discordId }, "Bot Discord não inicializado ao tentar enviar chave");
+    return { success: false, error: "Bot Discord inativo ou DISCORD_TOKEN não configurado" };
+  }
   try {
     const user = await botClient.users.fetch(String(discordId).trim());
-    if (!user) return false;
+    if (!user) {
+      logger.warn({ discordId }, "Utilizador do Discord não encontrado pelo ID");
+      return { success: false, error: "Utilizador do Discord não encontrado" };
+    }
 
     const embed = new EmbedBuilder()
       .setTitle("Chave de Acesso VaiVarrer")
@@ -49,10 +56,15 @@ export async function sendLicenseKeyDM(discordId, { chave, nome, tipo, expiraEm 
       .setTimestamp();
 
     await user.send({ embeds: [embed] });
-    return true;
+    logger.info({ discordId, nome }, "DM com chave de acesso enviada com sucesso");
+    return { success: true };
   } catch (err) {
-    logger.warn({ discordId, err: err.message }, "Falha ao enviar DM com chave de acesso");
-    return false;
+    let friendlyError = err.message;
+    if (err.code === 50007) {
+      friendlyError = "O utilizador tem mensagens diretas bloqueadas ou não partilha servidor com o bot";
+    }
+    logger.warn({ discordId, code: err.code, err: err.message }, "Falha ao enviar DM com chave de acesso");
+    return { success: false, error: friendlyError, code: err.code };
   }
 }
 

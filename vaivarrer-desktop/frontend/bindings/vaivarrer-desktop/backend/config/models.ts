@@ -34,7 +34,7 @@ export class UserSettings {
     "cameraSensitivity": "slow" | "normal" | "fast";
     "pauseOnAltTab": boolean;
     "emergencyKey": string;
-    "goalType": "complete" | "stop_at_one" | "count" | "remaining";
+    "goalType": "none" | "complete" | "stop_at_one" | "count" | "remaining";
     "goalValue": number;
     "goalAction": "close_game" | "f8_quit" | "shutdown_pc" | "suspend_pc" | "lock_windows" | "stop_agent";
     "notifyDiscord": boolean;

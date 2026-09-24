@@ -4,6 +4,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -29,13 +30,13 @@ func createAssetHandler(assets embed.FS) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		reqPath := req.URL.Path
 		isRSC := req.URL.Query().Has("_rsc") || req.Header.Get("RSC") == "1"
+		trimmed := strings.Trim(reqPath, "/")
 
 		if isRSC {
 			targetFile := ""
-			if reqPath == "/" || reqPath == "" {
+			if trimmed == "" {
 				targetFile = "index.txt"
 			} else {
-				trimmed := strings.Trim(reqPath, "/")
 				targetFile = trimmed + ".txt"
 			}
 
@@ -46,6 +47,34 @@ func createAssetHandler(assets embed.FS) http.Handler {
 					_, _ = rw.Write(data)
 					return
 				}
+			}
+		}
+
+		// Resolução de rotas HTML estáticas (ex: /session -> session.html)
+		if trimmed != "" && !strings.Contains(filepath.Base(trimmed), ".") {
+			htmlFile := trimmed + ".html"
+			if data, err := fs.ReadFile(subFS, htmlFile); err == nil {
+				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+				rw.WriteHeader(http.StatusOK)
+				_, _ = rw.Write(data)
+				return
+			}
+			subIndex := trimmed + "/index.html"
+			if data, err := fs.ReadFile(subFS, subIndex); err == nil {
+				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+				rw.WriteHeader(http.StatusOK)
+				_, _ = rw.Write(data)
+				return
+			}
+		}
+
+		// Fallback SPA para navegações sem extensão fora de _next (evita 404 no WebView2)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "_next/") && !strings.Contains(filepath.Base(trimmed), ".") {
+			if data, err := fs.ReadFile(subFS, "index.html"); err == nil {
+				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+				rw.WriteHeader(http.StatusOK)
+				_, _ = rw.Write(data)
+				return
 			}
 		}
 

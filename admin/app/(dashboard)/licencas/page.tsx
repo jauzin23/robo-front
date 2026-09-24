@@ -170,6 +170,10 @@ export default function LicencasPage() {
   const [revokingLicenca, setRevokingLicenca] = React.useState<Licenca | null>(null);
   const [submittingRevoke, setSubmittingRevoke] = React.useState(false);
 
+  // Delete Modal (Eliminação Definitiva)
+  const [deletingLicenca, setDeletingLicenca] = React.useState<Licenca | null>(null);
+  const [submittingDelete, setSubmittingDelete] = React.useState(false);
+
   // Reset HWID em linha
   const [resettingId, setResettingId] = React.useState<string | null>(null);
 
@@ -282,9 +286,19 @@ export default function LicencasPage() {
         discord_id: discordId.trim() || undefined,
       });
 
-      toast.success("Licença criada com sucesso!", {
-        description: `Chave: ${res.chave}`,
-      });
+      if (res.discord_id && res.dm_enviada) {
+        toast.success("Licença criada e enviada por DM no Discord!", {
+          description: `Chave: ${res.chave}`,
+        });
+      } else if (res.discord_id && !res.dm_enviada) {
+        toast.warning("Licença criada! Não foi possível enviar DM no Discord.", {
+          description: `Chave: ${res.chave}. Motivo: ${res.dm_erro || "DMs bloqueadas ou utilizador ausente do servidor."}`,
+        });
+      } else {
+        toast.success("Licença criada com sucesso!", {
+          description: `Chave: ${res.chave}`,
+        });
+      }
 
       setShowCreateModal(false);
       setNomeUtilizador("");
@@ -370,9 +384,21 @@ export default function LicencasPage() {
       setRegeneratingKey(true);
       const res = await apiPost(`/admin/licencas/${licencaDetail.id}/regenerar-chave`);
       setLicencaDetail((prev) => (prev ? { ...prev, chave: res.chave, hwid: null } : null));
-      toast.success("Nova chave de acesso gerada com sucesso!", {
-        description: `Chave: ${res.chave}`,
-      });
+
+      if (res.dm_enviada) {
+        toast.success("Nova chave gerada e enviada por DM no Discord!", {
+          description: `Chave: ${res.chave}`,
+        });
+      } else if (licencaDetail.discord_id && !res.dm_enviada) {
+        toast.warning("Nova chave gerada, mas o bot não conseguiu enviar DM.", {
+          description: `Chave: ${res.chave}. Motivo: ${res.dm_erro || "DMs bloqueadas ou utilizador ausente do servidor."}`,
+        });
+      } else {
+        toast.success("Nova chave de acesso gerada com sucesso!", {
+          description: `Chave: ${res.chave}`,
+        });
+      }
+
       loadLicencas();
     } catch (err: any) {
       toast.error(err.message || "Erro ao regenerar chave");
@@ -434,12 +460,12 @@ export default function LicencasPage() {
     }
   }
 
-  // Revogar Licença (Expulsa o utilizador imediatamente)
+  // Revogar Licença (Expulsa o utilizador imediatamente e anula HWID/validade, mantendo histórico)
   async function handleRevokeSubmit() {
     if (!revokingLicenca) return;
     try {
       setSubmittingRevoke(true);
-      await apiDelete(`/admin/licencas/${revokingLicenca.id}`);
+      await apiPost(`/admin/licencas/${revokingLicenca.id}/revogar`);
       toast.success("Licença revogada com sucesso!", {
         description: "O HWID foi libertado e o utilizador foi expulso de qualquer sessão ativa.",
       });
@@ -452,6 +478,27 @@ export default function LicencasPage() {
       toast.error(err.message || "Erro ao revogar licença");
     } finally {
       setSubmittingRevoke(false);
+    }
+  }
+
+  // Apagar Licença Definitivamente (Remove utilizador e liberta Discord ID)
+  async function handleDeleteSubmit() {
+    if (!deletingLicenca) return;
+    try {
+      setSubmittingDelete(true);
+      await apiDelete(`/admin/licencas/${deletingLicenca.id}`);
+      toast.success("Licença apagada com sucesso!", {
+        description: "O utilizador foi removido da base de dados e o Discord ID ficou livre para novas licenças.",
+      });
+      setDeletingLicenca(null);
+      if (selectedLicencaId === deletingLicenca.id) {
+        setSelectedLicencaId(null);
+      }
+      loadLicencas();
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao apagar licença");
+    } finally {
+      setSubmittingDelete(false);
     }
   }
 
@@ -738,8 +785,17 @@ export default function LicencasPage() {
                 variant="ghost"
                 size="icon-xs"
                 onPress={() => setRevokingLicenca(lic)}
+                className="text-muted-foreground hover:text-amber-500 rounded-md"
+                title="Revogar Licença (Expulsa utilizador mantendo registo)"
+              >
+                <ShieldXIcon className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onPress={() => setDeletingLicenca(lic)}
                 className="text-muted-foreground hover:text-destructive rounded-md"
-                title="Revogar Licença"
+                title="Apagar Licença Definitivamente (Remove da base de dados e liberta Discord ID)"
               >
                 <Trash2Icon className="size-3.5" />
               </Button>
@@ -1337,24 +1393,42 @@ export default function LicencasPage() {
                   </div>
                 </div>
 
-                {/* 5. Zona de Perigo: Revogação Imediata */}
-                <div className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+                {/* 5. Zona de Perigo: Ações Críticas */}
+                <div className="space-y-4 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
                   <div className="flex items-center gap-2 text-destructive font-bold text-xs">
-                    <ShieldXIcon className="size-4" />
-                    Zona de Perigo: Revogação Imediata
+                    <ShieldAlertIcon className="size-4" />
+                    Zona de Perigo: Ações Críticas
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Revogar a licença anula a validade, limpa o HWID e <strong>expulsa imediatamente o utilizador</strong> de qualquer sessão em execução no bot.
-                  </p>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onPress={() => setRevokingLicenca(licencaDetail)}
-                    className="w-full gap-2 text-xs font-semibold shadow-xs"
-                  >
-                    <Trash2Icon className="size-3.5" />
-                    Revogar Licença & Expulsar Utilizador
-                  </Button>
+
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      <strong>Revogar:</strong> Anula a validade da licença, limpa o HWID e expulsa o utilizador de qualquer sessão ativa, mantendo o histórico de sessões.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onPress={() => setRevokingLicenca(licencaDetail)}
+                      className="w-full gap-2 text-xs font-semibold text-amber-500 hover:text-amber-600 border-amber-500/30 hover:bg-amber-500/10 shadow-xs"
+                    >
+                      <ShieldXIcon className="size-3.5" />
+                      Revogar Licença & Expulsar
+                    </Button>
+                  </div>
+
+                  <div className="pt-2 border-t border-destructive/20 space-y-2">
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      <strong>Apagar Definitivamente:</strong> Remove o utilizador permanentemente da base de dados e <strong>liberta o Discord ID</strong> para nova licença.
+                    </p>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onPress={() => setDeletingLicenca(licencaDetail)}
+                      className="w-full gap-2 text-xs font-semibold shadow-xs"
+                    >
+                      <Trash2Icon className="size-3.5" />
+                      Apagar Licença Definitivamente
+                    </Button>
+                  </div>
                 </div>
               </>
             ) : drawerTab === "plano" ? (
@@ -1673,6 +1747,49 @@ export default function LicencasPage() {
             className="font-semibold"
           >
             {submittingRevoke ? "A revogar..." : "Sim, Revogar Agora"}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Modal: Confirmar Eliminação Definitiva (Apagar Licença) */}
+      <Dialog
+        isOpen={!!deletingLicenca}
+        onOpenChange={(open) => !open && setDeletingLicenca(null)}
+      >
+        <DialogHeader>
+          <DialogTitle className="text-destructive flex items-center gap-2">
+            <Trash2Icon className="size-5" />
+            Apagar Licença Definitivamente
+          </DialogTitle>
+          <DialogDescription className="leading-relaxed">
+            Tens a certeza absoluta que desejas <strong>apagar permanentemente</strong> a licença de <strong>{deletingLicenca?.nome_utilizador}</strong>?
+            {deletingLicenca?.discord_id && (
+              <span className="block mt-2 font-mono text-xs text-foreground bg-muted/60 p-2 rounded-lg border">
+                Discord ID: {deletingLicenca.discord_id}
+              </span>
+            )}
+            <span className="block mt-2 text-destructive font-medium">
+              Esta ação removerá o utilizador da base de dados e libertará o Discord ID para permitir criar uma nova licença.
+            </span>
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => setDeletingLicenca(null)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            isDisabled={submittingDelete}
+            onPress={handleDeleteSubmit}
+            className="font-semibold"
+          >
+            {submittingDelete ? "A apagar..." : "Sim, Apagar Definitivamente"}
           </Button>
         </DialogFooter>
       </Dialog>

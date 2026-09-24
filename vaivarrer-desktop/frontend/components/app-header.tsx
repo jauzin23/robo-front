@@ -142,6 +142,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
 
                 <nav
                   className="flex items-center gap-1 no-drag"
+                  data-wails-no-drag="true"
                   style={
                     { "--wails-draggable": "no-drag" } as React.CSSProperties
                   }
@@ -156,13 +157,19 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
                         key={item.href}
                         href={item.href}
                         prefetch={true}
+                        data-wails-no-drag="true"
+                        onClick={(e) => {
+                          if (pathname !== item.href) {
+                            router.push(item.href);
+                          }
+                        }}
                         style={
                           {
                             "--wails-draggable": "no-drag",
                           } as React.CSSProperties
                         }
                         className={cn(
-                          "relative rounded-md px-3 py-1 text-xs font-medium transition-colors no-drag",
+                          "relative rounded-md px-3 py-1 text-xs font-medium transition-colors no-drag cursor-pointer",
                           active
                             ? "text-foreground font-semibold"
                             : "text-muted-foreground hover:text-foreground hover:bg-secondary/40",
@@ -179,7 +186,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
                             }}
                           />
                         )}
-                        <span className="relative z-10 text-xs font-medium">
+                        <span className="relative z-10 text-xs font-medium pointer-events-none">
                           {item.label}
                         </span>
                       </Link>

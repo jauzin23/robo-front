@@ -17,7 +17,7 @@ type UserSettings struct {
 	CameraSensitivity string `json:"cameraSensitivity"` // "slow", "normal", "fast"
 	PauseOnAltTab     bool   `json:"pauseOnAltTab"`     // true
 	EmergencyKey      string `json:"emergencyKey"`      // "Q"
-	GoalType          string `json:"goalType"`          // "complete", "stop_at_one", "count", "remaining"
+	GoalType          string `json:"goalType"`          // "none", "complete", "stop_at_one", "count", "remaining"
 	GoalValue         int    `json:"goalValue"`         // meta numérica (ex: 50 cócós ou parar em X)
 	GoalAction        string `json:"goalAction"`        // "close_game", "f8_quit", "shutdown_pc", "suspend_pc", "lock_windows", "stop_agent"
 	NotifyDiscord     bool   `json:"notifyDiscord"`     // enviar printscreen e resumo por DM

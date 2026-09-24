@@ -270,8 +270,9 @@ export function adminRoutes({ db }) {
       } catch (_) {}
 
       // Se fornecido Discord ID, enviar DM com a chave
+      let dmResult = { success: false };
       if (cleanDiscordId) {
-        void sendLicenseKeyDM(cleanDiscordId, {
+        dmResult = await sendLicenseKeyDM(cleanDiscordId, {
           chave,
           nome: nome_utilizador.trim(),
           tipo,
@@ -279,10 +280,21 @@ export function adminRoutes({ db }) {
         });
       }
 
-      return res.status(201).json({ id, chave, tipo, expira_em, nome_utilizador: nome_utilizador.trim(), discord_id: cleanDiscordId });
+      return res.status(201).json({
+        id,
+        chave,
+        tipo,
+        expira_em,
+        nome_utilizador: nome_utilizador.trim(),
+        discord_id: cleanDiscordId,
+        dm_enviada: Boolean(dmResult?.success),
+        dm_erro: dmResult?.error || null,
+      });
     } catch (err) {
       if (err.code === "23505")
-        return res.status(409).json({ error: "ID ou chave já existe" });
+        return res.status(409).json({
+          error: "Já existe uma licença registada com este Discord ID ou chave. Para emitir uma nova licença a este utilizador, apague a licença anterior primeiro.",
+        });
       return res.status(500).json({ error: "Erro interno ao criar licença" });
     }
   });
@@ -492,7 +504,7 @@ export function adminRoutes({ db }) {
     }
   });
 
-  // POST /admin/licencas/:id/regenerar-chave - Gera uma nova chave criptográfica segura para o utilizador
+  // POST /admin/licencas/:id/regenerar-chave - Gera uma nova chave criptográfica segura para o utilizador e envia por DM se aplicável
   router.post("/licencas/:id/regenerar-chave", async (req, res) => {
     const { id } = req.params;
     try {
@@ -500,13 +512,15 @@ export function adminRoutes({ db }) {
       const novaChave = rb(24).toString("base64url");
 
       const r = await db.query(
-        `UPDATE usuarios SET chave = $1, hwid = NULL WHERE id = $2 RETURNING id, nome_utilizador, chave`,
+        `UPDATE usuarios SET chave = $1, hwid = NULL WHERE id = $2 RETURNING id, nome_utilizador, chave, discord_id, chave_tipo, chave_expira_em`,
         [novaChave, id],
       );
 
       if (r.rowCount === 0) {
         return res.status(404).json({ error: "Licença não encontrada" });
       }
+
+      const userRow = r.rows[0];
 
       // Revogar tokens e sessões ativas com a chave antiga
       await db.query(
@@ -518,23 +532,36 @@ export function adminRoutes({ db }) {
         [id],
       );
 
+      let dmEnviada = false;
+      let dmErro = null;
+      if (userRow.discord_id) {
+        const dmRes = await sendLicenseKeyDM(userRow.discord_id, {
+          chave: novaChave,
+          nome: userRow.nome_utilizador,
+          tipo: userRow.chave_tipo,
+          expiraEm: userRow.chave_expira_em,
+        });
+        dmEnviada = Boolean(dmRes?.success);
+        dmErro = dmRes?.error || null;
+      }
+
       try {
         await db.query(
           `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
            VALUES ($1, $2, $3, $4)`,
-          [id, "admin-web", "REGENERAR_CHAVE", JSON.stringify({ novaChave: `${novaChave.slice(0, 6)}...` })],
+          [id, "admin-web", "REGENERAR_CHAVE", JSON.stringify({ novaChave: `${novaChave.slice(0, 6)}...`, dm_enviada: dmEnviada })],
         );
       } catch (_) {}
 
-      return res.json({ ok: true, chave: novaChave });
+      return res.json({ ok: true, chave: novaChave, dm_enviada: dmEnviada, dm_erro: dmErro });
     } catch (err) {
       console.error("Erro ao regenerar chave:", err);
       return res.status(500).json({ error: "Erro interno ao regenerar chave" });
     }
   });
 
-  // DELETE /admin/licencas/:id - Revogar licença "bulletproof" (expira agora, anula HWID, revoga tokens, expulsa sessões)
-  router.delete("/licencas/:id", async (req, res) => {
+  // POST /admin/licencas/:id/revogar - Revogação de licença (expira agora, anula HWID, revoga tokens, expulsa sessões mantendo o registo)
+  router.post("/licencas/:id/revogar", async (req, res) => {
     const { id } = req.params;
     try {
       const r = await db.query(
@@ -569,10 +596,88 @@ export function adminRoutes({ db }) {
         );
       } catch (_) {}
 
-      return res.json({ ok: true, expulso: true });
+      return res.json({ ok: true, revogado: true, expulso: true });
     } catch (err) {
       console.error("Erro ao revogar licença:", err);
       return res.status(500).json({ error: "Erro interno ao revogar licença" });
+    }
+  });
+
+  // DELETE /admin/licencas/:id - Apagar licença permanentemente da base de dados (liberta o Discord ID e a chave para novas licenças)
+  router.delete("/licencas/:id", async (req, res) => {
+    const { id } = req.params;
+    const { apenas_revogar } = req.query;
+
+    if (apenas_revogar === "true") {
+      try {
+        const r = await db.query(
+          `UPDATE usuarios
+           SET hwid = NULL, chave_expira_em = now() - interval '1 second'
+           WHERE id = $1
+           RETURNING id, nome_utilizador`,
+          [id],
+        );
+
+        if (r.rowCount === 0) {
+          return res.status(404).json({ error: "Licença não encontrada" });
+        }
+
+        await db.query(
+          `UPDATE tokens_refresh SET revogado_em = now() WHERE id_sujeito = $1 AND revogado_em IS NULL`,
+          [id],
+        );
+        await db.query(
+          `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
+          [id],
+        );
+
+        try {
+          await db.query(
+            `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+             VALUES ($1, $2, $3, $4)`,
+            [id, "admin-web", "REVOGAR_LICENCA", "{}"],
+          );
+        } catch (_) {}
+
+        return res.json({ ok: true, revogado: true, expulso: true });
+      } catch (err) {
+        console.error("Erro ao revogar licença:", err);
+        return res.status(500).json({ error: "Erro interno ao revogar licença" });
+      }
+    }
+
+    try {
+      // 1. Procurar utilizador existente para auditoria
+      const userRes = await db.query(
+        `SELECT id, nome_utilizador, discord_id, chave FROM usuarios WHERE id = $1 LIMIT 1`,
+        [id],
+      );
+
+      if (userRes.rowCount === 0) {
+        return res.status(404).json({ error: "Licença não encontrada" });
+      }
+
+      const user = userRes.rows[0];
+
+      // 2. Limpar tokens de refresh do utilizador
+      await db.query(`DELETE FROM tokens_refresh WHERE id_sujeito = $1`, [id]);
+
+      // 3. Apagar utilizador da base de dados (sessoes sofrem CASCADE; incidentes passam a SET NULL)
+      await db.query(`DELETE FROM usuarios WHERE id = $1`, [id]);
+
+      // 4. Registar auditoria de eliminação definitiva
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, $2, $3, $4)`,
+          [id, "admin-web", "APAGAR_LICENCA", JSON.stringify({ nome_utilizador: user.nome_utilizador, discord_id: user.discord_id })],
+        );
+      } catch (_) {}
+
+      return res.json({ ok: true, apagado: true, id, nome_utilizador: user.nome_utilizador });
+    } catch (err) {
+      console.error("Erro ao apagar licença:", err);
+      return res.status(500).json({ error: "Erro interno ao apagar licença" });
     }
   });
 
