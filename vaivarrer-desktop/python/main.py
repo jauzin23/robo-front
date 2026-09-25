@@ -1522,8 +1522,8 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 ocr_engine = None
                 evict_resources_from_ram()
 
-                # 5. Emitir som de paragem e executar ação de saída do SO configurada
-                notify_sound("stop", block=True)
+                # 5. Emitir som triunfal de meta e executar ação de saída do SO configurada
+                notify_sound("goal", block=True)
                 time.sleep(0.1)
                 execute_system_exit_action(goal_action)
 
@@ -1851,21 +1851,36 @@ def _get_sound_bytes(event_type: str) -> Optional[bytes]:
     if event_type in _SOUND_CACHE:
         return _SOUND_CACHE[event_type]
     try:
-        harmonics_warm = [(1.0, 0.75), (2.0, 0.20), (3.0, 0.05)]
+        harmonics_warm = [(1.0, 0.72), (2.0, 0.20), (3.0, 0.08)]
+        harmonics_soft = [(1.0, 0.85), (2.0, 0.15)]
         if event_type == "start":
-            wav = _synth_chime([(587.33, 0.0, 0.09, harmonics_warm), (880.0, 0.06, 0.14, harmonics_warm)], 0.22, volume=0.32)
+            wav = _synth_chime([(587.33, 0.0, 0.09, harmonics_warm), (880.0, 0.06, 0.15, harmonics_warm)], 0.24, volume=0.32)
         elif event_type == "pause":
-            wav = _synth_chime([(440.0, 0.0, 0.04, [(1.0, 0.8), (2.0, 0.2)]), (330.0, 0.03, 0.08, [(1.0, 0.8), (2.0, 0.2)])], 0.13, volume=0.22)
+            wav = _synth_chime([(440.0, 0.0, 0.05, harmonics_soft), (329.63, 0.04, 0.10, harmonics_soft)], 0.16, volume=0.22)
         elif event_type == "resume":
-            wav = _synth_chime([(523.25, 0.0, 0.05, harmonics_warm), (783.99, 0.04, 0.10, harmonics_warm)], 0.16, volume=0.30)
+            wav = _synth_chime([(523.25, 0.0, 0.05, harmonics_warm), (783.99, 0.04, 0.12, harmonics_warm)], 0.18, volume=0.30)
         elif event_type == "stop":
-            wav = _synth_chime([(659.25, 0.0, 0.07, harmonics_warm), (440.0, 0.05, 0.12, harmonics_warm)], 0.19, volume=0.28)
+            wav = _synth_chime([(659.25, 0.0, 0.07, harmonics_warm), (440.0, 0.05, 0.14, harmonics_warm)], 0.21, volume=0.28)
+        elif event_type == "goal":
+            wav = _synth_chime([
+                (523.25, 0.00, 0.09, harmonics_warm),
+                (659.25, 0.07, 0.10, harmonics_warm),
+                (783.99, 0.14, 0.12, harmonics_warm),
+                (1046.50, 0.22, 0.24, harmonics_warm),
+            ], 0.50, volume=0.34)
         else:
             return None
         _SOUND_CACHE[event_type] = wav
         return wav
     except Exception:
         return None
+
+def _prewarm_sound_cache():
+    """Pré-aquecimento de todos os áudios sintetizados em RAM durante o arranque (latência 0ms)."""
+    for evt in ("start", "pause", "resume", "stop", "goal"):
+        _get_sound_bytes(evt)
+
+_prewarm_sound_cache()
 
 def notify_sound(event_type: str, block: bool = False):
     """
@@ -1874,26 +1889,43 @@ def notify_sound(event_type: str, block: bool = False):
     - 'stop': Tom harmónico suave descendente ao parar
     - 'pause': Tom abafado e subtil de unfocus ao perder foco (Alt-Tab)
     - 'resume': Duplo tom harmónico nítido ao recuperar foco no FiveM
+    - 'goal': Fanfarra harmónica ascendente de conclusão da meta da sessão
     """
     def _play_internal():
         try:
             import winsound
             data = _get_sound_bytes(event_type)
             if data:
-                flags = winsound.SND_MEMORY if block else (winsound.SND_MEMORY | winsound.SND_ASYNC)
-                winsound.PlaySound(data, flags)
+                # winsound.PlaySound com SND_MEMORY não suporta SND_ASYNC em Python (dispara RuntimeError).
+                # Como _play_internal corre na sua própria daemon thread (quando block=False),
+                # a reprodução com SND_MEMORY é 100% assíncrona para a thread principal e não introduz qualquer lag.
+                # SND_NODEFAULT garante que o Windows NUNCA substitui o áudio pelo 'ding' padrão do SO.
+                winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            log.debug("[AUDIO] Erro ao reproduzir som sintetizado: %s", e)
+
+        # Fallback acústico para bips com frequências harmónicas dedicadas (evita totalmente o MessageBeep do Windows)
         try:
-            ctypes.windll.user32.MessageBeep(0xFFFFFFFF if event_type in ("start", "resume") else 0)
+            import winsound
+            if event_type in ("start", "resume"):
+                winsound.Beep(988, 80)
+                winsound.Beep(1318, 120)
+            elif event_type in ("stop", "pause"):
+                winsound.Beep(784, 90)
+                winsound.Beep(523, 140)
+            elif event_type == "goal":
+                winsound.Beep(523, 70)
+                winsound.Beep(659, 70)
+                winsound.Beep(784, 70)
+                winsound.Beep(1046, 140)
         except Exception:
             pass
 
     if block:
         _play_internal()
     else:
-        threading.Thread(target=_play_internal, daemon=True, name="notify_sound").start()
+        threading.Thread(target=_play_internal, daemon=True, name=f"notify_sound_{event_type}").start()
 
 
 def parse_virtual_key(key_str: str) -> Tuple[int, str]:
