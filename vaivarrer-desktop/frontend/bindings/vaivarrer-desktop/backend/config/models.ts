@@ -45,7 +45,7 @@ export class UserSettings {
         this["emergencyKey"] = $$source.emergencyKey ?? "Q";
         this["goalType"] = $$source.goalType ?? "complete";
         this["goalValue"] = $$source.goalValue ?? 0;
-        this["goalAction"] = $$source.goalAction ?? "close_game";
+        this["goalAction"] = $$source.goalAction ?? "f8_quit";
         this["notifyDiscord"] = $$source.notifyDiscord ?? true;
         Object.assign(this, $$source);
     }

@@ -30,7 +30,7 @@ func DefaultSettings() UserSettings {
 		EmergencyKey:      "Q",
 		GoalType:          "complete",
 		GoalValue:         0,
-		GoalAction:        "close_game",
+		GoalAction:        "f8_quit",
 		NotifyDiscord:     true,
 	}
 }
@@ -82,7 +82,7 @@ func (s *Service) load() {
 		s.data.Settings.GoalType = "complete"
 	}
 	if s.data.Settings.GoalAction == "" {
-		s.data.Settings.GoalAction = "close_game"
+		s.data.Settings.GoalAction = "f8_quit"
 	}
 }
 
@@ -146,7 +146,7 @@ func (s *Service) UpdateSettings(settings UserSettings) {
 		settings.GoalType = "complete"
 	}
 	if settings.GoalAction == "" {
-		settings.GoalAction = "close_game"
+		settings.GoalAction = "f8_quit"
 	}
 	s.data.Settings = settings
 	s.save()

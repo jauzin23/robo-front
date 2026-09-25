@@ -12,6 +12,7 @@ import {
   getCachedProfile,
   type ClientePerfil,
   clearClientTokens,
+  PROFILE_UPDATED_EVENT,
 } from "@/lib/api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -55,8 +56,8 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
     getCachedProfile,
   );
 
-  const fetchProfile = () => {
-    clienteMe()
+  const fetchProfile = (force = false) => {
+    clienteMe(force)
       .then((data) => setProfile(data))
       .catch(() => setProfile(null));
   };
@@ -69,18 +70,54 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
   useEffect(() => {
     fetchProfile();
 
-    try {
-      const off = Events.On("profile-updated", () => {
+    const handleProfileUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<ClientePerfil | null>;
+      if (customEvent.detail) {
+        setProfile(customEvent.detail);
+      } else if (customEvent.detail === null) {
+        setProfile(null);
+      } else {
         fetchProfile();
-      });
+      }
+    };
 
-      return () => {
-        off();
-      };
+    window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
+
+    const handleOnline = () => {
+      fetchProfile(true);
+    };
+    window.addEventListener("online", handleOnline);
+
+    let offWails: (() => void) | undefined;
+    try {
+      offWails = Events.On("profile-updated", (event?: any) => {
+        if (event?.data) {
+          setProfile(event.data);
+        } else {
+          fetchProfile();
+        }
+      });
     } catch {
       // Browser preview mode
     }
+
+    return () => {
+      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
+      window.removeEventListener("online", handleOnline);
+      if (offWails) {
+        offWails();
+      }
+    };
   }, []);
+
+  useEffect(() => {
+    if (!profile) {
+      const cached = getCachedProfile();
+      if (cached?.nome_utilizador) {
+        setProfile(cached);
+      }
+    }
+  }, [pathname, profile]);
 
   const displayName = profile?.nome_utilizador ?? "Utilizador";
   const initials =
@@ -117,7 +154,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
       onDoubleClick={handleHeaderDoubleClick}
     >
       <div className="flex h-11 w-full items-center justify-between">
-        {/* Left: Brand + Navigation */}
+        {/* Lado Esquerdo*/}
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
@@ -131,6 +168,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
           </Link>
 
           {!minimal &&
+            profile?.nome_utilizador &&
             (pathname === "/session" ? (
               <div className="flex items-center gap-2"></div>
             ) : (
@@ -202,7 +240,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
           className="flex items-center gap-2 no-drag"
           style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
         >
-          {!minimal && (
+          {!minimal && profile?.nome_utilizador && (
             <>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

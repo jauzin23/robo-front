@@ -31,13 +31,11 @@ export default function ControlCenterPage() {
           {loading ? (
             <Skeleton className="h-8 w-36 rounded-md inline-block" />
           ) : (
-            <AuroraText>
-              {nome || "Utilizador"}
-            </AuroraText>
+            <AuroraText>{nome || "Utilizador"}</AuroraText>
           )}
         </h1>
         <p className="text-xs sm:text-sm text-muted-foreground">
-          Inicia o agente de automação e vê o histórico das tuas sessões.
+          Podes iniciar o agente de automação e ver o teu histórico de sessões.
         </p>
       </div>
 

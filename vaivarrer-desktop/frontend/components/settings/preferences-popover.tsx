@@ -123,7 +123,7 @@ export function PreferencesPopover({
   ) => {
     const next = new UserSettings({
       cameraSensitivity: newSens,
-      pauseOnAltTab: true, // Pausa em Alt-Tab sempre ativa
+      pauseOnAltTab: true,
       emergencyKey: newKey || "Q",
       goalType: enabled ? newGoalType : "none",
       goalValue:
@@ -460,35 +460,41 @@ export function PreferencesPopover({
                 </div>
               )}
 
-              {/* Ação ao Terminar */}
-              <div className="space-y-1">
-                <Label className="text-[11px] font-medium text-muted-foreground">
+              {/* Ação ao Terminar (Predefinições) */}
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="goal-action-select"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
                   Ação ao terminar
                 </Label>
                 <Select
                   value={goalAction}
                   onValueChange={(val: any) => handleGoalActionChange(val)}
                 >
-                  <SelectTrigger className="w-full h-8 text-xs bg-background">
-                    <SelectValue placeholder="Selecionar ação" />
+                  <SelectTrigger
+                    id="goal-action-select"
+                    className="w-full h-8 text-xs bg-background cursor-pointer"
+                  >
+                    <SelectValue placeholder="Selecionar ação predefinida" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="close_game" className="text-xs">
-                      Fechar FiveM
+                    <SelectItem value="f8_quit" className="text-xs cursor-pointer">
+                      Consola FiveM (F8 quit limpo)
                     </SelectItem>
-                    <SelectItem value="f8_quit" className="text-xs">
-                      Consola (F8 quit)
+                    <SelectItem value="close_game" className="text-xs cursor-pointer">
+                      Forçar encerramento FiveM (Taskkill)
                     </SelectItem>
-                    <SelectItem value="stop_agent" className="text-xs">
-                      Manter jogo aberto
+                    <SelectItem value="stop_agent" className="text-xs cursor-pointer">
+                      Manter jogo aberto (Apenas parar bot)
                     </SelectItem>
-                    <SelectItem value="suspend_pc" className="text-xs">
+                    <SelectItem value="suspend_pc" className="text-xs cursor-pointer">
                       Suspender computador
                     </SelectItem>
-                    <SelectItem value="shutdown_pc" className="text-xs">
+                    <SelectItem value="shutdown_pc" className="text-xs cursor-pointer">
                       Desligar computador
                     </SelectItem>
-                    <SelectItem value="lock_windows" className="text-xs">
+                    <SelectItem value="lock_windows" className="text-xs cursor-pointer">
                       Bloquear Windows
                     </SelectItem>
                   </SelectContent>

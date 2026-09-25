@@ -1715,6 +1715,7 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 # 5. Emitir som triunfal de meta e executar ação de saída do SO configurada
                 notify_sound("goal", block=True)
                 time.sleep(0.1)
+
                 execute_system_exit_action(goal_action)
 
                 # 6. Definir razão global e disparar encerramento do processo principal

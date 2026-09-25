@@ -32,6 +32,35 @@ export function PreflightCheck(hwnd: number): $CancellablePromise<$models.Prefli
         });
 }
 
+export function GetInstalledApps(): $CancellablePromise<$models.InstalledApp[]> {
+    return $Call.ByName("vaivarrer-desktop/backend/app.Service.GetInstalledApps")
+        .catch(() => $Call.ByName("app.Service.GetInstalledApps"))
+        .catch(() => $Call.ByName("Service.GetInstalledApps"))
+        .then(($result: any) => {
+            return ($result || []).map((x: any) => $models.InstalledApp.createFrom(x));
+        });
+}
+
+export function BrowseExecutable(): $CancellablePromise<string> {
+    return $Call.ByName("vaivarrer-desktop/backend/app.Service.BrowseExecutable")
+        .catch(() => $Call.ByName("app.Service.BrowseExecutable"))
+        .catch(() => $Call.ByName("Service.BrowseExecutable"))
+        .then(($result: any) => $result || "");
+}
+
+export function LaunchApp(path: string): $CancellablePromise<void> {
+    return $Call.ByName("vaivarrer-desktop/backend/app.Service.LaunchApp", path)
+        .catch(() => $Call.ByName("app.Service.LaunchApp", path))
+        .catch(() => $Call.ByName("Service.LaunchApp", path));
+}
+
+export function OpenURL(rawURL: string): $CancellablePromise<void> {
+    return $Call.ByName("vaivarrer-desktop/backend/app.Service.OpenURL", rawURL)
+        .catch(() => $Call.ByName("app.Service.OpenURL", rawURL))
+        .catch(() => $Call.ByName("Service.OpenURL", rawURL));
+}
+
 // Private type creation functions
 const $$createType0 = $models.WindowEntry.createFrom;
 const $$createType1 = $Create.Array($$createType0);
+

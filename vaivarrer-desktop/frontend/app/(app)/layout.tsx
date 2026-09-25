@@ -10,6 +10,7 @@ import {
   clearClientTokens,
   getClientAccessToken,
   LICENSE_EXPIRED_EVENT,
+  emitProfileUpdated,
 } from "@/lib/api";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -40,17 +41,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       // Parar qualquer bot em execução imediatamente
       try {
-        const { Stop: StopBot } = await import(
-          "@/bindings/vaivarrer-desktop/backend/bot/service"
-        );
+        const { Stop: StopBot } =
+          await import("@/bindings/vaivarrer-desktop/backend/bot/service");
         await StopBot();
       } catch (_) {}
 
       // Fechar sessão em aberto no backend
       try {
-        const { CloseOpenSessionBestEffort } = await import(
-          "@/bindings/vaivarrer-desktop/backend/auth/service"
-        );
+        const { CloseOpenSessionBestEffort } =
+          await import("@/bindings/vaivarrer-desktop/backend/auth/service");
         await CloseOpenSessionBestEffort();
       } catch (_) {}
 
@@ -81,12 +80,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (res.success) {
       setAllowed(true);
       setChecked(true);
+      emitProfileUpdated();
       return;
     }
 
     if (res.reason === "network_error") {
       // NÃO apagar o cofre seguro! Mantém as credenciais salvas no DPAPI
       setNetworkError(res.error || "Não foi possível contactar o servidor.");
+      setAllowed(false);
       setChecked(true);
       return;
     }
@@ -159,9 +160,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             className="size-12 object-contain opacity-70"
           />
           <div className="space-y-1">
-            <h2 className="text-base font-medium text-foreground">Sem ligação ao servidor</h2>
+            <h2 className="text-base font-medium text-foreground">
+              Sem ligação ao servidor
+            </h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Não foi possível validar a tua sessão. Verifica se tens ligação à internet e tenta novamente.
+              Verifica se tens ligação à internet e tenta novamente.
             </p>
           </div>
           <button
@@ -198,9 +201,5 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return (
-    <main className="w-full min-h-full flex flex-col">
-      {children}
-    </main>
-  );
+  return <main className="w-full min-h-full flex flex-col">{children}</main>;
 }

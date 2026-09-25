@@ -62,3 +62,28 @@ export class PreflightResult {
         return new PreflightResult($$parsedSource as Partial<PreflightResult>);
     }
 }
+
+export class InstalledApp {
+    "name": string;
+    "path": string;
+    "icon": string;
+
+    constructor($$source: Partial<InstalledApp> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("icon" in $$source)) {
+            this["icon"] = "";
+        }
+        Object.assign(this, $$source);
+    }
+
+    static createFrom($$source: any = {}): InstalledApp {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InstalledApp($$parsedSource as Partial<InstalledApp>);
+    }
+}
+

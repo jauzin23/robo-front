@@ -6,6 +6,7 @@ import {
   GetSavedLicenseKey,
   GetHWID,
 } from "@/bindings/vaivarrer-desktop/backend/auth/service";
+import { Events } from "@wailsio/runtime";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "https://vaivarrer.jauzin23.com";
 
@@ -51,10 +52,44 @@ export function resolveImageUrl(url?: string | null): string | undefined {
   return `${API_URL}${cleanPath}`;
 }
 
+export type ClientePerfil = {
+  id: string;
+  nome_utilizador: string;
+  discord_id?: string | null;
+  hwid: string | null;
+  criado_em: string;
+  chave?: string | null;
+  chave_tipo?: string | null;
+  expira_em?: string | null;
+};
+
+let cachedProfile: ClientePerfil | null = null;
+
+export function getCachedProfile(): ClientePerfil | null {
+  return cachedProfile;
+}
+
+export const PROFILE_UPDATED_EVENT = "vaivarrer:profile_updated";
+
+export function emitProfileUpdated(profile?: ClientePerfil | null) {
+  if (profile !== undefined) {
+    cachedProfile = profile;
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(PROFILE_UPDATED_EVENT, { detail: profile ?? cachedProfile })
+    );
+  }
+  try {
+    void Events.Emit("profile-updated", profile ?? cachedProfile);
+  } catch {}
+}
+
 export async function clearClientTokens() {
   setAccessToken(null);
   inMemoryLicenseKey = null;
   cachedProfile = null;
+  emitProfileUpdated(null);
 
   // Limpeza de quaisquer chaves antigas de localStorage em texto simples
   if (typeof window !== "undefined") {
@@ -194,7 +229,8 @@ export type AuthCheckResult =
 
 export async function verifyOrRestoreSession(): Promise<AuthCheckResult> {
   try {
-    await clienteMe();
+    const profile = await clienteMe(true);
+    emitProfileUpdated(profile);
     return { success: true };
   } catch (err: any) {
     const errMsg = err?.message || String(err);
@@ -209,7 +245,8 @@ export async function verifyOrRestoreSession(): Promise<AuthCheckResult> {
 
     try {
       await refreshClientAccessToken();
-      await clienteMe();
+      const profile = await clienteMe(true);
+      emitProfileUpdated(profile);
       return { success: true };
     } catch (refreshErr: any) {
       const refMsg = refreshErr?.message || String(refreshErr);
@@ -376,30 +413,17 @@ export async function clienteSessoes(limit = 10, offset = 0): Promise<{ rows: Cl
   return r.json();
 }
 
-export type ClientePerfil = {
-  id: string;
-  nome_utilizador: string;
-  discord_id?: string | null;
-  hwid: string | null;
-  criado_em: string;
-  chave?: string | null;
-  chave_tipo?: string | null;
-  expira_em?: string | null;
-};
-
-let cachedProfile: ClientePerfil | null = null;
-
-export function getCachedProfile(): ClientePerfil | null {
-  return cachedProfile;
-}
-
 export async function clienteMe(forceRefresh = false): Promise<ClientePerfil> {
   if (!forceRefresh && cachedProfile) {
     return cachedProfile;
   }
   const r = await withClientAuth("/cliente/me");
   const data: ClientePerfil = await r.json();
+  const wasEmpty = !cachedProfile;
   cachedProfile = data;
+  if (wasEmpty || forceRefresh) {
+    emitProfileUpdated(data);
+  }
   return data;
 }
 
@@ -415,7 +439,10 @@ export async function clienteAtualizarPerfil(input: {
   const data = await r.json();
   if (cachedProfile) {
     cachedProfile = { ...cachedProfile, ...data };
+  } else {
+    cachedProfile = data;
   }
+  emitProfileUpdated(cachedProfile);
   return data;
 }
 
