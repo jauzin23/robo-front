@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vaivarrer-desktop/backend/hwid"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -83,12 +85,21 @@ func createAssetHandler(assets embed.FS) http.Handler {
 }
 
 func main() {
+	// Pré-aquecer identificador HWID em background (latência 0ms na primeira chamada)
+	go hwid.GetHWID()
+
 	appCoordinator := NewApp(Version)
 
 	app := application.New(application.Options{
 		Name:        "VaiVarrer",
 		Description: "VaiVarrer Desktop Application",
 		Icon:        appIcon,
+		Windows: application.WindowsOptions{
+			AdditionalBrowserArgs: []string{
+				"--disable-features=Translate,OptimizationHints,MediaRouter",
+				"--renderer-process-limit=1",
+			},
+		},
 		Services: []application.Service{
 			application.NewService(appCoordinator.App),
 			application.NewService(appCoordinator.Bot),

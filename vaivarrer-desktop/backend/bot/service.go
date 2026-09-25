@@ -24,6 +24,22 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+var (
+	botHTTPTransport = &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 20,
+		IdleConnTimeout:     90 * time.Second,
+	}
+	botHTTPClient = &http.Client{
+		Timeout:   60 * time.Second,
+		Transport: botHTTPTransport,
+	}
+	fastHTTPClient = &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: botHTTPTransport,
+	}
+)
+
 type Service struct {
 	ctx    context.Context
 	config *config.Service
@@ -312,7 +328,6 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 func (s *Service) fetchModelPayload(apiURL, accessToken, serverId, hwid string) (map[string]any, error) {
 	endpoint := fmt.Sprintf("%s/models/%s/session-payload", apiURL, serverId)
 
-	client := &http.Client{Timeout: 60 * time.Second}
 	bodyPayload := map[string]string{
 		"hwid": hwid,
 	}
@@ -328,7 +343,7 @@ func (s *Service) fetchModelPayload(apiURL, accessToken, serverId, hwid string) 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 
-	resp, err := client.Do(req)
+	resp, err := botHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("falha ao contactar API: %v", err)
 	}
@@ -417,12 +432,14 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 			tag = "[ERR]"
 			s.stderrLines = append(s.stderrLines, line)
 			if len(s.stderrLines) > 120 {
-				s.stderrLines = s.stderrLines[len(s.stderrLines)-120:]
+				copy(s.stderrLines, s.stderrLines[len(s.stderrLines)-120:])
+				s.stderrLines = s.stderrLines[:120]
 			}
 		}
 		s.combinedLogs = append(s.combinedLogs, fmt.Sprintf("%s %s", tag, line))
 		if len(s.combinedLogs) > 250 {
-			s.combinedLogs = s.combinedLogs[len(s.combinedLogs)-250:]
+			copy(s.combinedLogs, s.combinedLogs[len(s.combinedLogs)-250:])
+			s.combinedLogs = s.combinedLogs[:250]
 		}
 		s.logMu.Unlock()
 	}
@@ -498,8 +515,7 @@ func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessio
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := fastHTTPClient.Do(req)
 	if err == nil && resp != nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
@@ -544,8 +560,7 @@ func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string)
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
 
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := fastHTTPClient.Do(req)
 	if err == nil && resp != nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
@@ -573,8 +588,7 @@ func (s *Service) closeSessionAPI(sessionId, apiURL, accessToken string) {
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("User-Agent", "VaiVarrerSupervisor/1.0")
 
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := fastHTTPClient.Do(req)
 	if err == nil && resp != nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()

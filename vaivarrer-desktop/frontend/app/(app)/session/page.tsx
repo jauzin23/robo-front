@@ -9,7 +9,6 @@ import {
   Pause,
   RotateCcw,
   Square,
-  CircleDot,
   AlertTriangle,
 } from "lucide-react";
 
@@ -88,9 +87,30 @@ export default function SessionPage() {
 
   const botRunningRef = useRef(false);
   const isStoppingRef = useRef(false);
-  const startedAtRef = useRef<number | null>(null);
+  const accumulatedElapsedRef = useRef(0);
+  const activeStartRef = useRef<number | null>(null);
+  const elapsedRef = useRef(0);
   const currentSessionIdRef = useRef<string>("");
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Manipulador de transição de estado de pausa com congelamento exato de tempo
+  const handlePauseState = useCallback((paused: boolean) => {
+    setIsPaused((wasPaused) => {
+      if (paused && !wasPaused) {
+        if (activeStartRef.current !== null) {
+          accumulatedElapsedRef.current += Date.now() - activeStartRef.current;
+          activeStartRef.current = null;
+          elapsedRef.current = accumulatedElapsedRef.current;
+          setElapsed(accumulatedElapsedRef.current);
+        }
+        return true;
+      } else if (!paused && wasPaused) {
+        activeStartRef.current = Date.now();
+        return false;
+      }
+      return wasPaused;
+    });
+  }, []);
 
   // Executar pré-verificação do modo de ecrã e janela
   const executePreflight = useCallback(async (hwnd: number): Promise<boolean> => {
@@ -134,7 +154,8 @@ export default function SessionPage() {
         const alreadyRunning = await IsRunning().catch(() => false);
         if (alreadyRunning) {
           botRunningRef.current = true;
-          startedAtRef.current = Date.now();
+          accumulatedElapsedRef.current = 0;
+          activeStartRef.current = Date.now();
           setSessionState("running");
           return;
         }
@@ -208,16 +229,21 @@ export default function SessionPage() {
     void launchBotProcess();
   }, [sessionState, countdown]);
 
-  // 3. Atualizador de cronómetro
+  // 3. Atualizador de cronómetro com congelamento absoluto durante a pausa
   useEffect(() => {
-    if (sessionState !== "running" || !startedAtRef.current) return;
+    if (sessionState !== "running" || isPaused) return;
+
     const interval = setInterval(() => {
-      if (startedAtRef.current) {
-        setElapsed(Date.now() - startedAtRef.current);
+      if (activeStartRef.current !== null) {
+        const current =
+          accumulatedElapsedRef.current + (Date.now() - activeStartRef.current);
+        setElapsed(current);
+        elapsedRef.current = current;
       }
-    }, 250);
+    }, 200);
+
     return () => clearInterval(interval);
-  }, [sessionState]);
+  }, [sessionState, isPaused]);
 
   // 4. Lançar o processo do bot
   async function launchBotProcess() {
@@ -267,8 +293,11 @@ export default function SessionPage() {
         console.warn("Aviso ao registar sessão:", sessErr);
       }
 
-      const now = Date.now();
-      startedAtRef.current = now;
+      accumulatedElapsedRef.current = 0;
+      activeStartRef.current = Date.now();
+      elapsedRef.current = 0;
+      setElapsed(0);
+      setIsPaused(false);
 
       await StartWithSessionAndWindow(
         licenseKey,
@@ -334,9 +363,11 @@ function playStopChime() {
       watchdogRef.current = null;
     }
 
-    const currentElapsed = startedAtRef.current
-      ? Date.now() - startedAtRef.current
-      : elapsed;
+    let currentElapsed = accumulatedElapsedRef.current;
+    if (!isPaused && activeStartRef.current !== null) {
+      currentElapsed += Date.now() - activeStartRef.current;
+    }
+    elapsedRef.current = currentElapsed;
 
     const activeSessionId = currentSessionIdRef.current;
     if (activeSessionId) {
@@ -432,8 +463,8 @@ function playStopChime() {
           setStartupMessage(line.replace(/^\[LOADING\]\s*/, "").trim());
         }
 
-        if (line.includes("[STATUS] PAUSED")) setIsPaused(true);
-        if (line.includes("[STATUS] RESUMED")) setIsPaused(false);
+        if (line.includes("[STATUS] PAUSED")) handlePauseState(true);
+        if (line.includes("[STATUS] RESUMED")) handlePauseState(false);
 
         if (line.includes("[READY]") || line.includes("[SUCESSO] Agente ativo")) {
           if (watchdogRef.current) {
@@ -446,7 +477,7 @@ function playStopChime() {
 
       const offPause = Events.On("bot:pause", (ev: any) => {
         const payload = ev?.data !== undefined ? ev.data : ev;
-        setIsPaused(!!payload?.paused);
+        handlePauseState(!!payload?.paused);
       });
 
       const offExit = Events.On("bot:exit", (ev: any) => {
@@ -456,9 +487,12 @@ function playStopChime() {
         const isClean = payload?.ok || payload?.stopped_by_user || code === 0;
 
         botRunningRef.current = false;
-        const currentElapsed = startedAtRef.current
-          ? Date.now() - startedAtRef.current
-          : elapsed;
+        let currentElapsed = accumulatedElapsedRef.current;
+        if (activeStartRef.current !== null) {
+          currentElapsed += Date.now() - activeStartRef.current;
+          activeStartRef.current = null;
+        }
+        elapsedRef.current = currentElapsed;
         setFinalDuration(formatElapsed(currentElapsed));
 
         if (isClean) {
@@ -474,7 +508,7 @@ function playStopChime() {
         offExit();
       };
     } catch (_) {}
-  }, [elapsed]);
+  }, [handlePauseState]);
 
   const handleGoBack = async () => {
     if (sessionState === "running") {
@@ -494,8 +528,11 @@ function playStopChime() {
     setGoalReachedMsg(null);
     setRemainingActions(null);
     setInitialActions(null);
+    accumulatedElapsedRef.current = 0;
+    activeStartRef.current = null;
+    elapsedRef.current = 0;
     setElapsed(0);
-    startedAtRef.current = null;
+    setIsPaused(false);
 
     if (targetHwnd > 0) {
       void FocusWindow(targetHwnd);
@@ -595,71 +632,92 @@ function playStopChime() {
 
         {/* ESTADO 4: ATIVO / EM EXECUÇÃO */}
         {sessionState === "running" && (
-          <Card className="rounded-2xl border border-border bg-card p-8 shadow-xs">
+          <Card className="rounded-2xl border border-border bg-card p-8 sm:p-10 shadow-xs">
             <div className="flex flex-col items-center text-center gap-6">
-              {/* Indicador de Estado */}
-              <div className="flex items-center gap-2">
-                {isPaused ? (
-                  <Badge variant="outline" className="gap-1.5 py-1 px-3 text-xs text-amber-500 border-amber-500/30 bg-amber-500/10">
-                    <Pause className="size-3" />
-                    Em Pausa (Alt-Tab)
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="gap-1.5 py-1 px-3 text-xs text-emerald-500 border-emerald-500/30 bg-emerald-500/10">
-                    <CircleDot className="size-2 fill-emerald-500" />
-                    Agente Ativo
-                  </Badge>
-                )}
+              {/* Título de Estado Humano e Limpo */}
+              <div className="flex items-center justify-center gap-2">
+                <span
+                  className={cn(
+                    "size-2 rounded-full transition-colors duration-300",
+                    isPaused
+                      ? "bg-amber-500/80 animate-pulse"
+                      : "bg-emerald-500/80 animate-pulse",
+                  )}
+                />
+                <h3 className="text-xl font-bold tracking-tight text-foreground">
+                  {isPaused ? "Sessão em Pausa" : "Agente Ativo"}
+                </h3>
               </div>
 
-              {/* Tempo Decorrido & Metas */}
-              <div className="flex items-center justify-center gap-8 my-1">
+              {/* Contador de Tempo e OCR */}
+              <div className="flex items-center justify-center gap-6 sm:gap-8 my-1">
                 <div className="flex flex-col items-center">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Duração
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors duration-200">
+                    {isPaused ? "Em Pausa" : "Tempo Decorrido"}
                   </span>
-                  <span className="font-mono text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground tabular-nums mt-1">
-                    {formatElapsed(elapsed)}
-                  </span>
+                  <div className="relative flex items-center justify-center mt-1">
+                    <span
+                      className={cn(
+                        "font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums transition-opacity duration-300",
+                        isPaused && "opacity-25",
+                      )}
+                    >
+                      {formatElapsed(elapsed)}
+                    </span>
+                    {isPaused && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none animate-in fade-in zoom-in-95 duration-200">
+                        <div className="p-2.5 sm:p-3 rounded-full bg-background/90 backdrop-blur-md border border-border shadow-lg transition-all">
+                          <Pause className="size-6 sm:size-7 text-foreground fill-foreground" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {remainingActions !== null && (
-                  <>
-                    <div className="h-10 w-px bg-border/60" />
-                    <div className="flex flex-col items-center">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Restantes
-                      </span>
-                      <span className="font-mono text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground tabular-nums mt-1">
-                        {remainingActions}
-                      </span>
-                    </div>
-                  </>
+                  <div className="h-10 w-px bg-border/60" />
+                )}
+
+                {remainingActions !== null && (
+                  <div className="flex flex-col items-center">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Ações Restantes
+                    </span>
+                    <span className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                      {remainingActions}
+                    </span>
+                  </div>
                 )}
               </div>
 
               {/* Ações concluídas */}
               {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
-                <span className="text-xs font-mono text-muted-foreground -mt-3">
+                <span className="text-[11px] font-mono text-muted-foreground -mt-3">
                   {initialActions - remainingActions} tarefa(s) recolhida(s)
                 </span>
               )}
 
-              {/* Dica de Paragem */}
-              <p className="text-xs text-muted-foreground">
-                Prime{" "}
-                <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
-                  {emergencyKey}
-                </kbd>{" "}
-                no FiveM para parar a qualquer momento.
+              {/* Instrução Dinâmica Sem Saltos de Layout */}
+              <p className="text-xs text-muted-foreground h-5 flex items-center justify-center transition-colors">
+                {isPaused ? (
+                  <span>Jogo em segundo plano • Clica no FiveM para continuar</span>
+                ) : (
+                  <>
+                    Pressiona{" "}
+                    <kbd className="font-mono font-bold text-foreground bg-muted px-1.5 py-0.5 rounded border border-border text-[10px] mx-1">
+                      {emergencyKey}
+                    </kbd>{" "}
+                    no FiveM para parar a qualquer momento.
+                  </>
+                )}
               </p>
 
-              {/* Botão de Paragem */}
+              {/* Botão de Paragem Proeminente e Proporcionado */}
               <Button
                 variant="destructive"
                 size="default"
                 onClick={handleStopBot}
-                className="w-full h-10 gap-2 text-xs font-semibold cursor-pointer"
+                className="w-full sm:w-auto h-10 px-8 gap-2 text-xs font-semibold cursor-pointer shadow-xs"
               >
                 <Square className="size-3.5 fill-current" />
                 <span>Parar Automação</span>

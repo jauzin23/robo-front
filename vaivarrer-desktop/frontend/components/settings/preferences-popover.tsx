@@ -510,9 +510,6 @@ export function PreferencesPopover({
             >
               Notificação no Discord
             </Label>
-            <span className="text-[10px] text-muted-foreground">
-              Envia printscreen e resumo por DM ao atingir a meta
-            </span>
           </div>
           <Switch
             id="discord-switch"
