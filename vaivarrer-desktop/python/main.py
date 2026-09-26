@@ -236,12 +236,13 @@ AIMBOT_GAIN   = 0.40           # P-controller gain. Envia 40% da correcção por
 BASE_FOV_16_9 = 70.0          # FOV horizontal base em 16:9 (GTA V default)
 
 # ─── 4. VARRIMENTO 360° ────────────────────────────────────────────────────────
-# 4 viragens de 90° = cobertura exacta de 360° sem overlap (restaurado de v0.1.19)
+# 4 viragens de 90° = cobertura exacta de 360° sem overlap
 SEARCH_PATTERN_STEPS = [90.0, 90.0, 90.0, 90.0]
-SCAN_CONFIRMATION_FRAMES = 2
-SWEEP_STEP_DELAY = 0.002
+SCAN_CONFIRMATION_FRAMES = 4   # ~120ms de confirmação antes de cada sweep (anti-crash)
+SWEEP_STEP_DELAY = 0.008       # 8ms por sub-passo — movimento natural, não detetável como cheat
+INTER_SWEEP_PAUSE = 0.15       # Pausa (s) entre sweeps consecutivos para o jogo "respirar"
 RELOCATE_STEP_SEC = 0.45
-COAST_DURATION = 0.35         # Segundos a manter sprint após perder alvo (restaurado de v0.1.19)
+COAST_DURATION = 0.35          # Segundos a manter sprint após perder alvo
 
 # ─── 4.1 ANTI-STUCK & FILTROS GEOMÉTRICOS ─────────────────────────────────────
 STUCK_TIMEOUT_SEC = 60.0
@@ -320,7 +321,7 @@ ALL_CONTROL_KEYS = [
 ]
 
 SPAM_E_INTERVAL = 0.05        # Intervalo (s) entre cada toque de E (interação)
-SPACE_JUMP_INTERVAL = 1.5     # Intervalo permissivo (s) entre saltos ao correr para a frente
+SPAM_SPACE_INTERVAL = 2.2     # Intervalo (s) entre cada salto (bot_active gate — só salta em TRACKING)
 
 # ─── Registo / Logging Estruturado para o Wails ────────────────────────────────
 logging.basicConfig(
@@ -520,8 +521,8 @@ def smooth_mouse_turn(total_dx: int, steps: int = 4, delay_per_step: float = 0.0
     if delay_per_step <= 0:
         send_mouse_relative(total_dx, 0)
         return
-    # Com delay: divide em micro-passos para viragens suaves (ex: 135° ou anti-stuck 150°)
-    actual_steps = max(2, min(6, steps if steps > 0 else 4))
+    # Com delay: divide em micro-passos para viragens suaves (ex: 90° sweep ou anti-stuck 150°)
+    actual_steps = max(2, min(8, steps if steps > 0 else 4))
     step_dx = int(total_dx / actual_steps)
     remainder = total_dx - (step_dx * actual_steps)
     for i in range(actual_steps):
@@ -732,13 +733,13 @@ def _pixels_per_mickey_from_formula(cfg: dict, dpi: int = 800) -> float:
 def auto_calibrate_pixels_per_mickey(
     sct,
     region:       dict,
-    test_mickeys: int   = 300,
-    wait_s:       float = 0.12,
-    n_samples:    int   = 3,
+    test_mickeys: int   = 200,
+    wait_s:       float = 0.20,
+    n_samples:    int   = 2,
 ) -> Optional[float]:
     """
-    Calibração por optical flow com 3 amostras + mediana.
-    wait_s=0.12s cobre até 7 frames @60FPS — suficiente para o pipeline input→render do GTA V.
+    Calibração por optical flow com 2 amostras + mediana.
+    test_mickeys=200 e wait_s=0.20s tornam o movimento menos visível e mais orgânico.
     Retorna px/mickey, ou None se o jogo ainda estiver em menu/loading.
     """
     try:
@@ -770,6 +771,10 @@ def auto_calibrate_pixels_per_mickey(
 
             samples.append(pixel_shift)
             log.debug("[CALIB] Amostra %d: %.1fpx (conf=%.2f)", i + 1, pixel_shift, response)
+
+            # Pausa entre amostras para o jogo "respirar" (mais orgânico)
+            if i < n_samples - 1:
+                time.sleep(0.15)
 
         if not samples:
             log.warning("[CALIB] Todas as amostras rejeitadas — jogo em menu ou ecrã estático.")
@@ -1748,29 +1753,16 @@ def spam_e_key():
 
 
 def spam_space_key():
-    """Salta enquanto sprinta. Aguarda antes do primeiro salto de cada novo sprint."""
-    was_sprinting = False
+    """Salta apenas quando bot_active está ativo (TRACKING com alvo confirmado).
+    Implementação original simples: o gate bot_active garante que o personagem
+    nunca salta enquanto parado ou em sweep — só enquanto a correr para um alvo."""
     while not shutdown_event.is_set() and not stop_inputs_event.is_set():
-        if is_sprinting.wait(timeout=0.1):
+        if bot_active.wait(timeout=0.1):
             if stop_inputs_event.is_set() or shutdown_event.is_set():
                 break
-
             if not is_focus_paused.is_set():
-                if not was_sprinting:
-                    # Início de novo sprint — esperar antes do 1º salto para garantir que já está a mover
-                    was_sprinting = True
-                    t_delay = time.perf_counter() + SPACE_JUMP_INTERVAL * 0.8
-                    while time.perf_counter() < t_delay and is_sprinting.is_set() and not shutdown_event.is_set():
-                        time.sleep(0.05)
-
-                if is_sprinting.is_set() and not is_focus_paused.is_set():
-                    tap_key(SCANCODE_SPACE, duration=0.03)
-
-            t_end = time.perf_counter() + SPACE_JUMP_INTERVAL
-            while time.perf_counter() < t_end and is_sprinting.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
-                time.sleep(0.05)
-        else:
-            was_sprinting = False
+                tap_key(SCANCODE_SPACE, duration=0.03)
+            time.sleep(SPAM_SPACE_INTERVAL)
 
 
 def mouse_move_thread():
@@ -1790,8 +1782,8 @@ def mouse_move_thread():
 
                 is_moving_camera.set()
                 t_sweep_start = time.perf_counter()
-                smooth_mouse_turn(cmd.delta_mickeys, steps=4, delay_per_step=SWEEP_STEP_DELAY)
-                time.sleep(0.015)
+                smooth_mouse_turn(cmd.delta_mickeys, steps=6, delay_per_step=SWEEP_STEP_DELAY)
+                time.sleep(0.04)   # Pausa pós-sweep para o jogo processar o movimento
                 is_moving_camera.clear()
                 dur_ms = int(round((time.perf_counter() - t_sweep_start) * 1000))
                 emit_event("SWEEP_END", {"duration_ms": dur_ms, "mickeys": cmd.delta_mickeys})
@@ -2367,9 +2359,14 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                         search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
                         clean_frames_count = 0
 
+                        # Pausa entre sweeps consecutivos — deixa o jogo processar o movimento
+                        time.sleep(INTER_SWEEP_PAUSE)
+
                         if search_step_index == 0:
                             log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área...")
                             emit_event("SWEEP_RELOCATE", {})
+                            # Avança sem ativar bot_active/is_sprinting — garante que spam_space_key
+                            # não dispara um salto enquanto apenas a reposicionar (sem alvo confirmado)
                             send_keyboard(SCANCODE_W, is_release=False)
                             time.sleep(RELOCATE_STEP_SEC)
                             send_keyboard(SCANCODE_W, is_release=True)
