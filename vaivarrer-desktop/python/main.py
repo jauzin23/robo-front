@@ -92,7 +92,7 @@ class OnnxYoloModel:
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         opts.enable_mem_pattern = True
-        opts.intra_op_num_threads = min(4, os.cpu_count() or 4)
+        opts.intra_op_num_threads = 2
 
         available = ort.get_available_providers()
         providers = []
@@ -252,10 +252,10 @@ MIN_TARGET_SIZE_PX = 8
 MIN_TARGET_AREA_PX = 64
 
 # ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
-CAPTURE_FPS = 30
+CAPTURE_FPS = 20
 CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
-FRAME_STALE_SEC = 0.65        # Tolerante a picos de inferência sem descartar frames válidos
-RESULT_STALE_SEC = 0.85       # Resultado descartado apenas se ultrapassar 850ms
+FRAME_STALE_SEC = 0.85
+RESULT_STALE_SEC = 1.10
 
 # Taxa de OCR (a cada 4.0s — ações restantes mudam lentamente; poupa CPU/GIL para YOLO)
 OCR_INTERVAL = 4.0            # Segundos entre verificações de OCR
@@ -1664,22 +1664,29 @@ def spam_e_key():
 
 
 def spam_space_key():
-    """
-    Salto simples e permissivo enquanto anda para a frente:
-    Pressiona Espaço apenas se estiver ativamente a andar para a frente (W + Shift),
-    com um intervalo de 1.5s para evitar quedas e ragdoll no FiveM.
-    """
+    """Salta enquanto sprinta. Aguarda antes do primeiro salto de cada novo sprint."""
+    was_sprinting = False
     while not shutdown_event.is_set() and not stop_inputs_event.is_set():
         if is_sprinting.wait(timeout=0.1):
             if stop_inputs_event.is_set() or shutdown_event.is_set():
                 break
 
-            if is_sprinting.is_set() and not is_focus_paused.is_set():
-                tap_key(SCANCODE_SPACE, duration=0.03)
+            if not is_focus_paused.is_set():
+                if not was_sprinting:
+                    # Início de novo sprint — esperar antes do 1º salto para garantir que já está a mover
+                    was_sprinting = True
+                    t_delay = time.perf_counter() + SPACE_JUMP_INTERVAL * 0.8
+                    while time.perf_counter() < t_delay and is_sprinting.is_set() and not shutdown_event.is_set():
+                        time.sleep(0.05)
+
+                if is_sprinting.is_set() and not is_focus_paused.is_set():
+                    tap_key(SCANCODE_SPACE, duration=0.03)
 
             t_end = time.perf_counter() + SPACE_JUMP_INTERVAL
             while time.perf_counter() < t_end and is_sprinting.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
                 time.sleep(0.05)
+        else:
+            was_sprinting = False
 
 
 def mouse_move_thread():
@@ -2434,6 +2441,16 @@ def main():
     global _active_model, _target_game_window, _global_stop_reason, _goal_action_to_run, _is_clean_shutdown
     set_dpi_awareness()
     set_high_res_timer()
+
+    # Ceder prioridade ao jogo — o bot nunca deve competir com o GTA V pelo CPU
+    try:
+        BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+        ctypes.windll.kernel32.SetPriorityClass(
+            ctypes.windll.kernel32.GetCurrentProcess(),
+            BELOW_NORMAL_PRIORITY_CLASS,
+        )
+    except Exception:
+        pass
 
     parser = argparse.ArgumentParser(description="VaiVarrer Bot - Produção")
     parser.add_argument("--dev", action="store_true", help="Ativar modo de desenvolvimento local")
