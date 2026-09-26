@@ -220,14 +220,18 @@ YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
 FRAME_SCALE = 0.75             # Compressão equilibrada (75%) — economiza 44% de píxeis mantendo detalhes finos
 
 # ─── 2. DEADZONES DE MIRA & CONE DE MOVIMENTO ─────────────────────────────────
-AIM_TOLERANCE_PX = 4          # Tolerância em píxeis absolutos — consistente em 1080p, 1440p, 4K
-SPRINT_CONE_DEG = 12.0
-SPRINT_RELEASE_CONE_DEG = 16.0
+# 15px de deadzone: câmara não mexe quando o alvo está quase centrado.
+# A 1440p (2560px) isso é ~0.6° — imperceptível mas elimina micro-tremores durante sprint.
+AIM_TOLERANCE_PX = 15
+SPRINT_CONE_DEG = 8.0          # Só sprinta quando alinhado a <8° — menos jitter durante corrida
+SPRINT_RELEASE_CONE_DEG = 12.0
 
 # ─── 3. CALIBRAÇÃO DE CÂMARA & AIMBOT ─────────────────────────────────────────
-# Estes valores são substituídos em runtime por detect_calibration().
-# Os defaults aqui servem apenas como fallback se a calibração falhar completamente.
-MAX_AIM_STEP = 120             # Mickeys máximos por ciclo — hard cap anti-flick
+# Estes valores são substituídos em runtime por detect_calibration() + cameraSensitivity.
+MAX_AIM_STEP  = 120            # Hard cap anti-flick — fixo, não escala com cameraSensitivity
+AIMBOT_GAIN   = 0.40           # P-controller gain. Envia 40% da correcção por frame.
+                               # < 0.5 garante estabilidade com latência de 2-3 frames @30FPS.
+                               # cameraSensitivity (slow/normal/fast) ajusta este valor em runtime.
 BASE_FOV_16_9 = 70.0          # FOV horizontal base em 16:9 (GTA V default)
 
 # ─── 4. VARRIMENTO 360° ────────────────────────────────────────────────────────
@@ -532,10 +536,13 @@ def calculate_aimbot_mickeys(
     target_x: float,
     frame_w: int,
     pixels_per_mickey: float,
+    gain: float = None,
 ) -> int:
     """
-    Pixel-to-mickey conversion. No DPI, no FOV, no degrees needed.
-    Works identically at 1080p, 1440p, 4K, ultrawide, any mouse.
+    Pixel-to-mickey conversion with P-controller damping.
+    `gain` (AIMBOT_GAIN) prevents oscillation by sending only a fraction of the
+    total correction per frame. With 2-3 frame latency @30FPS, gain must be < 0.5
+    for stability. Set via cameraSensitivity in runtime.
     """
     if frame_w <= 0 or pixels_per_mickey <= 0:
         return 0
@@ -546,7 +553,8 @@ def calculate_aimbot_mickeys(
     if abs(pixel_offset) <= AIM_TOLERANCE_PX:
         return 0
 
-    raw = pixel_offset / pixels_per_mickey
+    g = gain if gain is not None else AIMBOT_GAIN
+    raw = (pixel_offset / pixels_per_mickey) * g
     return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, int(round(raw))))
 
 
@@ -724,11 +732,13 @@ def auto_calibrate_pixels_per_mickey(
     sct,
     region:       dict,
     test_mickeys: int   = 300,
-    wait_s:       float = 0.07,
+    wait_s:       float = 0.12,
+    n_samples:    int   = 3,
 ) -> Optional[float]:
     """
-    Calibração por optical flow: envia test_mickeys, mede o deslocamento via phaseCorrelate.
-    Retorna px/mickey medido, ou None se o shift for insuficiente (menu, ecrã de loading).
+    Calibração por optical flow com 3 amostras + mediana.
+    wait_s=0.12s cobre até 7 frames @60FPS — suficiente para o pipeline input→render do GTA V.
+    Retorna px/mickey, ou None se o jogo ainda estiver em menu/loading.
     """
     try:
         def grab_gray():
@@ -737,50 +747,50 @@ def auto_calibrate_pixels_per_mickey(
             bgr = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
             return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
 
-        f1 = grab_gray()
+        samples: List[float] = []
 
-        send_mouse_relative(test_mickeys, 0)
-        time.sleep(wait_s)
+        for i in range(n_samples):
+            f1 = grab_gray()
 
-        f2 = grab_gray()
+            send_mouse_relative(test_mickeys, 0)
+            time.sleep(wait_s)
 
-        # Restaurar câmara independentemente do resultado da medição
-        send_mouse_relative(-test_mickeys, 0)
-        time.sleep(wait_s)
+            f2 = grab_gray()
 
-        (shift_x, _shift_y), response = cv2.phaseCorrelate(f1, f2)
+            send_mouse_relative(-test_mickeys, 0)
+            time.sleep(wait_s)
 
-        # Mundo desloca-se para a esquerda quando rodamos para a direita
-        pixel_shift = abs(shift_x)
+            (shift_x, _shift_y), response = cv2.phaseCorrelate(f1, f2)
+            pixel_shift = abs(shift_x)
 
-        if pixel_shift < 3.0:
-            log.warning(
-                "[CALIB] Deslocamento %.1fpx insuficiente — jogo em menu ou ecrã estático. A usar fallback.",
-                pixel_shift,
-            )
+            if pixel_shift < 3.0 or response < 0.08:
+                log.debug("[CALIB] Amostra %d rejeitada: shift=%.1fpx conf=%.2f", i + 1, pixel_shift, response)
+                continue
+
+            samples.append(pixel_shift)
+            log.debug("[CALIB] Amostra %d: %.1fpx (conf=%.2f)", i + 1, pixel_shift, response)
+
+        if not samples:
+            log.warning("[CALIB] Todas as amostras rejeitadas — jogo em menu ou ecrã estático.")
             return None
 
-        if response < 0.08:
-            log.warning(
-                "[CALIB] Confiança %.2f insuficiente (frame muito uniforme). A usar fallback.",
-                response,
-            )
-            return None
+        # Mediana robusta a outliers
+        pixel_shift_med = sorted(samples)[len(samples) // 2]
+        px_per_mickey = pixel_shift_med / test_mickeys
 
-        px_per_mickey = pixel_shift / test_mickeys
         log.info(
-            "[CALIB] Auto-calibração: %d mickeys → %.1fpx → %.4f px/mickey (conf=%.2f)",
-            test_mickeys, pixel_shift, px_per_mickey, response,
+            "[CALIB] Auto-calibração: %d/%d amostras válidas | mediana=%.1fpx | %.4f px/mickey",
+            len(samples), n_samples, pixel_shift_med, px_per_mickey,
         )
         return px_per_mickey
 
     except AttributeError:
-        # cv2.phaseCorrelate não disponível nesta build de OpenCV
         log.warning("[CALIB] phaseCorrelate não disponível. A usar fallback.")
         return None
     except Exception as e:
         log.error("[CALIB] Erro na auto-calibração: %s", e)
         return None
+
 
 
 def detect_calibration(session_data: dict, sct, region: Optional[dict]) -> "CalibrationResult":
@@ -2522,20 +2532,22 @@ def main():
         with mss.mss() as _sct_calib:
             _region_calib = get_region()
             calib = detect_calibration(session_data, _sct_calib, _region_calib)
-        # cameraSensitivity do utilizador (slow/normal/fast) escala o MAX_AIM_STEP
-        # em vez do antigo YAW_COUNTS_PER_DEGREE, mantendo o aimbot calibrado mas ajustável
-        cam_sens = user_settings.get("cameraSensitivity", "normal")
-        sens_map = {"slow": 0.7, "normal": 1.0, "fast": 1.35}
-        sens_factor = sens_map.get(cam_sens, 1.0)
-        global MAX_AIM_STEP, UNSTICK_TURN_MICKEYS
-        MAX_AIM_STEP = int(round(120 * sens_factor))
+
+        # cameraSensitivity mapeia para o ganho do P-controller (AIMBOT_GAIN).
+        # slow/normal/fast controla quão rápido o bot "cola" no alvo — não o hard cap.
+        # MAX_AIM_STEP fica sempre em 120 (protecção anti-flick, não aggressividade).
+        cam_sens  = user_settings.get("cameraSensitivity", "normal")
+        gain_map  = {"slow": 0.25, "normal": 0.40, "fast": 0.60}
+        global AIMBOT_GAIN, UNSTICK_TURN_MICKEYS
+        AIMBOT_GAIN = gain_map.get(cam_sens, 0.40)
         UNSTICK_TURN_MICKEYS = int(round((UNSTICK_TURN_DEG / 360.0) * calib.mouse_360_counts))
         log.info(
-            "[INFO] Sensibilidade: %s (%.2fx) | MAX_AIM_STEP=%d | UNSTICK=%d mickeys",
-            cam_sens, sens_factor, MAX_AIM_STEP, UNSTICK_TURN_MICKEYS,
+            "[INFO] Sensibilidade: %s | AIMBOT_GAIN=%.2f | UNSTICK=%d mickeys | px/mickey=%.4f",
+            cam_sens, AIMBOT_GAIN, UNSTICK_TURN_MICKEYS, calib.pixels_per_mickey,
         )
     except Exception as e:
         log.error("[CALIB] Falha na calibração, a usar defaults: %s", e)
+
 
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
