@@ -220,34 +220,32 @@ YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
 FRAME_SCALE = 0.75             # Compressão equilibrada (75%) — economiza 44% de píxeis mantendo detalhes finos
 
 # ─── 2. DEADZONES DE MIRA & CONE DE MOVIMENTO ─────────────────────────────────
-# Ângulo abaixo do qual o rato não mexe - centro considerado "bom o suficiente"
-AIM_TOLERANCE_DEG = 2.5       # era 1.2° - elimina micro-tremores e hesitações
-
-# Cone angular para ATIVAR corrida (W + Shift) - alargado para não congelar no sítio
-SPRINT_CONE_DEG = 12.0        # era 6.0° - bot agora corre enquanto alinha suavemente
-
-# Cone para DESATIVAR corrida (histerese suave - previne ligar/desligar brusco)
+AIM_TOLERANCE_PX = 4          # Tolerância em píxeis absolutos — consistente em 1080p, 1440p, 4K
+SPRINT_CONE_DEG = 12.0
 SPRINT_RELEASE_CONE_DEG = 16.0
 
 # ─── 3. CALIBRAÇÃO DE CÂMARA & AIMBOT ─────────────────────────────────────────
-YAW_COUNTS_PER_DEGREE = 7.0   # Counts de rato por grau de yaw (calibrar por DPI/sens)
-BASE_FOV_16_9 = 75.0          # FOV horizontal base para ecrã 16:9
-MAX_AIM_STEP = 85             # Máximo de mickeys por ciclo de aimbot (anti-flick/sem sobressaltos)
+# Estes valores são substituídos em runtime por detect_calibration().
+# Os defaults aqui servem apenas como fallback se a calibração falhar completamente.
+MAX_AIM_STEP = 120             # Mickeys máximos por ciclo — hard cap anti-flick
+BASE_FOV_16_9 = 70.0          # FOV horizontal base em 16:9 (GTA V default)
 
-# ─── 4. VARRIMENTO 360° CONTÍNUO & EQUILIBRADO ──────────────────────────────
-# 3 viragens amplas de 135° (1.5x maiores que 90°) cobrindo 405° em menos ciclos:
-SEARCH_PATTERN_STEPS = [135.0, 135.0, 135.0]
-SCAN_CONFIRMATION_FRAMES = 2  # Apenas 2 frames limpos (~60ms) para máxima reatividade
-SWEEP_STEP_DELAY = 0.002      # Atraso ultra-rápido (2ms) por micro-passo (movimento imediato)
-RELOCATE_STEP_SEC = 0.45      # Duração (s) do avanço de reposicionamento se 360° não encontrar nada
+# ─── 4. VARRIMENTO 360° ────────────────────────────────────────────────────────
+# 4 viragens de 90° = cobertura exacta de 360° sem overlap (restaurado de v0.1.19)
+SEARCH_PATTERN_STEPS = [90.0, 90.0, 90.0, 90.0]
+SCAN_CONFIRMATION_FRAMES = 2
+SWEEP_STEP_DELAY = 0.002
+RELOCATE_STEP_SEC = 0.45
+COAST_DURATION = 0.35         # Segundos a manter sprint após perder alvo (restaurado de v0.1.19)
 
-# ─── 4.1 SISTEMA ANTI-STUCK & FILTROS GEOMÉTRICOS ─────────────────────────────
-STUCK_TIMEOUT_SEC = 60.0       # Segundos sem redução no OCR para disparar evasão
-UNSTICK_TURN_DEG = 150.0       # Viragem evasiva acordada (150°)
-UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
-HORIZON_CUT_RATIO = 0.0        # 0.0: Não descarta alvos no horizonte/distantes
-MIN_TARGET_SIZE_PX = 8         # Dimensão mínima em píxeis (elimina reflexos e luzes azuis distantes)
-MIN_TARGET_AREA_PX = 64        # Área mínima em píxeis² da bounding box do alvo
+# ─── 4.1 ANTI-STUCK & FILTROS GEOMÉTRICOS ─────────────────────────────────────
+STUCK_TIMEOUT_SEC = 60.0
+UNSTICK_TURN_DEG = 150.0
+# UNSTICK_TURN_MICKEYS é calculado em runtime após calibração
+UNSTICK_TURN_MICKEYS = 1050   # fallback: 150° × 7.0
+HORIZON_CUT_RATIO = 0.0
+MIN_TARGET_SIZE_PX = 8
+MIN_TARGET_AREA_PX = 64
 
 # ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
 CAPTURE_FPS = 30
@@ -317,8 +315,7 @@ ALL_CONTROL_KEYS = [
 ]
 
 SPAM_E_INTERVAL = 0.05        # Intervalo (s) entre cada toque de E (interação)
-BUNNY_HOP_DELAY_1 = 0.7       # Pausa (s) entre o 1.º e o 2.º salto (aterrar e correr um passo)
-BUNNY_HOP_DELAY_2 = 1.5       # Pausa (s) após o 2.º salto (reset obrigatório ao contador de quedas do FiveM)
+SPACE_JUMP_INTERVAL = 1.5     # Intervalo permissivo (s) entre saltos ao correr para a frente
 
 # ─── Registo / Logging Estruturado para o Wails ────────────────────────────────
 logging.basicConfig(
@@ -531,43 +528,44 @@ def smooth_mouse_turn(total_dx: int, steps: int = 4, delay_per_step: float = 0.0
 
 # ─── Geometria 3D Perspetiva & Aimbot ─────────────────────────────────────────
 
+def calculate_aimbot_mickeys(
+    target_x: float,
+    frame_w: int,
+    pixels_per_mickey: float,
+) -> int:
+    """
+    Pixel-to-mickey conversion. No DPI, no FOV, no degrees needed.
+    Works identically at 1080p, 1440p, 4K, ultrawide, any mouse.
+    """
+    if frame_w <= 0 or pixels_per_mickey <= 0:
+        return 0
+
+    center_x = frame_w / 2.0
+    pixel_offset = target_x - center_x
+
+    if abs(pixel_offset) <= AIM_TOLERANCE_PX:
+        return 0
+
+    raw = pixel_offset / pixels_per_mickey
+    return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, int(round(raw))))
+
+
+# Mantido para compatibilidade com telemetria (yaw_angle_deg nos eventos AIM_CORRECTION / TARGET_LOCKED)
 def screen_x_to_yaw_angle(
     target_x: float, frame_w: int, frame_h: int, base_fov_16_9: float = BASE_FOV_16_9
 ) -> float:
     if frame_w <= 0 or frame_h <= 0:
         return 0.0
-
     aspect_ratio = float(frame_w) / float(frame_h)
     base_aspect = 16.0 / 9.0
-
     half_fov_base_rad = math.radians(base_fov_16_9 / 2.0)
     tan_half_fov_h = (aspect_ratio / base_aspect) * math.tan(half_fov_base_rad)
-
     center_x = frame_w / 2.0
     u = (target_x - center_x) / center_x
-
     yaw_rad = math.atan(u * tan_half_fov_h)
     return math.degrees(yaw_rad)
 
 
-def calculate_aimbot_turn(
-    target_yaw_deg: float, yaw_counts_per_deg: float = YAW_COUNTS_PER_DEGREE
-) -> int:
-    abs_angle = abs(target_yaw_deg)
-    sign = 1.0 if target_yaw_deg > 0 else -1.0
-
-    if abs_angle < AIM_TOLERANCE_DEG:
-        return 0
-
-    if abs_angle < 4.0:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.60)
-    else:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.85)
-
-    mickeys = int(round(raw_mickeys))
-    return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, mickeys))
-
-# ─── Tracker de Alvos com Histerese (Sticky Target) ───────────────────────────
 
 @dataclass
 class TargetInfo:
@@ -645,6 +643,208 @@ class InferenceResult:
     frame_h: int
     timestamp: float
     frame_id: int
+
+
+
+@dataclass
+class CalibrationResult:
+    pixels_per_mickey: float   # px deslocados por mickey (aimbot)
+    mouse_360_counts:  int     # mickeys para 360° completo (sweeps)
+    fov_h_deg:         float
+    screen_w:          int
+    screen_h:          int
+    mouse_scale:       int     # sensibilidade lida do fivem.cfg
+    source:            str     # "auto_measured" | "dpi_override" | "formula_estimate"
+
+
+def _read_config_params() -> dict:
+    """Lê resolução, FOV e mouse_scale dos configs do GTA V / FiveM."""
+    params: Dict[str, Any] = {
+        "screen_w":    1920,
+        "screen_h":    1080,
+        "fov_h_deg":   70.0,
+        "mouse_scale": 30,
+    }
+
+    for xml_path in [
+        os.path.expandvars(r"%APPDATA%\CitizenFX\gta5_settings.xml"),
+        os.path.expandvars(r"%USERPROFILE%\Documents\Rockstar Games\GTA V\settings.xml"),
+    ]:
+        if not os.path.exists(xml_path):
+            continue
+        try:
+            root  = ET.parse(xml_path).getroot()
+            video = root.find("video")
+            if video is not None:
+                sw = video.find("ScreenWidth")
+                sh = video.find("ScreenHeight")
+                if sw is not None:
+                    params["screen_w"] = int(sw.get("value", 1920))
+                if sh is not None:
+                    params["screen_h"] = int(sh.get("value", 1080))
+            break
+        except Exception as e:
+            log.debug("[CALIB] Erro ao ler XML: %s", e)
+
+    # GTA V usa 70° em 16:9 e escala horizontalmente com o aspect ratio
+    aspect     = params["screen_w"] / max(1, params["screen_h"])
+    half_base  = math.radians(70.0 / 2.0)
+    tan_actual = (aspect / (16.0 / 9.0)) * math.tan(half_base)
+    params["fov_h_deg"] = round(math.degrees(2.0 * math.atan(tan_actual)), 2)
+
+    cfg_path = os.path.expandvars(r"%APPDATA%\CitizenFX\fivem.cfg")
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if "profile_mouseOnFootScale" in line:
+                        parts = line.strip().split('"')
+                        if len(parts) >= 4:
+                            params["mouse_scale"] = int(parts[3])
+                            break
+        except Exception as e:
+            log.debug("[CALIB] Erro ao ler fivem.cfg: %s", e)
+
+    return params
+
+
+def _pixels_per_mickey_from_formula(cfg: dict, dpi: int = 800) -> float:
+    """
+    Fallback quando a medição directa não é possível.
+    GTA_BASE_360: mickeys para 360° a 800 DPI com scale=100 (medido pela comunidade).
+    Scale é inverso: scale=30 → mais mickeys para a mesma rotação.
+    """
+    GTA_BASE_360 = 2000
+    mouse_360 = GTA_BASE_360 * (100.0 / max(1, cfg["mouse_scale"])) * (dpi / 800.0)
+    # px_per_mickey ≈ (degrees_per_mickey / fov_h) × screen_w, onde degrees_per_mickey = 360/mouse_360
+    return (360.0 / mouse_360 / cfg["fov_h_deg"]) * cfg["screen_w"]
+
+
+def auto_calibrate_pixels_per_mickey(
+    sct,
+    region:       dict,
+    test_mickeys: int   = 300,
+    wait_s:       float = 0.07,
+) -> Optional[float]:
+    """
+    Calibração por optical flow: envia test_mickeys, mede o deslocamento via phaseCorrelate.
+    Retorna px/mickey medido, ou None se o shift for insuficiente (menu, ecrã de loading).
+    """
+    try:
+        def grab_gray():
+            img = sct.grab(region)
+            raw = np.frombuffer(img.raw, dtype=np.uint8).reshape(img.height, img.width, 4)
+            bgr = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
+            return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+        f1 = grab_gray()
+
+        send_mouse_relative(test_mickeys, 0)
+        time.sleep(wait_s)
+
+        f2 = grab_gray()
+
+        # Restaurar câmara independentemente do resultado da medição
+        send_mouse_relative(-test_mickeys, 0)
+        time.sleep(wait_s)
+
+        (shift_x, _shift_y), response = cv2.phaseCorrelate(f1, f2)
+
+        # Mundo desloca-se para a esquerda quando rodamos para a direita
+        pixel_shift = abs(shift_x)
+
+        if pixel_shift < 3.0:
+            log.warning(
+                "[CALIB] Deslocamento %.1fpx insuficiente — jogo em menu ou ecrã estático. A usar fallback.",
+                pixel_shift,
+            )
+            return None
+
+        if response < 0.08:
+            log.warning(
+                "[CALIB] Confiança %.2f insuficiente (frame muito uniforme). A usar fallback.",
+                response,
+            )
+            return None
+
+        px_per_mickey = pixel_shift / test_mickeys
+        log.info(
+            "[CALIB] Auto-calibração: %d mickeys → %.1fpx → %.4f px/mickey (conf=%.2f)",
+            test_mickeys, pixel_shift, px_per_mickey, response,
+        )
+        return px_per_mickey
+
+    except AttributeError:
+        # cv2.phaseCorrelate não disponível nesta build de OpenCV
+        log.warning("[CALIB] phaseCorrelate não disponível. A usar fallback.")
+        return None
+    except Exception as e:
+        log.error("[CALIB] Erro na auto-calibração: %s", e)
+        return None
+
+
+def detect_calibration(session_data: dict, sct, region: Optional[dict]) -> "CalibrationResult":
+    """
+    Priority chain:
+    1. DPI manual em session_data.user_settings.mouseDpi
+    2. Auto-medição via phaseCorrelate (se jogo estiver carregado)
+    3. Fórmula com mouse_scale do fivem.cfg + DPI=800 assumido
+    """
+    cfg = _read_config_params()
+    user_settings = session_data.get("user_settings") or {}
+    dpi_override  = user_settings.get("mouseDpi") or user_settings.get("mouse_dpi")
+
+    px_per_mickey: float
+    source: str
+
+    if dpi_override and int(dpi_override) > 0:
+        dpi = int(dpi_override)
+        px_per_mickey = _pixels_per_mickey_from_formula(cfg, dpi=dpi)
+        source = "dpi_override"
+        log.info("[CALIB] DPI=%d definido pelo utilizador → %.4f px/mickey", dpi, px_per_mickey)
+
+    else:
+        log.info("[CALIB] A tentar auto-calibração por optical flow...")
+        measured = None
+        if region and region.get("width", 0) > 100:
+            measured = auto_calibrate_pixels_per_mickey(sct, region)
+
+        if measured is not None:
+            px_per_mickey = measured
+            source = "auto_measured"
+        else:
+            px_per_mickey = _pixels_per_mickey_from_formula(cfg, dpi=800)
+            source = "formula_estimate"
+            log.warning(
+                "[CALIB] A usar estimativa (scale=%d, DPI=800 assumido). "
+                "Para calibração exacta: define o DPI nas preferências.",
+                cfg["mouse_scale"],
+            )
+
+    # Derivar mouse_360_counts da medição (para os sweeps de 90°/150°)
+    # degrees_per_mickey = px_per_mickey × fov_h / screen_w  (aproximação linear)
+    # mouse_360_counts = 360 / degrees_per_mickey
+    fov  = cfg["fov_h_deg"]
+    sw   = cfg["screen_w"]
+    if px_per_mickey > 0 and fov > 0 and sw > 0:
+        mouse_360 = int(round(360.0 * sw / (px_per_mickey * fov)))
+    else:
+        mouse_360 = 6300
+
+    log.info(
+        "[CALIB] px/mickey=%.4f | mouse_360=%d | FOV=%.1f° | %dx%d | fonte=%s",
+        px_per_mickey, mouse_360, fov, sw, cfg["screen_h"], source,
+    )
+
+    return CalibrationResult(
+        pixels_per_mickey = px_per_mickey,
+        mouse_360_counts  = mouse_360,
+        fov_h_deg         = fov,
+        screen_w          = sw,
+        screen_h          = cfg["screen_h"],
+        mouse_scale       = cfg["mouse_scale"],
+        source            = source,
+    )
 
 
 @dataclass
@@ -780,6 +980,7 @@ _global_stop_reason = "SHUTDOWN"
 _goal_action_to_run: Optional[str] = None
 bot_active = threading.Event()
 is_moving_camera = threading.Event()
+is_sprinting = threading.Event()
 is_focus_paused = threading.Event()
 
 
@@ -890,6 +1091,7 @@ def execute_system_exit_action(action: str):
     log.info("[GOAL] Ação de saída solicitada: %s", action)
     stop_inputs_event.set()
     bot_active.clear()
+    is_sprinting.clear()
     release_all_keys()
 
     if action == "close_game":
@@ -1453,31 +1655,21 @@ def spam_e_key():
 
 def spam_space_key():
     """
-    Bunny hop seguro anti-tropeço FiveM:
-    Pressiona Espaço (1.º Salto) -> Espera 0.7s -> Pressiona Espaço (2.º Salto) -> Espera 1.5s -> Repete.
+    Salto simples e permissivo enquanto anda para a frente:
+    Pressiona Espaço apenas se estiver ativamente a andar para a frente (W + Shift),
+    com um intervalo de 1.5s para evitar quedas e ragdoll no FiveM.
     """
     while not shutdown_event.is_set() and not stop_inputs_event.is_set():
-        if bot_active.wait(timeout=0.1):
+        if is_sprinting.wait(timeout=0.1):
             if stop_inputs_event.is_set() or shutdown_event.is_set():
                 break
-            # 1.º Salto
-            tap_key(SCANCODE_SPACE, duration=0.03)
 
-            # Espera 0.7s entre o 1.º e o 2.º salto (tempo para aterrar e correr um passo)
-            t_end_1 = time.perf_counter() + BUNNY_HOP_DELAY_1
-            while time.perf_counter() < t_end_1 and bot_active.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
-                time.sleep(0.02)
+            if is_sprinting.is_set() and not is_focus_paused.is_set():
+                tap_key(SCANCODE_SPACE, duration=0.03)
 
-            if not bot_active.is_set() or shutdown_event.is_set() or stop_inputs_event.is_set():
-                continue
-
-            # 2.º Salto
-            tap_key(SCANCODE_SPACE, duration=0.03)
-
-            # Espera 1.5s obrigatório para reset ao contador de quedas do FiveM
-            t_end_2 = time.perf_counter() + BUNNY_HOP_DELAY_2
-            while time.perf_counter() < t_end_2 and bot_active.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
-                time.sleep(0.03)
+            t_end = time.perf_counter() + SPACE_JUMP_INTERVAL
+            while time.perf_counter() < t_end and is_sprinting.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
+                time.sleep(0.05)
 
 
 def mouse_move_thread():
@@ -1490,6 +1682,11 @@ def mouse_move_thread():
                 continue
 
             if cmd.is_sweep:
+                # Descarta sweeps stale que ficaram na queue antes de entrar em TRACKING.
+                # Segunda linha de defesa (a primeira é o flush em control_thread).
+                if bot_active.is_set():
+                    continue
+
                 is_moving_camera.set()
                 t_sweep_start = time.perf_counter()
                 smooth_mouse_turn(cmd.delta_mickeys, steps=4, delay_per_step=SWEEP_STEP_DELAY)
@@ -1799,10 +1996,13 @@ def inference_thread(model):
             if time.perf_counter() - data.timestamp > FRAME_STALE_SEC:
                 continue
 
-            # Passagem direta para o blobFromImage (redimensionamento único para 640x640, poupa 2.3ms de CPU por frame)
             orig_h, orig_w = data.frame.shape[:2]
+            scale = FRAME_SCALE
+            small_frame = cv2.resize(
+                data.frame, (0, 0), fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR
+            )
             raw_detections = model.predict_raw(
-                data.frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=1.0
+                small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
             )
 
             best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
@@ -1824,15 +2024,20 @@ def inference_thread(model):
             time.sleep(0.01)
 
 
-def control_thread(target_window: int = 0):
+def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] = None):
     state = "SEARCHING"
     search_step_index = 0
     clean_frames_count = 0
+    coast_start_time = 0.0
     sprinting_active = False
     last_aim_log_time = 0.0
     last_focus_check_time = 0.0
     is_paused_focus = False
     target: Optional[TargetInfo] = None
+
+    # Calibração com fallback seguro se não foi fornecida
+    px_per_mickey  = calib.pixels_per_mickey if calib else 0.10
+    mouse_360      = calib.mouse_360_counts  if calib else 6300
 
     def set_sprint(enable: bool):
         nonlocal sprinting_active
@@ -1840,11 +2045,13 @@ def control_thread(target_window: int = 0):
             send_keyboard(SCANCODE_W, is_release=False)
             send_keyboard(SCANCODE_LSHIFT, is_release=False)
             sprinting_active = True
+            is_sprinting.set()
             emit_event("SPRINT_START", {"yaw_deg": round(target.yaw_angle_deg, 1) if target else 0.0})
         elif not enable and sprinting_active:
             send_keyboard(SCANCODE_W, is_release=True)
             send_keyboard(SCANCODE_LSHIFT, is_release=True)
             sprinting_active = False
+            is_sprinting.clear()
             emit_event("SPRINT_END", {})
 
     while not shutdown_event.is_set() and not stop_inputs_event.is_set():
@@ -1853,7 +2060,6 @@ def control_thread(target_window: int = 0):
                 break
             now = time.perf_counter()
 
-            # ─── VERIFICAÇÃO DE FOCO (PAUSA NO ALT-TAB OBRIGATÓRIA) ───────────
             if target_window > 0:
                 if (now - last_focus_check_time) >= 0.10:
                     last_focus_check_time = now
@@ -1896,7 +2102,6 @@ def control_thread(target_window: int = 0):
                 time.sleep(0.08)
                 continue
 
-            # ─── VERIFICAÇÃO DE MANOBRA ANTI-STUCK (WATCHDOG OCR 60s) ────────
             if unstick_requested.is_set():
                 unstick_requested.clear()
                 log.info("[ANTI-STUCK] Inatividade de 60s detetada pelo OCR! A virar %+.0f° para descolar...", UNSTICK_TURN_DEG)
@@ -1940,9 +2145,21 @@ def control_thread(target_window: int = 0):
                 if state != "TRACKING":
                     state = "TRACKING"
                     search_step_index = 0
+
+                    # Flush de sweeps pendentes na queue — elimina flicks ao entrar em TRACKING
+                    flushed = 0
+                    while not move_queue.empty():
+                        try:
+                            move_queue.get_nowait()
+                            flushed += 1
+                        except queue.Empty:
+                            break
+                    if flushed:
+                        log.debug("[CTRL] %d sweep(s) stale descartados ao entrar em TRACKING", flushed)
+
                     emit_event("TARGET_LOCKED", {
                         "confidence": round(target.confidence, 3),
-                        "yaw_deg": round(target.yaw_angle_deg, 1),
+                        "yaw_deg":    round(target.yaw_angle_deg, 1),
                     })
                     log.info(
                         "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) - A iniciar aproximação...",
@@ -1952,8 +2169,8 @@ def control_thread(target_window: int = 0):
 
                 bot_active.set()
 
-                turn_mickeys = calculate_aimbot_turn(
-                    target.yaw_angle_deg, YAW_COUNTS_PER_DEGREE
+                turn_mickeys = calculate_aimbot_mickeys(
+                    target.target_x, res.frame_w, px_per_mickey
                 )
                 if turn_mickeys != 0:
                     try:
@@ -1970,24 +2187,28 @@ def control_thread(target_window: int = 0):
                         })
                         last_aim_log_time = now
 
-                # Gating de movimento com histerese:
-                # Se desvio <= SPRINT_CONE_DEG (12.0°), ativa corrida W + Shift.
-                # Só desativa se afastar para além de SPRINT_RELEASE_CONE_DEG (16.0°),
-                # eliminando paragens bruscas e hesitações contínuas quando o alvo está quase alinhado.
+                # Histerese no sprint: ativa dentro do cone, desativa só fora do cone alargado
                 if abs(target.yaw_angle_deg) <= SPRINT_CONE_DEG:
                     set_sprint(True)
                 elif abs(target.yaw_angle_deg) > SPRINT_RELEASE_CONE_DEG:
                     set_sprint(False)
 
             else:
+                # COASTING restaurado de v0.1.19: mantém sprint 0.35s após perder alvo
                 if state == "TRACKING":
-                    state = "SEARCHING"
-                    set_sprint(False)
-                    bot_active.clear()
-                    clean_frames_count = 0
-                    search_step_index = 0
+                    state = "COASTING"
+                    coast_start_time = now
                     emit_event("TARGET_LOST", {})
-                    log.info("[INFO] Alvo recolhido / perdido. A iniciar varrimento 360° imediato...")
+                    log.info("[INFO] Ponto recolhido. A manter avanço %.2fs...", COAST_DURATION)
+
+                if state == "COASTING":
+                    if (now - coast_start_time) > COAST_DURATION:
+                        state = "SEARCHING"
+                        set_sprint(False)
+                        bot_active.clear()
+                        clean_frames_count = 0
+                        search_step_index = 0
+                        log.info("[INFO] A iniciar varrimento 360°...")
 
                 if state == "SEARCHING":
                     if is_moving_camera.is_set():
@@ -1997,13 +2218,13 @@ def control_thread(target_window: int = 0):
 
                     if clean_frames_count >= SCAN_CONFIRMATION_FRAMES:
                         step_angle_deg = SEARCH_PATTERN_STEPS[search_step_index]
-                        step_mickeys = int(round(step_angle_deg * YAW_COUNTS_PER_DEGREE))
+                        step_mickeys   = int(round((step_angle_deg / 360.0) * mouse_360))
 
                         emit_event("SWEEP_START", {
-                            "step": search_step_index + 1,
+                            "step":        search_step_index + 1,
                             "total_steps": len(SEARCH_PATTERN_STEPS),
-                            "angle_deg": step_angle_deg,
-                            "mickeys": step_mickeys,
+                            "angle_deg":   step_angle_deg,
+                            "mickeys":     step_mickeys,
                         })
 
                         log.info(
@@ -2025,8 +2246,6 @@ def control_thread(target_window: int = 0):
                         search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
                         clean_frames_count = 0
 
-                        # Se completou os 4 quadrantes (360° completos) e não encontrou alvos:
-                        # Avança ligeiramente para cobrir nova área de terreno
                         if search_step_index == 0:
                             log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área...")
                             emit_event("SWEEP_RELOCATE", {})
@@ -2043,8 +2262,8 @@ def control_thread(target_window: int = 0):
 
     set_sprint(False)
     bot_active.clear()
+    is_sprinting.clear()
     release_all_keys()
-
 
 
 _SOUND_CACHE: Dict[str, bytes] = {}
@@ -2291,24 +2510,37 @@ def main():
 
     user_settings = session_data.get("user_settings") or {}
 
-    # 1. Configurar Sensibilidade da Câmara
-    cam_sens = user_settings.get("cameraSensitivity", "normal")
-    sens_map = {"slow": 0.7, "normal": 1.0, "fast": 1.35}
-    sens_factor = sens_map.get(cam_sens, 1.0)
-    global YAW_COUNTS_PER_DEGREE, UNSTICK_TURN_MICKEYS
-    YAW_COUNTS_PER_DEGREE = round(7.0 * sens_factor, 3)
-    UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
-    log.info("[INFO] Sensibilidade da câmara: %s (%.2fx | %.1f counts/deg)", cam_sens, sens_factor, YAW_COUNTS_PER_DEGREE)
-
-    # 2. Configurar Tecla de Paragem
+    # Tecla de paragem
     emergency_key = user_settings.get("emergencyKey", "Q")
     vk_stop, stop_key_name = parse_virtual_key(emergency_key)
     log.info("[INFO] Tecla de paragem de emergência: %s", stop_key_name)
 
+    # Calibração de rato — antes de iniciar as threads
+    print("[LOADING] A calibrar sensibilidade do rato...", flush=True)
+    calib: Optional[CalibrationResult] = None
+    try:
+        with mss.mss() as _sct_calib:
+            _region_calib = get_region()
+            calib = detect_calibration(session_data, _sct_calib, _region_calib)
+        # cameraSensitivity do utilizador (slow/normal/fast) escala o MAX_AIM_STEP
+        # em vez do antigo YAW_COUNTS_PER_DEGREE, mantendo o aimbot calibrado mas ajustável
+        cam_sens = user_settings.get("cameraSensitivity", "normal")
+        sens_map = {"slow": 0.7, "normal": 1.0, "fast": 1.35}
+        sens_factor = sens_map.get(cam_sens, 1.0)
+        global MAX_AIM_STEP, UNSTICK_TURN_MICKEYS
+        MAX_AIM_STEP = int(round(120 * sens_factor))
+        UNSTICK_TURN_MICKEYS = int(round((UNSTICK_TURN_DEG / 360.0) * calib.mouse_360_counts))
+        log.info(
+            "[INFO] Sensibilidade: %s (%.2fx) | MAX_AIM_STEP=%d | UNSTICK=%d mickeys",
+            cam_sens, sens_factor, MAX_AIM_STEP, UNSTICK_TURN_MICKEYS,
+        )
+    except Exception as e:
+        log.error("[CALIB] Falha na calibração, a usar defaults: %s", e)
+
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
-        threading.Thread(target=control_thread, args=(target_window,), daemon=True, name="control"),
+        threading.Thread(target=control_thread, args=(target_window, calib), daemon=True, name="control"),
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
@@ -2400,6 +2632,7 @@ def main():
             emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
             stop_inputs_event.set()
             bot_active.clear()
+            is_sprinting.clear()
             release_all_keys()
             log.info("[INFO] Agente terminado e todas as teclas libertadas.")
 
