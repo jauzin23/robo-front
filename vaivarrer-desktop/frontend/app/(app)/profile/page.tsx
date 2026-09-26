@@ -40,7 +40,6 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [username, setUsername] = useState("");
-  const [discordId, setDiscordId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState("v1.0.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -57,7 +56,6 @@ export default function ProfilePage() {
       .then((me) => {
         setPerfil(me);
         setUsername(me.nome_utilizador || "");
-        setDiscordId(me.discord_id || "");
         setLoading(false);
       })
       .catch(() => {
@@ -125,7 +123,6 @@ export default function ProfilePage() {
     try {
       const updated = await clienteAtualizarPerfil({
         nome_utilizador: cleanUsername,
-        discord_id: discordId.trim() || null,
       });
       setPerfil((prev) => ({ ...(prev ?? updated), ...updated }));
       try {
@@ -157,8 +154,7 @@ export default function ProfilePage() {
           : (perfil?.chave_tipo ?? "Padrão");
 
   const isProfileUnchanged =
-    username === (perfil?.nome_utilizador || "") &&
-    discordId === (perfil?.discord_id || "");
+    username.trim() === (perfil?.nome_utilizador || "");
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-8">
@@ -226,24 +222,6 @@ export default function ProfilePage() {
                 {formError}
               </p>
             )}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="profile-discord" className="text-xs font-medium text-foreground">
-              ID do Discord
-            </label>
-            <Input
-              id="profile-discord"
-              value={discordId}
-              onChange={(e) => setDiscordId(e.target.value)}
-              placeholder="Ex: 345678901234567890"
-              className="text-xs h-9 font-mono"
-              disabled={loading}
-              aria-describedby="discord-helper"
-            />
-            <p id="discord-helper" className="text-xs text-muted-foreground">
-              Utilizado para receber capturas de ecrã e relatórios de conclusão por mensagem direta.
-            </p>
           </div>
 
           <div className="flex justify-end pt-2">

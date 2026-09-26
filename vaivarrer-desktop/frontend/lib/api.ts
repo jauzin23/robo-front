@@ -428,8 +428,7 @@ export async function clienteMe(forceRefresh = false): Promise<ClientePerfil> {
 }
 
 export async function clienteAtualizarPerfil(input: {
-  nome_utilizador?: string;
-  discord_id?: string | null;
+  nome_utilizador: string;
 }) {
   const r = await withClientAuth("/cliente/perfil", {
     method: "PATCH",
