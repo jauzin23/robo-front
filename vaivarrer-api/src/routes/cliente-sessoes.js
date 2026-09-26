@@ -313,7 +313,6 @@ export function clienteSessoesRoutes({ db }) {
             actionsDone: actions_done || 0,
             remaining: remaining ?? 0,
             durationSec: duration_seconds || 0,
-            exitAction: exit_action || "Paragem do Agente",
             imageBuffer,
           });
         }
