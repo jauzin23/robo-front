@@ -19,7 +19,7 @@ type UserSettings struct {
 	EmergencyKey      string `json:"emergencyKey"`      // "Q"
 	GoalType          string `json:"goalType"`          // "none", "complete", "stop_at_one", "count", "remaining"
 	GoalValue         int    `json:"goalValue"`         // meta numérica (ex: 50 cócós ou parar em X)
-	GoalAction        string `json:"goalAction"`        // "close_game", "f8_quit", "shutdown_pc", "suspend_pc", "lock_windows", "stop_agent"
+	GoalAction        string `json:"goalAction"`        // "f8_quit", "shutdown_pc", "lock_windows", "stop_agent"
 	NotifyDiscord     bool   `json:"notifyDiscord"`     // enviar printscreen e resumo por DM
 }
 
@@ -81,7 +81,7 @@ func (s *Service) load() {
 	if s.data.Settings.GoalType == "" {
 		s.data.Settings.GoalType = "complete"
 	}
-	if s.data.Settings.GoalAction == "" {
+	if s.data.Settings.GoalAction == "" || s.data.Settings.GoalAction == "close_game" || s.data.Settings.GoalAction == "suspend_pc" {
 		s.data.Settings.GoalAction = "f8_quit"
 	}
 }
@@ -145,7 +145,7 @@ func (s *Service) UpdateSettings(settings UserSettings) {
 	if settings.GoalType == "" {
 		settings.GoalType = "complete"
 	}
-	if settings.GoalAction == "" {
+	if settings.GoalAction == "" || settings.GoalAction == "close_game" || settings.GoalAction == "suspend_pc" {
 		settings.GoalAction = "f8_quit"
 	}
 	s.data.Settings = settings

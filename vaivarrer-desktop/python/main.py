@@ -238,7 +238,6 @@ MAX_AIM_STEP = 85             # Máximo de mickeys por ciclo de aimbot (anti-fli
 # 3 viragens amplas de 135° (1.5x maiores que 90°) cobrindo 405° em menos ciclos:
 SEARCH_PATTERN_STEPS = [135.0, 135.0, 135.0]
 SCAN_CONFIRMATION_FRAMES = 2  # Apenas 2 frames limpos (~60ms) para máxima reatividade
-COAST_DURATION = 0.35         # 350ms pós-recolha para garantir que o boneco chega ao ponto e recolhe no E
 SWEEP_STEP_DELAY = 0.002      # Atraso ultra-rápido (2ms) por micro-passo (movimento imediato)
 RELOCATE_STEP_SEC = 0.45      # Duração (s) do avanço de reposicionamento se 360° não encontrar nada
 
@@ -277,10 +276,12 @@ SCANCODE_LCONTROL = 0x1D
 SCANCODE_LALT = 0x38
 SCANCODE_ENTER = 0x1C
 SCANCODE_F8 = 0x42
+SCANCODE_BACK = 0x0E
 
 VK_RETURN = 0x0D
 VK_ESCAPE = 0x1B
 VK_SPACE = 0x20
+VK_BACK = 0x08
 VK_SHIFT = 0x10
 VK_LSHIFT = 0xA0
 VK_RSHIFT = 0xA1
@@ -305,7 +306,6 @@ ALL_CONTROL_KEYS = [
     (VK_S, SCANCODE_S),
     (VK_D, SCANCODE_D),
     (VK_E, SCANCODE_E),
-    (VK_Q, SCANCODE_Q),
     (VK_SPACE, SCANCODE_SPACE),
     (VK_SHIFT, SCANCODE_LSHIFT),
     (VK_LSHIFT, SCANCODE_LSHIFT),
@@ -314,9 +314,6 @@ ALL_CONTROL_KEYS = [
     (VK_LCONTROL, SCANCODE_LCONTROL),
     (VK_MENU, SCANCODE_LALT),
     (VK_LMENU, SCANCODE_LALT),
-    (VK_RETURN, SCANCODE_ENTER),
-    (VK_F8, SCANCODE_F8),
-    (VK_ESCAPE, SCANCODE_ESCAPE),
 ]
 
 SPAM_E_INTERVAL = 0.05        # Intervalo (s) entre cada toque de E (interação)
@@ -426,10 +423,29 @@ def send_keyboard(scancode: int, is_release: bool = False):
     ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
 
 
+def send_keyboard_vk_scan(vk: int, scancode: int, is_release: bool = False):
+    """Envia evento de teclado único com Virtual Key e Hardware Scancode combinados sem duplicação."""
+    flags = 0
+    if is_release:
+        flags |= KEYEVENTF_KEYUP
+    extra = ctypes.c_ulong(0)
+    ii_ = Input_I()
+    ii_.ki = KeyBdInput(vk, scancode, flags, 0, ctypes.pointer(extra))
+    x = Input(ctypes.c_ulong(INPUT_KEYBOARD), ii_)
+    ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+
+
 def tap_key(scancode: int, duration: float = 0.02):
     send_keyboard(scancode, is_release=False)
     time.sleep(duration)
     send_keyboard(scancode, is_release=True)
+
+
+def tap_key_vk_scan(vk: int, scancode: int, duration: float = 0.05):
+    """Pressiona e liberta tecla sincronizada via SendInput único (compatível com motor 3D e CEF)."""
+    send_keyboard_vk_scan(vk, scancode, is_release=False)
+    time.sleep(duration)
+    send_keyboard_vk_scan(vk, scancode, is_release=True)
 
 
 def release_all_keys():
@@ -449,18 +465,8 @@ def release_all_keys():
 
 
 def tap_key_robust(vk: int, scancode: int, duration: float = 0.05):
-    """
-    Pressiona e liberta uma tecla enviando sinal de hardware (SendInput) e virtual (keybd_event).
-    Garante deteção fiável tanto em janelas de jogos 3D como na consola CEF do FiveM.
-    """
-    try:
-        send_keyboard(scancode, is_release=False)
-        ctypes.windll.user32.keybd_event(vk, scancode, 0, 0)
-        time.sleep(duration)
-        ctypes.windll.user32.keybd_event(vk, scancode, KEYEVENTF_KEYUP, 0)
-        send_keyboard(scancode, is_release=True)
-    except Exception as e:
-        log.warning("[AVISO] Falha ao enviar tecla VK 0x%02X / Scan 0x%02X: %s", vk, scancode, e)
+    """Pressiona e liberta tecla de forma robusta e limpa."""
+    tap_key_vk_scan(vk, scancode, duration=duration)
 
 
 def force_foreground_window(hwnd: int):
@@ -771,6 +777,7 @@ shutdown_event = threading.Event()
 stop_inputs_event = threading.Event()
 _target_game_window: int = 0
 _global_stop_reason = "SHUTDOWN"
+_goal_action_to_run: Optional[str] = None
 bot_active = threading.Event()
 is_moving_camera = threading.Event()
 is_focus_paused = threading.Event()
@@ -851,43 +858,70 @@ def evict_resources_from_ram():
     gc.collect()
 
 
+def kill_game_processes(hwnd: int = 0):
+    """
+    Termina imediatamente todos os processos do FiveM e GTA V com máxima robustez.
+    Se o HWND for fornecido, encerra o processo alvo diretamente por PID.
+    """
+    try:
+        if hwnd and win32gui.IsWindow(hwnd):
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid > 0:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+            except Exception:
+                pass
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "GTA5.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
+    except Exception as e:
+        log.error("[GOAL_ERROR] Falha ao terminar processos: %s", e)
+
+
 def execute_system_exit_action(action: str):
     """
     Executa a ação de saída configurada pelo utilizador com máxima fiabilidade e sem ruído.
+    Garante execução completa na thread principal, sem interferência de listeners de teclas.
     """
+    global _target_game_window
+    if not action:
+        return
     log.info("[GOAL] Ação de saída solicitada: %s", action)
+    stop_inputs_event.set()
+    bot_active.clear()
+    release_all_keys()
+
     if action == "close_game":
         try:
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM.exe"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/IM", "GTA5.exe"], capture_output=True)
+            log.info("[GOAL] A forçar encerramento dos processos do FiveM / GTA V...")
+            kill_game_processes(_target_game_window)
+            log.info("[GOAL] Processos do FiveM / GTA V encerrados com sucesso.")
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao terminar processos do jogo: %s", e)
     elif action == "f8_quit":
         try:
             log.info("[GOAL] A executar saída limpa via consola F8 do FiveM...")
             # 1. Garantir paragem de inputs e libertação total de teclas
-            stop_inputs_event.set()
-            bot_active.clear()
-            release_all_keys()
             time.sleep(0.3)
 
-            # 2. Trazer a janela do FiveM para primeiro plano se conhecida
-            global _target_game_window
-            if _target_game_window:
+            # 2. Localizar e trazer a janela do FiveM para primeiro plano se conhecida
+            if not _target_game_window or not win32gui.IsWindow(_target_game_window):
+                _target_game_window = find_game_window()
+            if _target_game_window and win32gui.IsWindow(_target_game_window):
                 force_foreground_window(_target_game_window)
-                time.sleep(0.3)
+                time.sleep(0.35)
 
             # 3. Pressionar F8 para abrir a consola CEF do FiveM
-            tap_key_robust(VK_F8, SCANCODE_F8, duration=0.08)
+            tap_key_vk_scan(VK_F8, SCANCODE_F8, duration=0.08)
 
-            # 4. Aguardar que a consola CEF do FiveM abra e ganhe foco no campo de texto (~0.75s)
-            time.sleep(0.75)
+            # 4. Aguardar que a consola CEF do FiveM abra e ganhe foco no campo de texto (~0.85s)
+            time.sleep(0.85)
 
-            # 5. Garantir que nenhuma tecla modificadora (Shift/Ctrl/Alt) ficou presa
-            release_all_keys()
-            time.sleep(0.05)
+            # 5. Limpar qualquer texto residual que possa estar no campo de input da consola
+            for _ in range(5):
+                tap_key_vk_scan(VK_BACK, SCANCODE_BACK, duration=0.03)
+                time.sleep(0.03)
 
             # 6. Digitar 'quit' com Virtual Keys e Scancodes sincronizados (sem conflitos)
             for vk, sc in (
@@ -896,43 +930,52 @@ def execute_system_exit_action(action: str):
                 (VK_I, SCANCODE_I),
                 (VK_T, SCANCODE_T),
             ):
-                tap_key_robust(vk, sc, duration=0.05)
+                tap_key_vk_scan(vk, sc, duration=0.04)
                 time.sleep(0.06)
 
             # 7. Pausa para o CEF registar o texto completo no input antes do Enter
-            time.sleep(0.25)
+            time.sleep(0.2)
 
             # 8. Pressionar Enter robusto (VK_RETURN + SCANCODE_ENTER)
-            tap_key_robust(VK_RETURN, SCANCODE_ENTER, duration=0.08)
-            time.sleep(0.5)
+            tap_key_vk_scan(VK_RETURN, SCANCODE_ENTER, duration=0.06)
+            time.sleep(0.4)
             # Segundo toque no Enter de confirmação caso o primeiro tenha coincidido com transição de foco
-            tap_key_robust(VK_RETURN, SCANCODE_ENTER, duration=0.08)
+            tap_key_vk_scan(VK_RETURN, SCANCODE_ENTER, duration=0.06)
 
-            # 9. Aguardar encerramento natural do FiveM
-            time.sleep(2.5)
+            # 9. Aguardar encerramento natural do FiveM (até 4.0s)
+            closed = False
+            t_end = time.perf_counter() + 4.0
+            while time.perf_counter() < t_end:
+                if _target_game_window and not win32gui.IsWindow(_target_game_window):
+                    closed = True
+                    break
+                time.sleep(0.3)
 
             # 10. Fallback de segurança se o FiveM ainda permanecer aberto
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
+            if not closed:
+                log.info("[GOAL] FiveM ainda em execução após F8 quit. A aplicar encerramento de segurança (taskkill)...")
+                kill_game_processes(_target_game_window)
+            else:
+                log.info("[GOAL] FiveM encerrado com sucesso via consola F8.")
         except Exception as e:
             log.error("[GOAL_ERROR] Falha no comando f8_quit: %s", e)
-            try:
-                subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
-                subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
-            except Exception:
-                pass
+            kill_game_processes(_target_game_window)
     elif action == "shutdown_pc":
         try:
+            log.info("[GOAL] A agendar encerramento do computador...")
             subprocess.run(["shutdown", "/s", "/t", "10", "/c", "VaiVarrer: Meta atingida. O computador vai desligar."], capture_output=True)
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao agendar encerramento do PC: %s", e)
     elif action == "suspend_pc":
         try:
+            log.info("[GOAL] A colocar o computador em suspensão...")
+            time.sleep(0.5)
             ctypes.windll.PowrProf.SetSuspendState(0, 1, 0)
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao suspender PC: %s", e)
     elif action == "lock_windows":
         try:
+            log.info("[GOAL] A bloquear sessão do Windows...")
             ctypes.windll.user32.LockWorkStation()
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao bloquear sessão do Windows: %s", e)
@@ -1537,7 +1580,9 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     user_settings = (session_data or {}).get("user_settings") or {}
     goal_type = user_settings.get("goalType", "complete")
     goal_value = int(user_settings.get("goalValue", 0) or 0)
-    goal_action = user_settings.get("goalAction", "close_game")
+    goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+    if goal_action in ("close_game", "suspend_pc"):
+        goal_action = "f8_quit"
     notify_discord = bool(user_settings.get("notifyDiscord", True))
     api_url = (session_data or {}).get("api_url", "")
     session_id = (session_data or {}).get("session_id", "")
@@ -1660,7 +1705,10 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
                 print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
 
-                # 1. Travar IMEDIATAMENTE todas as threads de input e libertar todas as teclas
+                # 1. Definir imediatamente o estado global de meta e travar inputs
+                global _global_stop_reason, _goal_action_to_run
+                _global_stop_reason = f"GOAL_{goal_reason}"
+                _goal_action_to_run = goal_action
                 stop_inputs_event.set()
                 bot_active.clear()
                 release_all_keys()
@@ -1712,15 +1760,11 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 ocr_engine = None
                 evict_resources_from_ram()
 
-                # 5. Emitir som triunfal de meta e executar ação de saída do SO configurada
+                # 5. Emitir som triunfal de meta
                 notify_sound("goal", block=True)
                 time.sleep(0.1)
 
-                execute_system_exit_action(goal_action)
-
-                # 6. Definir razão global e disparar encerramento do processo principal
-                global _global_stop_reason
-                _global_stop_reason = f"GOAL_{goal_reason}"
+                # 6. Despertar a thread principal para executar a ação de saída configurada
                 shutdown_event.set()
                 break
 
@@ -1784,7 +1828,6 @@ def control_thread(target_window: int = 0):
     state = "SEARCHING"
     search_step_index = 0
     clean_frames_count = 0
-    coast_start_time = 0.0
     sprinting_active = False
     last_aim_log_time = 0.0
     last_focus_check_time = 0.0
@@ -1938,19 +1981,13 @@ def control_thread(target_window: int = 0):
 
             else:
                 if state == "TRACKING":
-                    state = "COASTING"
-                    coast_start_time = now
+                    state = "SEARCHING"
+                    set_sprint(False)
+                    bot_active.clear()
+                    clean_frames_count = 0
+                    search_step_index = 0
                     emit_event("TARGET_LOST", {})
-                    log.info("[INFO] Ponto recolhido. A manter avanço temporário...")
-
-                if state == "COASTING":
-                    if (now - coast_start_time) > COAST_DURATION:
-                        state = "SEARCHING"
-                        set_sprint(False)
-                        bot_active.clear()
-                        clean_frames_count = 0
-                        search_step_index = 0
-                        log.info("[INFO] A iniciar varrimento 360° contínuo...")
+                    log.info("[INFO] Alvo recolhido / perdido. A iniciar varrimento 360° imediato...")
 
                 if state == "SEARCHING":
                     if is_moving_camera.is_set():
@@ -2128,14 +2165,23 @@ def notify_sound(event_type: str, block: bool = False):
         threading.Thread(target=_play_internal, daemon=True, name=f"notify_sound_{event_type}").start()
 
 
+RESERVED_EMERGENCY_KEYS = {
+    "W", "A", "S", "D", "E", "SPACE", "SHIFT", "LSHIFT", "RSHIFT",
+    "CONTROL", "CTRL", "ALT", "TAB", "ENTER", "RETURN", "ESCAPE", "ESC", "F8"
+}
+
+
 def parse_virtual_key(key_str: str) -> Tuple[int, str]:
     """Converte nome de tecla legível para código de tecla virtual (VK_*) do Windows."""
     if not key_str:
         return 0x51, "Q"
     clean = str(key_str).strip().upper()
+    if clean in RESERVED_EMERGENCY_KEYS:
+        log.warning("[AVISO] Tecla de emergência '%s' é reservada para operação do bot. A usar 'Q'.", clean)
+        return 0x51, "Q"
     if clean.startswith("F") and clean[1:].isdigit():
         fn_num = int(clean[1:])
-        if 1 <= fn_num <= 12:
+        if 1 <= fn_num <= 12 and fn_num != 8:
             return 0x70 + (fn_num - 1), clean
     if len(clean) == 1:
         code = ord(clean)
@@ -2156,6 +2202,7 @@ def parse_virtual_key(key_str: str) -> Tuple[int, str]:
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
 
 def main():
+    global _active_model, _target_game_window, _global_stop_reason, _goal_action_to_run, _is_clean_shutdown
     set_dpi_awareness()
     set_high_res_timer()
 
@@ -2309,11 +2356,15 @@ def main():
     print("[SUCESSO] Agente ativo e a monitorizar", flush=True)
     notify_sound("start")
 
-    global _global_stop_reason
     _global_stop_reason = "SHUTDOWN"
     try:
         user32 = ctypes.windll.user32
         while not shutdown_event.is_set():
+            # A tecla de paragem não deve ser processada se os inputs foram interrompidos ou se a meta foi alcançada
+            if stop_inputs_event.is_set() or _global_stop_reason.startswith("GOAL_"):
+                time.sleep(0.05)
+                continue
+
             # A tecla de paragem configurada (ex: Q) NÃO deve funcionar quando o bot está pausado (Alt-Tab)
             # ou quando a janela do FiveM não é a janela em foco ativo no Windows.
             if not is_focus_paused.is_set():
@@ -2328,27 +2379,38 @@ def main():
                     notify_sound("stop")
                     log.info("[INFO] Tecla %s premida no jogo - a encerrar bot...", stop_key_name)
                     _global_stop_reason = f"USER_KEY_{stop_key_name}"
+                    _goal_action_to_run = None
                     shutdown_event.set()
                     break
             time.sleep(0.05)
     except KeyboardInterrupt:
         _global_stop_reason = "KEYBOARD_INTERRUPT"
+        _goal_action_to_run = None
         shutdown_event.set()
     finally:
-        if not _global_stop_reason.startswith("USER_KEY_") and not _global_stop_reason.startswith("GOAL_"):
-            notify_sound("stop")
-        global _is_clean_shutdown
-        _is_clean_shutdown = True
-        actions_done = 0
-        init_act = shared_ocr_state.get("initial_actions")
-        last_act = shared_ocr_state.get("last_actions")
-        if init_act is not None and last_act is not None and init_act >= last_act:
-            actions_done = max(0, int(init_act - last_act))
-        emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
-        stop_inputs_event.set()
-        bot_active.clear()
-        release_all_keys()
-        log.info("[INFO] Agente terminado e todas as teclas libertadas.")
+        try:
+            if not _global_stop_reason.startswith("USER_KEY_") and not _global_stop_reason.startswith("GOAL_"):
+                notify_sound("stop")
+            _is_clean_shutdown = True
+            actions_done = 0
+            init_act = shared_ocr_state.get("initial_actions")
+            last_act = shared_ocr_state.get("last_actions")
+            if init_act is not None and last_act is not None and init_act >= last_act:
+                actions_done = max(0, int(init_act - last_act))
+            emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
+            stop_inputs_event.set()
+            bot_active.clear()
+            release_all_keys()
+            log.info("[INFO] Agente terminado e todas as teclas libertadas.")
+
+            # Execução segura da ação de saída configurada (na thread principal, imune a interferências de teclas)
+            if _goal_action_to_run:
+                try:
+                    execute_system_exit_action(_goal_action_to_run)
+                except Exception as e:
+                    log.error("[GOAL_ERROR] Falha ao executar ação de encerramento '%s': %s", _goal_action_to_run, e)
+        except Exception as e:
+            log.error("[FATAL_SHUTDOWN_ERROR] Erro no encerramento: %s", e)
     sys.exit(0)
 
 
