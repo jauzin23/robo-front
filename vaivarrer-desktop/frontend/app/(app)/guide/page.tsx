@@ -85,27 +85,6 @@ export default function GuidePage() {
               <span>{s.label}</span>
             </button>
           ))}
-          <Separator className="my-3" />
-          <div className="flex flex-col gap-2 px-3 text-xs text-muted-foreground">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider">
-              Acessos Rápidos
-            </span>
-            <Link href="/" className="hover:text-foreground transition-colors">
-              Centro de Controlo
-            </Link>
-            <Link
-              href="/servers"
-              className="hover:text-foreground transition-colors"
-            >
-              Servidores Suportados
-            </Link>
-            <Link
-              href="/profile"
-              className="hover:text-foreground transition-colors"
-            >
-              Estado da Licença
-            </Link>
-          </div>
         </aside>
 
         <div className="flex flex-col gap-8 min-w-0">

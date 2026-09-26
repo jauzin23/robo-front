@@ -9,9 +9,8 @@ import {
   Target,
   Zap,
   Server,
-  Eye,
-  EyeOff,
 } from "lucide-react";
+import { EyeIcon, EyeOffIcon } from "@/components/ui/icons";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -95,7 +94,6 @@ export default function LoginPage() {
 
       setClientLicenseKey(licenseKey);
       await setClientTokens(data.accessToken, data.refreshToken, licenseKey);
-      toast.success("Sessão iniciada", { description: "Bem-vindo de volta." });
       window.location.replace("/");
     } catch (err: any) {
       const isKeyError =
@@ -248,9 +246,9 @@ export default function LoginPage() {
                           title={showKey ? "Ocultar chave" : "Mostrar chave"}
                         >
                           {showKey ? (
-                            <EyeOff className="h-4 w-4" />
+                            <EyeOffIcon size={16} />
                           ) : (
-                            <Eye className="h-4 w-4" />
+                            <EyeIcon size={16} />
                           )}
                         </button>
                       </div>

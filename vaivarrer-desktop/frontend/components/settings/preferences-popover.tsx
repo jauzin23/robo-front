@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { toast } from "sonner";
-import { SlidersHorizontal, RotateCcw } from "lucide-react";
+import {
+  SlidersHorizontalIcon,
+  type SlidersHorizontalIconHandle,
+  RotateCcwIcon,
+} from "@/components/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -34,11 +38,14 @@ const RESERVED_KEYS = new Set([
   "A",
   "S",
   "D",
+  "E",
+  "SPACE",
   "SHIFT",
   "CONTROL",
   "ALT",
   "TAB",
   "ENTER",
+  "F8",
 ]);
 
 interface PreferencesPopoverProps {
@@ -51,6 +58,21 @@ export function PreferencesPopover({
   onSettingsChange,
 }: PreferencesPopoverProps) {
   const [open, setOpen] = useState(false);
+  const iconRef = useRef<SlidersHorizontalIconHandle>(null);
+  const isFirstMount = useRef(true);
+
+  useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false;
+      return;
+    }
+    if (open) {
+      iconRef.current?.startAnimation();
+    } else {
+      iconRef.current?.stopAnimation();
+    }
+  }, [open]);
+
   const [cameraSensitivity, setCameraSensitivity] = useState<
     "slow" | "normal" | "fast"
   >("normal");
@@ -64,13 +86,11 @@ export function PreferencesPopover({
   >("complete");
   const [goalValue, setGoalValue] = useState<number>(50);
   const [goalAction, setGoalAction] = useState<
-    | "close_game"
     | "f8_quit"
     | "shutdown_pc"
-    | "suspend_pc"
     | "lock_windows"
     | "stop_agent"
-  >("close_game");
+  >("f8_quit");
 
   // Notificações
   const [notifyDiscord, setNotifyDiscord] = useState<boolean>(true);
@@ -90,7 +110,12 @@ export function PreferencesPopover({
     }
 
     setGoalValue(s.goalValue && s.goalValue > 0 ? s.goalValue : 50);
-    setGoalAction(s.goalAction || "close_game");
+    const validGoalActions = ["f8_quit", "shutdown_pc", "lock_windows", "stop_agent"];
+    setGoalAction(
+      s.goalAction && validGoalActions.includes(s.goalAction)
+        ? (s.goalAction as "f8_quit" | "shutdown_pc" | "lock_windows" | "stop_agent")
+        : "f8_quit",
+    );
     setNotifyDiscord(s.notifyDiscord ?? true);
   };
 
@@ -113,10 +138,8 @@ export function PreferencesPopover({
     newGoalType: "complete" | "stop_at_one" | "count" | "remaining" = goalType,
     newGoalVal: number = goalValue,
     newGoalAct:
-      | "close_game"
       | "f8_quit"
       | "shutdown_pc"
-      | "suspend_pc"
       | "lock_windows"
       | "stop_agent" = goalAction,
     newNotify: boolean = notifyDiscord,
@@ -186,10 +209,8 @@ export function PreferencesPopover({
 
   const handleGoalActionChange = (
     val:
-      | "close_game"
       | "f8_quit"
       | "shutdown_pc"
-      | "suspend_pc"
       | "lock_windows"
       | "stop_agent",
   ) => {
@@ -225,7 +246,6 @@ export function PreferencesPopover({
         applySettings(s);
         onSettingsChange?.(s);
         setIsRecordingKey(false);
-        toast.success("Predefinições restauradas.");
       }
     } catch {
       toast.error("Falha ao restaurar.");
@@ -250,7 +270,7 @@ export function PreferencesPopover({
       if (RESERVED_KEYS.has(rawKey)) {
         toast.warning("Tecla reservada", {
           description:
-            "W, A, S, D, Shift, Alt e Ctrl são usadas para controlo.",
+            "W, A, S, D, E, Espaço, F8, Shift, Alt e Ctrl são usadas para controlo.",
         });
         setIsRecordingKey(false);
         return;
@@ -266,7 +286,6 @@ export function PreferencesPopover({
       setEmergencyKey(finalKey);
       setIsRecordingKey(false);
       saveChange(cameraSensitivity, finalKey);
-      toast.info(`Tecla de paragem: ${finalKey}`);
     };
 
     window.addEventListener("keydown", handleKeyDown, true);
@@ -295,7 +314,12 @@ export function PreferencesPopover({
           )}
           title="Definições da sessão"
         >
-          <SlidersHorizontal className="size-4" />
+          <SlidersHorizontalIcon
+            ref={iconRef}
+            open={open}
+            size={16}
+            className="size-4"
+          />
           <span className="sr-only">Definições da sessão</span>
         </Button>
       </PopoverTrigger>
@@ -322,7 +346,7 @@ export function PreferencesPopover({
             className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
             title="Restaurar predefinições"
           >
-            <RotateCcw className="size-3" />
+            <RotateCcwIcon size={12} />
             <span>Repor</span>
           </Button>
         </div>
@@ -424,7 +448,7 @@ export function PreferencesPopover({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="complete" className="text-xs">
-                      Concluir tudo (Até ao fim)
+                      Concluir tudo
                     </SelectItem>
                     <SelectItem value="stop_at_one" className="text-xs">
                       Parar em 1 restante
@@ -480,16 +504,10 @@ export function PreferencesPopover({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="f8_quit" className="text-xs cursor-pointer">
-                      Consola FiveM (F8 quit limpo)
-                    </SelectItem>
-                    <SelectItem value="close_game" className="text-xs cursor-pointer">
-                      Forçar encerramento FiveM (Taskkill)
+                      Fechar Jogo
                     </SelectItem>
                     <SelectItem value="stop_agent" className="text-xs cursor-pointer">
                       Manter jogo aberto (Apenas parar bot)
-                    </SelectItem>
-                    <SelectItem value="suspend_pc" className="text-xs cursor-pointer">
-                      Suspender computador
                     </SelectItem>
                     <SelectItem value="shutdown_pc" className="text-xs cursor-pointer">
                       Desligar computador

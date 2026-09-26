@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogOut, User } from "lucide-react";
+import { UserIcon, LogoutIcon } from "@/components/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
@@ -296,7 +296,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
                       href="/profile"
                       className="flex items-center gap-2 w-full"
                     >
-                      <User className="size-3.5 text-muted-foreground" />
+                      <UserIcon size={14} className="text-muted-foreground" />
                       <span>Conta</span>
                     </Link>
                   </DropdownMenuItem>
@@ -308,7 +308,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
                     onClick={handleLogout}
                     className="rounded-lg text-xs py-1.5 cursor-pointer"
                   >
-                    <LogOut className="size-3.5" />
+                    <LogoutIcon size={14} />
                     <span>Terminar sessão</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>

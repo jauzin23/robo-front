@@ -6,9 +6,8 @@ import {
   Check,
   ChevronsUpDown,
   Monitor,
-  Play,
-  RefreshCw,
 } from "lucide-react";
+import { PlayIcon, RefreshCwIcon } from "@/components/ui/icons";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -226,7 +225,7 @@ export function StartControl() {
               <CommandList>
                 {loadingServers && (
                   <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
-                    <RefreshCw className="size-3.5 animate-spin text-primary" />
+                    <RefreshCwIcon loading size={14} className="text-primary" />
                     <span>A carregar servidores...</span>
                   </div>
                 )}
@@ -341,8 +340,9 @@ export function StartControl() {
                   className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
                   title="Atualizar janelas"
                 >
-                  <RefreshCw
-                    className={cn("size-3", loadingWindows && "animate-spin")}
+                  <RefreshCwIcon
+                    loading={loadingWindows}
+                    size={12}
                   />
                 </Button>
               </div>
@@ -404,7 +404,7 @@ export function StartControl() {
           className="h-9 px-4 rounded-xl text-xs font-semibold gap-2 shadow-xs cursor-pointer shrink-0 transition-all hover:shadow-sm"
           title="Iniciar Automação"
         >
-          <Play className="size-3.5 fill-current shrink-0" />
+          <PlayIcon size={14} className="shrink-0" />
           <span>Iniciar Automação</span>
         </Button>
       </div>
