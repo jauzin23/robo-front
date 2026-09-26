@@ -6,7 +6,7 @@ import {
   AreaChart,
   CartesianGrid,
   XAxis,
-  ResponsiveContainer,
+  YAxis,
 } from "recharts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { apiGet } from "@/lib/api";
@@ -24,13 +24,6 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActivityIcon, Loader2Icon } from "lucide-react";
 
@@ -45,11 +38,11 @@ export interface ActivityDataPoint {
 const chartConfig = {
   sessoes: {
     label: "Total de Execuções",
-    color: "var(--primary)",
+    color: "var(--foreground)",
   },
   concluidas: {
     label: "Sessões Concluídas",
-    color: "var(--chart-2)",
+    color: "var(--muted-foreground)",
   },
 } satisfies ChartConfig;
 
@@ -73,7 +66,6 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
     }
   }, [isMobile]);
 
-  // Fetch real historical activity from the API
   React.useEffect(() => {
     if (data && data.length > 0) return;
 
@@ -97,7 +89,6 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
     };
   }, [timeRange, data, refreshKey]);
 
-  // Real chart data with clean zero-baseline when no activity exists yet
   const chartData = React.useMemo(() => {
     const sourceData = data && data.length > 0 ? data : apiData;
 
@@ -148,133 +139,96 @@ export const ChartAreaInteractive = React.memo(function ChartAreaInteractive({
     return chartData.reduce((acc, curr) => acc + (Number(curr.concluidas) || 0), 0);
   }, [chartData]);
 
+  const questionTitle =
+    timeRange === "24h"
+      ? "Volume de execuções nas últimas 24 horas"
+      : timeRange === "7d"
+      ? "Volume de execuções nos últimos 7 dias"
+      : "Volume de execuções nos últimos 30 dias";
+
   return (
-    <Card className="@container/card">
-      <CardHeader>
+    <Card className="border-border bg-card">
+      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-4">
         <div>
-          <CardTitle className="flex items-center gap-2 text-lg sm:text-xl font-semibold">
-            <ActivityIcon className="size-5 text-primary" />
-            Atividade de Sessões e Execuções
+          <CardTitle className="text-base font-semibold tracking-tight text-foreground flex items-center gap-2">
+            {questionTitle}
             {loading && (
-              <Loader2Icon className="size-4 animate-spin text-muted-foreground ml-1" />
+              <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
             )}
           </CardTitle>
-          <CardDescription>
+          <CardDescription className="text-xs text-muted-foreground mt-0.5">
             {totalPeriodExecucoes === 0
-              ? "Sem execuções registadas no período"
-              : `${totalPeriodExecucoes} ${totalPeriodExecucoes === 1 ? "execução" : "execuções"} (${totalPeriodConcluidas} ${totalPeriodConcluidas === 1 ? "concluída" : "concluídas"})`}
+              ? "Sem execuções no período selecionado."
+              : `${totalPeriodExecucoes} ${totalPeriodExecucoes === 1 ? "execução registada" : "execuções registadas"} (${totalPeriodConcluidas} concluídas)`}
           </CardDescription>
         </div>
         <CardAction>
           <ToggleGroup
             selectionMode="single"
-            selectedKeys={timeRange ? [timeRange] : []}
+            selectedKeys={timeRange ? [timeRange] : ["24h"]}
             onSelectionChange={(value) => {
-              setTimeRange((Array.from(value)[0] as string) ?? "24h");
+              const selected = Array.from(value)[0] as string;
+              if (selected) setTimeRange(selected);
             }}
             variant="outline"
-            className="hidden *:data-[slot=toggle-group-item]:px-4! @[767px]/card:flex"
+            className="flex gap-1"
           >
-            <ToggleGroupItem id="24h">24 Horas</ToggleGroupItem>
-            <ToggleGroupItem id="7d">7 Dias</ToggleGroupItem>
-            <ToggleGroupItem id="30d">30 Dias</ToggleGroupItem>
+            <ToggleGroupItem id="24h" className="text-xs px-2.5 py-1 h-8">
+              24h
+            </ToggleGroupItem>
+            <ToggleGroupItem id="7d" className="text-xs px-2.5 py-1 h-8">
+              7 dias
+            </ToggleGroupItem>
+            <ToggleGroupItem id="30d" className="text-xs px-2.5 py-1 h-8">
+              30 dias
+            </ToggleGroupItem>
           </ToggleGroup>
-          <Select
-            aria-label="Selecionar período"
-            value={timeRange}
-            onChange={(value) => {
-              if (value !== null) {
-                setTimeRange(String(value));
-              }
-            }}
-          >
-            <SelectTrigger
-              className="flex w-36 **:data-[slot=select-value]:block **:data-[slot=select-value]:truncate @[767px]/card:hidden"
-              size="sm"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="rounded-xl">
-              <SelectItem id="24h" className="rounded-lg">
-                24 Horas
-              </SelectItem>
-              <SelectItem id="7d" className="rounded-lg">
-                7 Dias
-              </SelectItem>
-              <SelectItem id="30d" className="rounded-lg">
-                30 Dias
-              </SelectItem>
-            </SelectContent>
-          </Select>
         </CardAction>
       </CardHeader>
-      <CardContent className="px-2 pt-4 sm:px-6 sm:pt-6">
+      <CardContent className="px-2 pt-2 sm:px-6">
         <ChartContainer
           config={chartConfig}
-          className="aspect-auto h-[260px] w-full transition-opacity duration-200"
+          className="aspect-auto h-[220px] w-full transition-opacity duration-150"
           style={{ opacity: loading ? 0.6 : 1 }}
         >
-          <AreaChart data={chartData}>
+          <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
             <defs>
-              <linearGradient id="fillSessoes" x1="0" y1="0" x2="0" y2="1">
-                <stop
-                  offset="5%"
-                  stopColor="var(--primary)"
-                  stopOpacity={0.7}
-                />
-                <stop
-                  offset="95%"
-                  stopColor="var(--primary)"
-                  stopOpacity={0.05}
-                />
-              </linearGradient>
-              <linearGradient id="fillConcluidas" x1="0" y1="0" x2="0" y2="1">
-                <stop
-                  offset="5%"
-                  stopColor="var(--chart-2)"
-                  stopOpacity={0.7}
-                />
-                <stop
-                  offset="95%"
-                  stopColor="var(--chart-2)"
-                  stopOpacity={0.05}
-                />
+              <linearGradient id="fillSessoesNeutral" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="var(--foreground)" stopOpacity={0.15} />
+                <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0.0} />
               </linearGradient>
             </defs>
-            <CartesianGrid
-              vertical={false}
-              strokeDasharray="3 3"
-              opacity={0.25}
-            />
+            <CartesianGrid vertical={false} strokeDasharray="2 4" stroke="var(--border)" opacity={0.6} />
             <XAxis
               dataKey="date"
               tickLine={false}
               axisLine={false}
               tickMargin={8}
-              minTickGap={28}
+              minTickGap={32}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            />
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+              allowDecimals={false}
             />
             <ChartTooltip
-              cursor={{ strokeDasharray: "3 3", stroke: "var(--border)" }}
+              cursor={{ strokeDasharray: "2 2", stroke: "var(--border)" }}
               content={
                 <ChartTooltipContent
-                  className="p-3.5 gap-2.5 rounded-xl shadow-xl border bg-popover/95 backdrop-blur-md min-w-[180px]"
-                  indicator="dot"
+                  className="rounded-md border border-border bg-popover p-2.5 shadow-sm text-xs"
+                  indicator="line"
                 />
               }
             />
             <Area
               dataKey="sessoes"
               type="monotone"
-              fill="url(#fillSessoes)"
-              stroke="var(--primary)"
-              strokeWidth={2}
-            />
-            <Area
-              dataKey="concluidas"
-              type="monotone"
-              fill="url(#fillConcluidas)"
-              stroke="var(--chart-2)"
-              strokeWidth={2}
+              fill="url(#fillSessoesNeutral)"
+              stroke="var(--foreground)"
+              strokeWidth={1.5}
             />
           </AreaChart>
         </ChartContainer>

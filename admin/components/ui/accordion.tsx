@@ -21,7 +21,7 @@ function Accordion({ className, ...props }: DisclosureGroupProps) {
     <AccordionPrimitive
       data-slot="accordion"
       className={cn(
-        "flex w-full flex-col overflow-hidden rounded-2xl border",
+        "flex w-full flex-col overflow-hidden rounded-lg border",
         className
       )}
       {...props}

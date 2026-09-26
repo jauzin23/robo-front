@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { usePathname } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -16,7 +17,6 @@ import {
   Settings2Icon,
   HashIcon,
 } from "lucide-react";
-import * as React from "react";
 
 const routeConfig: Record<
   string,
@@ -24,17 +24,17 @@ const routeConfig: Record<
 > = {
   "/": {
     title: "Visão Geral",
-    subtitle: "Métricas globais, sessões ativas e estado do sistema",
+    subtitle: "Estado das instâncias, licenças e modelos",
     icon: <LayoutDashboardIcon className="size-4 text-muted-foreground" />,
   },
   "/licencas": {
     title: "Gestão de Licenças",
-    subtitle: "Criação, renovação e controlo de chaves HWID",
+    subtitle: "Criação, renovação e controlo de vínculos HWID",
     icon: <KeyRoundIcon className="size-4 text-muted-foreground" />,
   },
   "/servidores": {
-    title: "Servidores GTA e Modelos AI",
-    subtitle: "Gestão de servidores e upload de pesos .pt encriptados",
+    title: "Servidores e Modelos",
+    subtitle: "Servidores GTA e modelos de visão computorizada",
     icon: <ServerIcon className="size-4 text-muted-foreground" />,
   },
   "/sessoes": {
@@ -44,12 +44,12 @@ const routeConfig: Record<
   },
   "/auditoria": {
     title: "Logs de Auditoria",
-    subtitle: "Registo histórico de ações administrativas e alterações",
+    subtitle: "Registo histórico de ações administrativas",
     icon: <ShieldCheckIcon className="size-4 text-muted-foreground" />,
   },
   "/configuracoes": {
-    title: "Configurações do Sistema",
-    subtitle: "Estado da API, segurança e parâmetros gerais",
+    title: "Configurações",
+    subtitle: "Conexão com a API e parâmetros do sistema",
     icon: <Settings2Icon className="size-4 text-muted-foreground" />,
   },
 };
@@ -70,21 +70,20 @@ export function SiteHeader({ title: customTitle }: { title?: string }) {
   const title = customTitle || pageInfo.title;
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border/80 dark:border-white/[0.08] bg-background/95 backdrop-blur-md px-4 shadow-[0_1px_0_0_rgba(0,0,0,0.05)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.02)] select-none">
-      {/* Left: Sidebar Trigger + Channel/View Title (Discord style) */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <SidebarTrigger className="-ml-1 text-muted-foreground hover:text-foreground hover:bg-white/[0.06] transition-colors rounded-md size-7 flex items-center justify-center" />
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4 select-none">
+      <div className="flex items-center gap-3 min-w-0">
+        <SidebarTrigger className="-ml-1 text-muted-foreground hover:text-foreground transition-colors rounded-md size-9 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-ring" />
 
         <Separator
           orientation="vertical"
-          className="h-3.5 w-px bg-border/60 dark:bg-white/10 self-center"
+          className="h-4 w-px bg-border self-center"
         />
 
         <div className="flex items-center gap-2 min-w-0">
           <span className="shrink-0 flex items-center justify-center">
             {pageInfo.icon}
           </span>
-          <h1 className="text-xs sm:text-sm font-semibold tracking-tight text-foreground truncate">
+          <h1 className="text-sm font-semibold tracking-tight text-foreground truncate">
             {title}
           </h1>
           {pageInfo.subtitle && (
@@ -100,21 +99,20 @@ export function SiteHeader({ title: customTitle }: { title?: string }) {
         </div>
       </div>
 
-      {/* Right: Theme Toggle */}
       <div className="flex items-center gap-2">
         {mounted && (
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onPress={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="size-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-white/[0.06] transition-colors"
+            className="size-9 rounded-md text-muted-foreground hover:text-foreground transition-colors"
             title="Alternar tema"
             aria-label="Alternar tema"
           >
             {theme === "dark" ? (
-              <SunIcon className="size-3.5 text-amber-400" />
+              <SunIcon className="size-4 text-foreground" />
             ) : (
-              <MoonIcon className="size-3.5 text-zinc-600 dark:text-zinc-400" />
+              <MoonIcon className="size-4 text-foreground" />
             )}
           </Button>
         )}
@@ -122,4 +120,3 @@ export function SiteHeader({ title: customTitle }: { title?: string }) {
     </header>
   );
 }
-

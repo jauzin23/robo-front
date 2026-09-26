@@ -58,7 +58,6 @@ import {
   PencilIcon,
   FileUpIcon,
   DownloadIcon,
-  SparklesIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -276,7 +275,7 @@ export default function ServidoresPage() {
         ocr_config: newConfig,
       });
 
-      toast.success(`Configuração OCR para "${ocrServer.name}" guardada com sucesso!`);
+      toast.success(`Configuração OCR para "${ocrServer.name}" guardada.`);
       setOcrServer(null);
       await loadServidores();
     } catch (err: any) {
@@ -296,7 +295,7 @@ export default function ServidoresPage() {
       setDownloadingModelId(modelId);
       toast.info(`A preparar download do modelo v${version}...`);
       await downloadModel(serverId, modelId, `${serverName}-v${version}`);
-      toast.success(`Modelo v${version} descarregado com sucesso!`);
+      toast.success(`Modelo v${version} descarregado.`);
     } catch (err: any) {
       toast.error(err.message || "Erro ao descarregar modelo");
     } finally {
@@ -309,7 +308,7 @@ export default function ServidoresPage() {
       setLoading(true);
       const res = await apiGet("/admin/servidores");
       setServidores(res || []);
-      if (showToast) toast.success("Lista de servidores atualizada!");
+      if (showToast) toast.success("Lista de servidores atualizada.");
     } catch (err: any) {
       toast.error(err.message || "Falha ao carregar servidores");
     } finally {
@@ -478,7 +477,7 @@ export default function ServidoresPage() {
       }
 
       setCreateProgress(100);
-      toast.success(`Servidor "${cleanName}" criado com sucesso!`);
+      toast.success(`Servidor "${cleanName}" criado.`);
       setShowCreateModal(false);
 
       setCreateName("");
@@ -523,7 +522,7 @@ export default function ServidoresPage() {
         ativo: editIsActive,
       });
 
-      toast.success("Servidor atualizado com sucesso!");
+      toast.success("Servidor atualizado.");
       setEditServer(null);
       await loadServidores();
     } catch (err: any) {
@@ -546,7 +545,7 @@ export default function ServidoresPage() {
 
       toast.success(
         newState
-          ? `Servidor "${srv.name}" ativado com sucesso!`
+          ? `Servidor "${srv.name}" ativado.`
           : `Servidor "${srv.name}" desativado.`,
       );
     } catch (err: any) {
@@ -577,7 +576,7 @@ export default function ServidoresPage() {
       );
 
       toast.success(
-        `Modelo v${uploadModelVersion.trim()} carregado e encriptado com sucesso!`,
+        `Modelo v${uploadModelVersion.trim()} carregado.`,
       );
       setUploadServer(null);
       setUploadModelFile(null);
@@ -597,7 +596,7 @@ export default function ServidoresPage() {
       await apiDelete(
         `/admin/servidores/${deletingModel.serverId}/modelos/${deletingModel.modelId}`,
       );
-      toast.success(`Modelo v${deletingModel.version} eliminado com sucesso!`);
+      toast.success(`Modelo v${deletingModel.version} eliminado.`);
       setDeletingModel(null);
       await loadServidores();
     } catch (err: any) {
@@ -616,7 +615,7 @@ export default function ServidoresPage() {
       );
       toast.success(
         deletingPermanent
-          ? `Servidor "${deletingServer.name}" e os seus ficheiros foram removidos permanentemente.`
+          ? `Servidor "${deletingServer.name}" e ficheiros associados removidos.`
           : `Servidor "${deletingServer.name}" desativado.`,
       );
       setDeletingServer(null);
@@ -633,7 +632,7 @@ export default function ServidoresPage() {
     const success = await copyToClipboard(hash);
     if (success) {
       setCopiedHash(hash);
-      toast.success("Hash SHA-256 copiado para a área de transferência!");
+      toast.success("Hash copiado.");
       setTimeout(() => setCopiedHash(null), 2500);
     } else {
       toast.error("Não foi possível copiar o hash automaticamente");
@@ -1077,7 +1076,7 @@ export default function ServidoresPage() {
           })}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-xs backdrop-blur-xs">
+        <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
           <Table>
             <TableHeader>
               <TableRow>
@@ -1232,7 +1231,7 @@ export default function ServidoresPage() {
       <Dialog isOpen={showCreateModal} onOpenChange={setShowCreateModal}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <SparklesIcon className="size-5 text-primary" />
+            <ServerIcon className="size-5 text-primary" />
             Adicionar Novo Servidor GTA
           </DialogTitle>
           <DialogDescription>

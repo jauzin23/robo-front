@@ -11,6 +11,7 @@ import {
   useReactTable,
   type ColumnDef,
   type ColumnFiltersState,
+  type PaginationState,
   type SortingState,
 } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
@@ -66,20 +67,35 @@ interface Sessao {
 
 export default function SessoesPage() {
   const [sessoes, setSessoes] = React.useState<Sessao[]>([]);
+  const [totalCount, setTotalCount] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [ativasOnly, setAtivasOnly] = React.useState(false);
   const [globalFilter, setGlobalFilter] = React.useState("");
+  const [debouncedFilter, setDebouncedFilter] = React.useState("");
+  const [{ pageIndex, pageSize }, setPagination] = React.useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 15,
+  });
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const [stoppingId, setStoppingId] = React.useState<string | null>(null);
   const [showClearModal, setShowClearModal] = React.useState(false);
   const [clearing, setClearing] = React.useState(false);
 
+  // Debounce da pesquisa para não sobrecarregar a API
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFilter(globalFilter);
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [globalFilter]);
+
   async function handleStopSession(id: string) {
     try {
       setStoppingId(id);
       await apiPost(`/admin/sessoes/${id}/parar`);
-      toast.success("Comando de paragem enviado com sucesso!");
+      toast.success("Comando de paragem enviado.");
       loadSessoes();
     } catch (err: any) {
       toast.error(err.message || "Erro ao parar sessão");
@@ -92,17 +108,23 @@ export default function SessoesPage() {
     async (showToast = false) => {
       try {
         setLoading(true);
-        const url = `/admin/sessoes?limit=200${ativasOnly ? "&ativas_only=true" : ""}`;
-        const res = await apiGet(url);
+        const params = new URLSearchParams();
+        params.set("limit", String(pageSize));
+        params.set("offset", String(pageIndex * pageSize));
+        if (ativasOnly) params.set("ativas_only", "true");
+        if (debouncedFilter.trim()) params.set("q", debouncedFilter.trim());
+
+        const res = await apiGet(`/admin/sessoes?${params.toString()}`);
         setSessoes(res.rows || []);
-        if (showToast) toast.success("Sessões atualizadas com sucesso!");
+        setTotalCount(res.total || 0);
+        if (showToast) toast.success("Sessões atualizadas.");
       } catch (err: any) {
         toast.error(err.message || "Falha ao carregar sessões");
       } finally {
         setLoading(false);
       }
     },
-    [ativasOnly],
+    [pageSize, pageIndex, ativasOnly, debouncedFilter],
   );
 
   React.useEffect(() => {
@@ -114,7 +136,7 @@ export default function SessoesPage() {
     try {
       setDeleting(true);
       await apiDelete(`/admin/sessoes/${deletingId}`);
-      toast.success("Sessão eliminada com sucesso!");
+      toast.success("Sessão eliminada.");
       setDeletingId(null);
       loadSessoes();
     } catch (err: any) {
@@ -129,7 +151,7 @@ export default function SessoesPage() {
       setClearing(true);
       const res = await apiDelete("/admin/sessoes?apenas_concluidas=true");
       toast.success(
-        `${res.deleted ?? 0} sessão(ões) concluída(s) eliminada(s)!`,
+        `${res.deleted ?? 0} sessões concluídas eliminadas.`,
       );
       setShowClearModal(false);
       loadSessoes();
@@ -146,20 +168,6 @@ export default function SessoesPage() {
     if (hrs > 0) return `${hrs}h ${mins % 60}m`;
     return `${mins}m ${segundos % 60}s`;
   }
-
-  // Filtered dataset
-  const filteredData = React.useMemo(() => {
-    if (!globalFilter) return sessoes;
-    const q = globalFilter.toLowerCase();
-    return sessoes.filter(
-      (s) =>
-        s.nome_utilizador?.toLowerCase().includes(q) ||
-        s.servidor?.toLowerCase().includes(q) ||
-        s.hwid?.toLowerCase().includes(q) ||
-        s.id?.toLowerCase().includes(q) ||
-        (s.janela_processo && s.janela_processo.toLowerCase().includes(q)),
-    );
-  }, [sessoes, globalFilter]);
 
   // TanStack Table columns
   const columns = React.useMemo<ColumnDef<Sessao>[]>(
@@ -251,20 +259,16 @@ export default function SessoesPage() {
               {isAtiva && !temErro ? (
                 <Badge
                   variant="outline"
-                  className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
+                  className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-medium text-xs"
                 >
                   Em Execução
                 </Badge>
               ) : temErro ? (
-                <Badge
-                  variant="destructive"
-                  className="text-xs font-semibold gap-1"
-                >
-                  <AlertTriangleIcon className="size-3" />
+                <Badge variant="destructive" className="text-xs font-medium">
                   Falhada
                 </Badge>
               ) : (
-                <Badge variant="secondary" className="text-muted-foreground font-medium">
+                <Badge variant="secondary" className="text-xs font-medium text-muted-foreground">
                   Concluída
                 </Badge>
               )}
@@ -321,16 +325,23 @@ export default function SessoesPage() {
     [],
   );
 
+  const pagination = React.useMemo(
+    () => ({ pageIndex, pageSize }),
+    [pageIndex, pageSize],
+  );
+
+  const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
+
   const table = useReactTable({
-    data: filteredData,
+    data: sessoes,
     columns,
-    state: { sorting, columnFilters },
+    pageCount,
+    state: { sorting, columnFilters, pagination },
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
+    onPaginationChange: setPagination,
+    manualPagination: true,
     getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
   });
 
   return (
@@ -361,10 +372,11 @@ export default function SessoesPage() {
             variant="outline"
             size="sm"
             onPress={() => loadSessoes(true)}
+            isDisabled={loading}
             className="gap-1.5 text-xs"
           >
-            <RotateCwIcon className="size-3.5" />
-            Atualizar
+            <RotateCwIcon className={loading ? "size-3.5 animate-spin text-primary" : "size-3.5"} />
+            <span>{loading ? "A atualizar..." : "Atualizar"}</span>
           </Button>
         </div>
       </div>
@@ -386,7 +398,10 @@ export default function SessoesPage() {
         {/* Filter Toggle */}
         <div className="flex items-center bg-muted/40 p-1 rounded-xl border text-xs">
           <button
-            onClick={() => setAtivasOnly(false)}
+            onClick={() => {
+              setAtivasOnly(false);
+              setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+            }}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               !ativasOnly
                 ? "bg-background text-foreground shadow-xs font-semibold"
@@ -396,7 +411,10 @@ export default function SessoesPage() {
             Todas as Sessões
           </button>
           <button
-            onClick={() => setAtivasOnly(true)}
+            onClick={() => {
+              setAtivasOnly(true);
+              setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+            }}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               ativasOnly
                 ? "bg-background text-foreground shadow-xs font-semibold"
@@ -409,7 +427,7 @@ export default function SessoesPage() {
       </div>
 
       {/* TanStack Table Card */}
-      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs backdrop-blur-xs">
+      <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -428,7 +446,7 @@ export default function SessoesPage() {
             ))}
           </TableHeader>
           <TableBody>
-            {loading && filteredData.length === 0 ? (
+            {loading && sessoes.length === 0 ? (
               <TableRow>
                 <TableCell
                   colSpan={columns.length}
@@ -465,29 +483,29 @@ export default function SessoesPage() {
       </div>
 
       {/* Pagination Footer */}
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground select-none">
         <div>
-          Total de <strong>{filteredData.length}</strong> sessão(ões)
-          registada(s).
+          Total de <strong className="text-foreground">{totalCount}</strong> sessão(ões) registada(s).
         </div>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="icon-sm"
             onPress={() => table.previousPage()}
-            isDisabled={!table.getCanPreviousPage()}
+            isDisabled={!table.getCanPreviousPage() || loading}
+            aria-label="Página anterior"
           >
             <ChevronLeftIcon className="size-4" />
           </Button>
-          <span className="font-mono text-xs">
-            Página {table.getState().pagination.pageIndex + 1} de{" "}
-            {Math.max(1, table.getPageCount())}
+          <span className="font-mono text-xs tabular-nums">
+            Página {pageIndex + 1} de {pageCount}
           </span>
           <Button
             variant="outline"
             size="icon-sm"
             onPress={() => table.nextPage()}
-            isDisabled={!table.getCanNextPage()}
+            isDisabled={!table.getCanNextPage() || loading}
+            aria-label="Página seguinte"
           >
             <ChevronRightIcon className="size-4" />
           </Button>

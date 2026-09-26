@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { apiGet, resolveImageUrl } from "@/lib/api";
+import { apiGet, apiPost, resolveImageUrl } from "@/lib/api";
 import { SectionCards, DashboardStats } from "@/components/section-cards";
 import { ChartAreaInteractive } from "@/components/chart-area-interactive";
+import { cn } from "@/lib/utils";
 import {
   Card,
   CardHeader,
@@ -12,22 +13,20 @@ import {
   CardDescription,
   CardContent,
   CardFooter,
-  CardAction,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   ActivityIcon,
   ServerIcon,
-  KeyRoundIcon,
-  ShieldCheckIcon,
-  ArrowUpRightIcon,
   RotateCwIcon,
-  CpuIcon,
-  ClockIcon,
-  CheckCircle2Icon,
-  RadioIcon,
   AlertTriangleIcon,
+  ShieldCheckIcon,
+  ShieldAlertIcon,
+  ArrowRightIcon,
+  SquareIcon,
+  KeyRoundIcon,
+  PlusIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -51,6 +50,13 @@ interface ServidorSummary {
   modelos: Array<{ id: string; version: string; is_latest: boolean }> | null;
 }
 
+interface IncidenteSeguranca {
+  id: string;
+  tipo: string;
+  detalhes?: string;
+  criado_em: string;
+}
+
 export default function DashboardPage() {
   const [stats, setStats] = React.useState<DashboardStats>({
     licencasTotal: 0,
@@ -61,20 +67,25 @@ export default function DashboardPage() {
   });
   const [recentSessoes, setRecentSessoes] = React.useState<RecentSessao[]>([]);
   const [servidores, setServidores] = React.useState<ServidorSummary[]>([]);
+  const [incidentes, setIncidentes] = React.useState<IncidenteSeguranca[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [chartRefreshKey, setChartRefreshKey] = React.useState(0);
+  const [stoppingId, setStoppingId] = React.useState<string | null>(null);
 
   const loadDashboardData = React.useCallback(async (showToast = false) => {
     try {
       setLoading(true);
       setChartRefreshKey((prev) => prev + 1);
-      const [licRes, sessRes, ativasRes, servRes] = await Promise.all([
-        apiGet("/admin/licencas?limit=1"),
-        apiGet("/admin/sessoes?limit=5"),
-        apiGet("/admin/sessoes?ativas_only=true&limit=1"),
-        apiGet("/admin/servidores"),
-      ]);
+
+      const [licStatsRes, sessRes, ativasRes, servRes, incRes] =
+        await Promise.all([
+          apiGet("/admin/licencas/stats").catch(() => null),
+          apiGet("/admin/sessoes?limit=6"),
+          apiGet("/admin/sessoes?ativas_only=true&limit=1"),
+          apiGet("/admin/servidores"),
+          apiGet("/admin/seguranca/incidentes?limit=5").catch(() => ({ rows: [] })),
+        ]);
 
       const servList: ServidorSummary[] = Array.isArray(servRes) ? servRes : [];
       let totalMods = 0;
@@ -84,9 +95,11 @@ export default function DashboardPage() {
         }
       });
 
+      const licStats = licStatsRes || { total: 0, ativas: 0 };
+
       setStats({
-        licencasTotal: licRes?.total ?? 0,
-        licencasAtivas: licRes?.total ?? 0,
+        licencasTotal: licStats.total ?? 0,
+        licencasAtivas: licStats.ativas ?? 0,
         sessoesAtivas: ativasRes?.total ?? 0,
         servidoresTotal: servList.length,
         modelosTotal: totalMods,
@@ -94,11 +107,17 @@ export default function DashboardPage() {
 
       setRecentSessoes(sessRes?.rows || []);
       setServidores(servList);
+      setIncidentes(incRes?.rows || []);
       setError("");
-      if (showToast) toast.success("Dados do dashboard atualizados!");
+
+      if (showToast) {
+        toast.success("Dados do painel atualizados.");
+      }
     } catch (err: any) {
-      setError(err.message || "Erro ao carregar dados do dashboard");
-      if (showToast) toast.error("Falha ao atualizar dados");
+      setError(err.message || "Erro ao carregar dados do painel");
+      if (showToast) {
+        toast.error("Falha ao atualizar dados.");
+      }
     } finally {
       setLoading(false);
     }
@@ -107,6 +126,19 @@ export default function DashboardPage() {
   React.useEffect(() => {
     loadDashboardData();
   }, [loadDashboardData]);
+
+  async function handleStopSession(id: string) {
+    try {
+      setStoppingId(id);
+      await apiPost(`/admin/sessoes/${id}/parar`);
+      toast.success("Sessão finalizada.");
+      loadDashboardData();
+    } catch (err: any) {
+      toast.error(err.message || "Não foi possível parar a sessão.");
+    } finally {
+      setStoppingId(null);
+    }
+  }
 
   function formatDuracao(segundos: number) {
     const mins = Math.floor(segundos / 60);
@@ -117,148 +149,214 @@ export default function DashboardPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      {/* Top Banner if error */}
+      {/* Alerta de erro de conexão com a API */}
       {error && (
-        <div className="flex items-center justify-between rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-destructive backdrop-blur-xs">
+        <div className="flex items-center justify-between rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-destructive">
           <div className="flex items-center gap-3">
-            <AlertTriangleIcon className="size-5 shrink-0 text-destructive" />
-            <div className="text-sm font-medium">{error}</div>
+            <AlertTriangleIcon className="size-5 shrink-0" />
+            <span className="text-sm font-medium">{error}</span>
           </div>
           <Button
             variant="outline"
             size="sm"
             onPress={() => loadDashboardData(true)}
-            className="gap-1.5 text-xs border-destructive/40 text-destructive hover:bg-destructive/10"
+            className="h-8 gap-1.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10"
           >
-            <RotateCwIcon className="size-3.5" /> Tentar Novamente
+            <RotateCwIcon className="size-3.5" /> Recarregar
           </Button>
         </div>
       )}
 
-      {/* 4 KPI Cards */}
+      {/* Radar de Segurança e Integridade Operacional */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-border bg-card px-4 py-3 text-xs">
+        <div className="flex items-center gap-2.5">
+          {incidentes.length > 0 ? (
+            <>
+              <ShieldAlertIcon className="size-4 shrink-0 text-amber-500" />
+              <span className="font-medium text-foreground">
+                {incidentes.length} {incidentes.length === 1 ? "alerta de segurança detetado" : "alertas de segurança detetados"} nas tentativas de conexão.
+              </span>
+            </>
+          ) : (
+            <>
+              <ShieldCheckIcon className="size-4 shrink-0 text-emerald-500" />
+              <span className="font-medium text-foreground">
+                Integridade nominal. Zero tentativas de violação de HWID detetadas.
+              </span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onPress={() => loadDashboardData(true)}
+            className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <RotateCwIcon className="size-3.5" /> Atualizar
+          </Button>
+          <Link
+            href="/licencas"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "h-8 gap-1.5 text-xs"
+            )}
+          >
+            <PlusIcon className="size-3.5" /> Nova Licença
+          </Link>
+        </div>
+      </div>
+
+      {/* 3 Cartões de Capacidade com hierarquia intencional */}
       <SectionCards stats={stats} loading={loading} />
 
-      {/* Interactive Activity Chart */}
+      {/* Gráfico Técnico com pergunta explícita */}
       <ChartAreaInteractive refreshKey={chartRefreshKey} />
 
-      {/* Two Column Grid */}
+      {/* Grelha Operacional de Trabalho */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Left Column: Sessões Recentes / Ativas */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex items-center justify-between text-base font-semibold">
-              <span className="flex items-center gap-2">
-                <ActivityIcon className="size-4.5 text-primary" />
-                Últimas Sessões Registadas
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onPress={() => loadDashboardData(true)}
-                className="text-xs text-muted-foreground hover:text-foreground gap-1.5"
-              >
-                <RotateCwIcon className="size-3.5" /> Atualizar
-              </Button>
-            </CardTitle>
+        {/* Coluna 1 & 2: Monitor de Execuções e Sessões Recentes */}
+        <Card className="border-border bg-card lg:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div>
+              <CardTitle className="text-base font-semibold tracking-tight text-foreground">
+                Últimas Execuções Registadas
+              </CardTitle>
+              <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                Histórico recente de sessões dos utilizadores.
+              </CardDescription>
+            </div>
+            <Link
+              href="/sessoes"
+              className={cn(
+                buttonVariants({ variant: "outline", size: "sm" }),
+                "h-8 gap-1 text-xs"
+              )}
+            >
+              Ver todas <ArrowRightIcon className="size-3.5" />
+            </Link>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="divide-y divide-border/60">
+            <div className="divide-y divide-border">
               {loading && recentSessoes.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  A carregar sessões...
+                  A carregar dados de telemetria...
                 </div>
               ) : recentSessoes.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  Nenhuma sessão registada recentemente.
+                  Nenhuma sessão registada no sistema.
                 </div>
               ) : (
-                recentSessoes.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs transition-colors hover:bg-muted/30 sm:px-6"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold">
-                        {s.nome_utilizador.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="font-semibold text-sm text-foreground">
-                          {s.nome_utilizador}
+                recentSessoes.map((s) => {
+                  const isAtiva = s.estado === "ativa" && !s.tem_erro;
+                  const isStopping = stoppingId === s.id;
+
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex flex-col gap-3 p-4 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-6 hover:bg-muted/40 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted font-mono font-medium text-xs text-foreground">
+                          {s.nome_utilizador.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/sessoes/${s.id}`}
+                            className="font-medium text-sm text-foreground hover:underline truncate block"
+                          >
+                            {s.nome_utilizador}
+                          </Link>
+                          <div className="text-xs text-muted-foreground font-mono truncate">
+                            {s.servidor || "Servidor Padrão"}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-4 font-mono">
-                      <Badge
-                        variant="outline"
-                        className="text-[11px] font-sans"
-                      >
-                        {s.servidor || "Servidor Padrão"}
-                      </Badge>
+                      <div className="flex items-center gap-3 self-end sm:self-center font-mono">
+                        <span className="text-xs text-muted-foreground">
+                          {formatDuracao(s.duracao_segundos)}
+                        </span>
 
-                      <div className="text-muted-foreground text-[11px]">
-                        {formatDuracao(s.duracao_segundos)}
+                        {isAtiva ? (
+                          <Badge
+                            variant="outline"
+                            className="text-xs font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                          >
+                            Ativa
+                          </Badge>
+                        ) : s.tem_erro ? (
+                          <Badge
+                            variant="destructive"
+                            className="text-xs font-medium"
+                          >
+                            Erro
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="secondary"
+                            className="text-xs font-medium text-muted-foreground"
+                          >
+                            Concluída
+                          </Badge>
+                        )}
+
+                        {isAtiva && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            isDisabled={isStopping}
+                            onPress={() => handleStopSession(s.id)}
+                            className="h-7 px-2 text-xs border-destructive/30 text-destructive hover:bg-destructive/10"
+                            title="Parar execução"
+                          >
+                            <SquareIcon className="size-3 mr-1" />
+                            {isStopping ? "A parar..." : "Parar"}
+                          </Button>
+                        )}
                       </div>
-
-                      {s.estado === "ativa" && !s.tem_erro ? (
-                        <Badge
-                          variant="outline"
-                          className="border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 font-medium"
-                        >
-                          Ativa
-                        </Badge>
-                      ) : s.tem_erro ? (
-                        <Badge
-                          variant="destructive"
-                          className="text-xs font-medium"
-                        >
-                          Erro / Falha
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="secondary"
-                          className="text-muted-foreground font-medium"
-                        >
-                          Concluída
-                        </Badge>
-                      )}
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </CardContent>
-          <CardFooter className="justify-between border-t py-3 text-xs text-muted-foreground">
-            <span>A exibir as 5 execuções mais recentes</span>
+          <CardFooter className="justify-between border-t border-border px-6 py-3 text-xs text-muted-foreground">
+            <span>A exibir até 6 execuções recentes</span>
             <Link
               href="/sessoes"
-              className="flex items-center gap-1 font-medium text-primary hover:underline"
+              className="font-medium text-foreground hover:underline"
             >
-              Ver todas as sessões <ArrowUpRightIcon className="size-3" />
+              Consultar registo completo
             </Link>
           </CardFooter>
         </Card>
 
-        {/* Right Column: Servidores GTA & Modelos */}
+        {/* Coluna 3: Servidores e Modelos Ativos */}
         <div className="flex flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between text-base font-semibold">
-                <span className="flex items-center gap-2">
-                  <ServerIcon className="size-4.5 text-primary" />
-                  Servidores e Modelos
-                </span>
-                <Link
-                  href="/servidores"
-                  className="text-xs text-primary hover:underline flex items-center gap-0.5"
-                >
-                  Gerir <ArrowUpRightIcon className="size-3" />
-                </Link>
-              </CardTitle>
+          <Card className="border-border bg-card">
+            <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <div>
+                <CardTitle className="text-base font-semibold tracking-tight text-foreground">
+                  Servidores
+                </CardTitle>
+                <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                  Versões de pesos em produção.
+                </CardDescription>
+              </div>
+              <Link
+                href="/servidores"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "h-8 gap-1 text-xs"
+                )}
+              >
+                Gerir <ArrowRightIcon className="size-3.5" />
+              </Link>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-2">
               {servidores.length === 0 ? (
-                <div className="py-4 text-center text-xs text-muted-foreground">
+                <div className="py-6 text-center text-xs text-muted-foreground">
                   Nenhum servidor configurado.
                 </div>
               ) : (
@@ -266,13 +364,14 @@ export default function DashboardPage() {
                   const latestModel =
                     srv.modelos?.find((m) => m.is_latest) || srv.modelos?.[0];
                   const resolvedLogo = resolveImageUrl(srv.logo_url);
+
                   return (
                     <div
                       key={srv.id}
-                      className="flex items-center justify-between rounded-xl border bg-muted/20 p-3 text-xs"
+                      className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-3 text-xs"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <div className="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary border overflow-hidden">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="relative flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background overflow-hidden">
                           {resolvedLogo ? (
                             <img
                               src={resolvedLogo}
@@ -284,31 +383,31 @@ export default function DashboardPage() {
                               }}
                             />
                           ) : (
-                            <span className="font-mono font-bold text-[10px] text-foreground">
+                            <span className="font-mono font-medium text-xs text-foreground">
                               {srv.name.slice(0, 2).toUpperCase()}
                             </span>
                           )}
                         </div>
-                        <div>
-                          <div className="font-semibold text-foreground">
+                        <div className="min-w-0">
+                          <div className="font-medium text-foreground truncate">
                             {srv.name}
                           </div>
-                          <div className="text-[10px] text-muted-foreground font-mono">
+                          <div className="text-xs text-muted-foreground font-mono">
                             ID: {srv.id}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         {latestModel ? (
                           <Badge
-                            variant="outline"
-                            className="font-mono text-[10px] gap-1 border-primary/30 text-primary"
+                            variant="secondary"
+                            className="font-mono text-xs font-normal"
                           >
-                            {latestModel.version}
+                            v{latestModel.version}
                           </Badge>
                         ) : (
-                          <span className="text-[10px] text-muted-foreground italic">
+                          <span className="text-xs text-muted-foreground">
                             Sem modelo
                           </span>
                         )}

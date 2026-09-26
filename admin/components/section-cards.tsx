@@ -2,25 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
-  CardAction,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
+  CardContent,
 } from "@/components/ui/card";
 import {
-  KeyRoundIcon,
   ActivityIcon,
+  KeyRoundIcon,
   ServerIcon,
-  ShieldCheckIcon,
-  CpuIcon,
-  ArrowUpRightIcon,
-  CheckCircle2Icon,
-  RadioIcon,
-  SparklesIcon,
+  ShieldAlertIcon,
 } from "lucide-react";
 
 export interface DashboardStats {
@@ -29,6 +22,7 @@ export interface DashboardStats {
   sessoesAtivas: number;
   servidoresTotal: number;
   modelosTotal: number;
+  incidentesHoje?: number;
 }
 
 interface SectionCardsProps {
@@ -42,67 +36,66 @@ export const SectionCards = React.memo(function SectionCards({
 }: SectionCardsProps) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {/* Card 1: Licenças */}
-      <Card className="hover:border-primary/40 transition-colors">
-        <CardHeader className="pb-2">
-          <CardDescription className="flex items-center justify-between text-xs font-medium">
-            <span>Total de Licenças</span>
-            <Link
-              href="/licencas"
-              className="text-muted-foreground hover:text-primary transition-colors flex items-center gap-0.5 text-xs"
-            >
-              Ver <ArrowUpRightIcon className="size-3" />
-            </Link>
+      {/* Indicador Principal: Frota Ativa (Foco Operacional Primário) */}
+      <Card className="border-border bg-card">
+        <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardDescription className="text-xs font-medium text-muted-foreground">
+            Sessões em Execução
           </CardDescription>
-          <CardTitle className="text-3xl font-bold tabular-nums">
-            {loading ? "..." : stats.licencasTotal}
-          </CardTitle>
+          <div className="flex size-7 items-center justify-center rounded-md bg-muted text-foreground">
+            <ActivityIcon className="size-4" />
+          </div>
         </CardHeader>
-        <CardFooter className="pt-0 text-[11px] text-muted-foreground font-mono">
-          {stats.licencasAtivas} ativas no sistema
-        </CardFooter>
-      </Card>
-
-      {/* Card 2: Sessões Ativas */}
-      <Card className="hover:border-primary/40 transition-colors">
-        <CardHeader className="pb-2">
-          <CardDescription className="flex items-center justify-between text-xs font-medium">
-            <span>Sessões em Execução</span>
-            <Link
-              href="/sessoes"
-              className="text-muted-foreground hover:text-primary transition-colors flex items-center gap-0.5 text-xs"
-            >
-              Ver <ArrowUpRightIcon className="size-3" />
-            </Link>
-          </CardDescription>
-          <CardTitle className="text-3xl font-bold tabular-nums">
+        <CardContent className="space-y-1 pt-0">
+          <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
             {loading ? "..." : stats.sessoesAtivas}
           </CardTitle>
-        </CardHeader>
-        <CardFooter className="pt-0 text-[11px] text-muted-foreground font-mono">
-          Instâncias ativas em tempo real
-        </CardFooter>
+          <p className="text-xs text-muted-foreground">
+            {stats.sessoesAtivas === 0
+              ? "Nenhuma instância ativa no momento"
+              : `${stats.sessoesAtivas} ${stats.sessoesAtivas === 1 ? "instância conectada" : "instâncias conectadas"}`}
+          </p>
+        </CardContent>
       </Card>
 
-      {/* Card 3: Servidores */}
-      <Card className="hover:border-primary/40 transition-colors">
-        <CardHeader className="pb-2">
-          <CardDescription className="flex items-center justify-between text-xs font-medium">
-            <span>Servidores Configurados</span>
-            <Link
-              href="/servidores"
-              className="text-muted-foreground hover:text-primary transition-colors flex items-center gap-0.5 text-xs"
-            >
-              Ver <ArrowUpRightIcon className="size-3" />
-            </Link>
+      {/* Indicador 2: Licenças do Sistema */}
+      <Card className="border-border bg-card">
+        <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardDescription className="text-xs font-medium text-muted-foreground">
+            Licenças Ativas
           </CardDescription>
-          <CardTitle className="text-3xl font-bold tabular-nums">
+          <div className="flex size-7 items-center justify-center rounded-md bg-muted text-foreground">
+            <KeyRoundIcon className="size-4" />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-1 pt-0">
+          <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+            {loading ? "..." : stats.licencasAtivas}
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Total de {stats.licencasTotal} utilizadores registados
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Indicador 3: Infraestrutura e Modelos */}
+      <Card className="border-border bg-card sm:col-span-2 lg:col-span-1">
+        <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardDescription className="text-xs font-medium text-muted-foreground">
+            Servidores e Modelos
+          </CardDescription>
+          <div className="flex size-7 items-center justify-center rounded-md bg-muted text-foreground">
+            <ServerIcon className="size-4" />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-1 pt-0">
+          <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
             {loading ? "..." : stats.servidoresTotal}
           </CardTitle>
-        </CardHeader>
-        <CardFooter className="pt-0 text-[11px] text-muted-foreground font-mono">
-          {stats.modelosTotal} modelos neurais associados
-        </CardFooter>
+          <p className="text-xs text-muted-foreground">
+            {stats.modelosTotal} {stats.modelosTotal === 1 ? "modelo ativo" : "modelos ativos"} em produção
+          </p>
+        </CardContent>
       </Card>
     </div>
   );
