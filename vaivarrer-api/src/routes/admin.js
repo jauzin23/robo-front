@@ -1029,85 +1029,125 @@ export function adminRoutes({ db }) {
   // SESSÕES ATIVAS (Dashboard)
   // ══════════════════════════════════════════════════════════════════════════
 
+  let lastAutoCloseSessoes = 0;
+  async function autoCloseStaleSessions() {
+    const now = Date.now();
+    if (now - lastAutoCloseSessoes < 60_000) return;
+    lastAutoCloseSessoes = now;
+    try {
+      await db.query(
+        `UPDATE sessoes s
+         SET fim_em = COALESCE(
+           (SELECT se.ts FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP') ORDER BY se.ts DESC LIMIT 1),
+           now()
+         )
+         WHERE s.fim_em IS NULL AND EXISTS (
+           SELECT 1 FROM session_events se
+           WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
+         )`
+      );
+      await db.query(
+        `UPDATE sessoes s
+         SET fim_em = COALESCE(
+           (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+           s.inicio_em
+         )
+         WHERE s.fim_em IS NULL
+           AND COALESCE(
+             (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+             s.inicio_em
+           ) < now() - INTERVAL '2 minutes'`
+      );
+    } catch (_) {}
+  }
+
   router.get("/sessoes", async (req, res) => {
-    const { limit = 50, offset = 0, ativas_only } = req.query;
+    const { limit = 50, offset = 0, ativas_only, q } = req.query;
     const lim = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
     const off = Math.max(parseInt(offset, 10) || 0, 0);
 
-    // 1. Auto-fechar sessões que contenham eventos de crash/stop mas não tenham fim_em gravado
-    await db.query(
-      `UPDATE sessoes s
-       SET fim_em = COALESCE(
-         (SELECT se.ts FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP') ORDER BY se.ts DESC LIMIT 1),
-         now()
-       )
-       WHERE s.fim_em IS NULL AND EXISTS (
-         SELECT 1 FROM session_events se
-         WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
-       )`
-    ).catch(() => {});
+    // Executa manutenção de sessões órfãs em background sem bloquear o pedido
+    void autoCloseStaleSessions();
 
-    // 2. Auto-fechar sessões órfãs (sem qualquer evento ou telemetria há mais de 2 minutos)
-    await db.query(
-      `UPDATE sessoes s
-       SET fim_em = COALESCE(
-         (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
-         s.inicio_em
-       )
-       WHERE s.fim_em IS NULL
-         AND COALESCE(
-           (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
-           s.inicio_em
-         ) < now() - INTERVAL '2 minutes'`
-    ).catch(() => {});
+    const conditions = [];
+    const filterParams = [];
 
-    const where = ativas_only === "true" 
-      ? `WHERE s.fim_em IS NULL 
+    if (ativas_only === "true") {
+      conditions.push(`s.fim_em IS NULL 
            AND NOT EXISTS (
              SELECT 1 FROM session_events se
              WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
            )
-           AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'` 
-      : "";
+           AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'`);
+    }
 
-    const r = await db.query(
-      `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
-              COALESCE(
-                NULLIF(s.janela_processo, 'Desconhecida'),
-                (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
-                'FiveM'
-              ) AS janela_processo,
-              u.nome_utilizador, u.id AS utilizador_id,
-              EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
-              CASE 
-                WHEN s.fim_em IS NOT NULL THEN 'concluida'
-                WHEN EXISTS (
-                  SELECT 1 FROM session_events se
-                  WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
-                ) THEN 'concluida'
-                WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
-                ELSE 'ativa' 
-              END AS estado,
-              (EXISTS (
-                SELECT 1 FROM session_events se
-                WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
-              ) OR (
-                s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
-              )) AS tem_erro,
-              COUNT(*) OVER() AS total
-       FROM sessoes s
-       JOIN usuarios u ON s.id_utilizador = u.id
-       ${where}
-       ORDER BY s.inicio_em DESC
-       LIMIT $1 OFFSET $2`,
-      [lim, off],
-    );
+    if (q && typeof q === "string" && q.trim()) {
+      filterParams.push(`%${q.trim()}%`);
+      const qIdx = filterParams.length;
+      conditions.push(`(u.nome_utilizador ILIKE $${qIdx} OR s.servidor ILIKE $${qIdx} OR s.hwid ILIKE $${qIdx} OR s.id::text ILIKE $${qIdx} OR s.janela_processo ILIKE $${qIdx})`);
+    }
 
-    const total = r.rows.length > 0 ? parseInt(r.rows[0].total, 10) : 0;
-    return res.json({
-      rows: r.rows.map(({ total: _t, ...rest }) => rest),
-      total,
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    // Para a query com LIMIT e OFFSET, os dois primeiros parâmetros são lim e off
+    const queryConditions = conditions.map((cond) => {
+      // Ajusta índices de $1..$N para $3..$(N+2)
+      return cond.replace(/\$(\d+)/g, (_, idx) => `$${parseInt(idx, 10) + 2}`);
     });
+    const queryWhere = queryConditions.length > 0 ? `WHERE ${queryConditions.join(" AND ")}` : "";
+    const rowParams = [lim, off, ...filterParams];
+
+    try {
+      const [rowsRes, countRes] = await Promise.all([
+        db.query(
+          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+                  COALESCE(
+                    NULLIF(s.janela_processo, 'Desconhecida'),
+                    (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
+                    'FiveM'
+                  ) AS janela_processo,
+                  u.nome_utilizador, u.id AS utilizador_id,
+                  EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+                  CASE 
+                    WHEN s.fim_em IS NOT NULL THEN 'concluida'
+                    WHEN EXISTS (
+                      SELECT 1 FROM session_events se
+                      WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
+                    ) THEN 'concluida'
+                    WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                    ELSE 'ativa' 
+                  END AS estado,
+                  (EXISTS (
+                    SELECT 1 FROM session_events se
+                    WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
+                  ) OR (
+                    s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
+                  )) AS tem_erro
+           FROM sessoes s
+           JOIN usuarios u ON s.id_utilizador = u.id
+           ${queryWhere}
+           ORDER BY s.inicio_em DESC
+           LIMIT $1 OFFSET $2`,
+          rowParams,
+        ),
+        db.query(
+          `SELECT COUNT(*)::int AS total
+           FROM sessoes s
+           JOIN usuarios u ON s.id_utilizador = u.id
+           ${whereClause}`,
+          filterParams,
+        ),
+      ]);
+
+      const total = countRes.rows[0]?.total ?? 0;
+      return res.json({
+        rows: rowsRes.rows,
+        total,
+      });
+    } catch (err) {
+      console.error("Erro ao listar sessões admin:", err);
+      return res.status(500).json({ error: "Erro interno ao listar sessões" });
+    }
   });
 
   // GET /admin/sessoes/atividade - Dados agregados históricos para o gráfico de atividade

@@ -37,9 +37,11 @@ export function createPool(databaseUrl) {
         ts              TIMESTAMPTZ NOT NULL DEFAULT now()
       );
       CREATE INDEX IF NOT EXISTS idx_incidentes_seguranca_ts ON incidentes_seguranca (ts DESC);
+      CREATE INDEX IF NOT EXISTS idx_sessoes_user_inicio ON sessoes (id_utilizador, inicio_em DESC);
+      CREATE INDEX IF NOT EXISTS idx_sessoes_fim_em ON sessoes (fim_em);
     `)
     .catch((err) => {
-      logger.warn({ err }, "Aviso ao verificar/criar tabela session_events");
+      logger.warn({ err }, "Aviso ao verificar/criar tabela session_events e indices");
     });
 
   return pool;
