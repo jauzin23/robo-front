@@ -52,6 +52,7 @@ import xml.etree.ElementTree as ET
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Optional, Tuple, List, Dict, Any
+from datetime import datetime, timedelta
 import urllib.request
 import urllib.error
 import subprocess
@@ -1027,6 +1028,7 @@ shared_ocr_state = {
     "last_actions": None,
     "last_progress_time": None,
     "initial_actions": None,
+    "latest_frame": None,
 }
 
 # ─── Telemetria & Eventos de Sessão em Tempo Real (Timeline) ───────────────────
@@ -1088,6 +1090,88 @@ def kill_game_processes(hwnd: int = 0):
         subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
     except Exception as e:
         log.error("[GOAL_ERROR] Falha ao terminar processos: %s", e)
+
+
+def compute_target_datetime(time_str: str) -> Optional[datetime]:
+    """
+    Calcula a próxima ocorrência do horário HH:MM especificado.
+    Se o horário já tiver passado hoje, agenda para o dia seguinte (rollover de meia-noite).
+    Retorna None se a string ou formato forem inválidos.
+    """
+    if not time_str or not isinstance(time_str, str):
+        return None
+    time_str = time_str.strip()
+    match = re.match(r"^(\d{1,2}):(\d{2})$", time_str)
+    if not match:
+        return None
+    try:
+        hours = int(match.group(1))
+        minutes = int(match.group(2))
+        if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+            return None
+        now = datetime.now()
+        target = now.replace(hour=hours, minute=minutes, second=0, microsecond=0)
+        if target <= now:
+            target += timedelta(days=1)
+        return target
+    except Exception:
+        return None
+
+
+_session_concluded = threading.Event()
+
+
+def send_session_conclusion(
+    session_data: Optional[Dict[str, Any]],
+    screenshot_b64: Optional[str],
+    actions_done: int,
+    remaining: int,
+    duration_seconds: int,
+    goal_action: str,
+    notify_discord: bool,
+):
+    """
+    Comunica a conclusão da sessão à API e envia resumo para o Discord.
+    Protegido por Event atómico para garantir no máximo um envio por execução.
+    """
+    if _session_concluded.is_set():
+        return
+    _session_concluded.set()
+
+    api_url = (session_data or {}).get("api_url", "")
+    session_id = (session_data or {}).get("session_id", "")
+    access_token = (session_data or {}).get("access_token", "")
+
+    if api_url and session_id and access_token:
+        try:
+            conclude_url = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/concluir"
+            payload = {
+                "screenshot_b64": screenshot_b64 if notify_discord else None,
+                "actions_done": actions_done,
+                "remaining": remaining,
+                "duration_seconds": duration_seconds,
+                "exit_action": goal_action,
+                "notify_discord": notify_discord,
+            }
+            req = urllib.request.Request(
+                conclude_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {access_token}",
+                    "User-Agent": "VaiVarrerBot/2.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                res_code = resp.getcode()
+                log.info("[GOAL] Conclusao comunicada com sucesso a API (HTTP %d).", res_code)
+                print("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.", flush=True)
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
+            print(f"[GOAL_ERROR] Falha ao comunicar conclusao a API: {e}", flush=True)
+    else:
+        log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
 
 
 def execute_system_exit_action(action: str):
@@ -1745,6 +1829,7 @@ def capture_thread(region_func):
                     # Zero-copy view direta no buffer raw do MSS (534x mais rápido que np.array(img))
                     raw_view = np.frombuffer(img.raw, dtype=np.uint8).reshape((img.height, img.width, 4))
                     frame = cv2.cvtColor(raw_view, cv2.COLOR_BGRA2BGR)
+                    shared_ocr_state["latest_frame"] = frame
                     frame_counter += 1
 
                     ts = time.perf_counter()
@@ -1778,6 +1863,26 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     Reutiliza frames capturados pelo capture_thread (sem captura extra).
     Avalia em tempo real metas de colheita/varrimento e ações de saída configuradas.
     """
+    # Parâmetros de metas & saída configuradas pelo utilizador
+    user_settings = (session_data or {}).get("user_settings") or {}
+    goal_type = user_settings.get("goalType", "complete")
+    goal_value = int(user_settings.get("goalValue", 0) or 0)
+    goal_time_str = user_settings.get("goalTime") or user_settings.get("goal_time") or "02:00"
+    target_dt = compute_target_datetime(goal_time_str) if goal_type == "time" else None
+    goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+    if goal_action in ("close_game", "suspend_pc"):
+        goal_action = "f8_quit"
+    notify_discord = bool(user_settings.get("notifyDiscord", True))
+
+    if goal_type == "time" and target_dt is not None:
+        log.info(
+            "[INFO] Meta de horário ativada: Parar às %s (agendado para %s) | Ação: %s | Discord: %s",
+            goal_time_str,
+            target_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            goal_action,
+            notify_discord,
+        )
+
     ocr_engine = None
     try:
         from rapidocr_onnxruntime import RapidOCR
@@ -1787,20 +1892,9 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     except Exception as e:
         log.warning("[AVISO] OCR não disponível: %s", e)
 
-    if ocr_engine is None:
+    if ocr_engine is None and goal_type != "time":
+        log.warning("[AVISO] Motor OCR indisponível e meta não requer agendamento temporal. Thread de OCR terminada.")
         return
-
-    # Parâmetros de metas & saída configuradas pelo utilizador
-    user_settings = (session_data or {}).get("user_settings") or {}
-    goal_type = user_settings.get("goalType", "complete")
-    goal_value = int(user_settings.get("goalValue", 0) or 0)
-    goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
-    if goal_action in ("close_game", "suspend_pc"):
-        goal_action = "f8_quit"
-    notify_discord = bool(user_settings.get("notifyDiscord", True))
-    api_url = (session_data or {}).get("api_url", "")
-    session_id = (session_data or {}).get("session_id", "")
-    access_token = (session_data or {}).get("access_token", "")
 
     initial_actions: Optional[int] = None
     saw_remaining_one = False
@@ -1814,45 +1908,63 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     save_counter = 0
 
     # Criar pasta de debug em modo dev
-    if is_dev:
+    if is_dev and ocr_engine is not None:
         _script_dir = os.path.dirname(os.path.abspath(__file__))
         debug_dir = os.path.join(_script_dir, "ocr_debug")
         os.makedirs(debug_dir, exist_ok=True)
         print(f"[DEV] OCR debug frames a ser guardados em: {debug_dir}", flush=True)
 
     while not shutdown_event.is_set():
+        data = None
         try:
-            data: FrameData = ocr_frame_queue.get(timeout=1.0)
-            if data is None:
-                continue
+            data = ocr_frame_queue.get(timeout=1.0)
+        except queue.Empty:
+            data = None
+        except Exception as e:
+            log.error("[OCR_ERROR] %s", e)
+            shutdown_event.wait(2.0)
+            continue
 
-            # Pré-processar diretamente a partir do frame da janela (crop único e otimizado)
-            processed = preprocess_for_ocr(data.frame, ocr_cfg)
+        value: Optional[int] = None
+        full_text = ""
 
-            # Guardar imagens de debug (modo dev)
-            if is_dev:
-                save_counter += 1
-                ts_str = f"{save_counter:05d}"
-                cv2.imwrite(os.path.join(debug_dir, f"{ts_str}_processed.png"), processed)
+        if data is not None and ocr_engine is not None:
+            try:
+                # Pré-processar diretamente a partir do frame da janela (crop único e otimizado)
+                processed = preprocess_for_ocr(data.frame, ocr_cfg)
 
-            # Correr OCR sem classificador de orientação vertical (poupa CPU)
-            result, _ = ocr_engine(processed, use_cls=False)
-
-            if result:
-                full_text = " ".join(line[1] for line in result)
                 if is_dev:
-                    print(f"[DEV][OCR] raw text: {repr(full_text)}", flush=True)
-            else:
-                full_text = ""
-                if is_dev:
-                    print("[DEV][OCR] nenhum texto detetado", flush=True)
+                    save_counter += 1
+                    ts_str = f"{save_counter:05d}"
+                    cv2.imwrite(os.path.join(debug_dir, f"{ts_str}_processed.png"), processed)
 
-            value = extract_actions_number(full_text)
-            now_ocr = time.perf_counter()
+                result, _ = ocr_engine(processed, use_cls=False)
 
-            goal_triggered = False
-            goal_reason = ""
+                if result:
+                    full_text = " ".join(line[1] for line in result)
+                    if is_dev:
+                        print(f"[DEV][OCR] raw text: {repr(full_text)}", flush=True)
+                else:
+                    full_text = ""
+                    if is_dev:
+                        print("[DEV][OCR] nenhum texto detetado", flush=True)
 
+                value = extract_actions_number(full_text)
+            except Exception as e:
+                log.error("[OCR_ERROR] Erro durante o processamento do frame: %s", e)
+
+        now_ocr = time.perf_counter()
+        goal_triggered = False
+        goal_reason = ""
+
+        # 1. Meta temporal (independente de deteção de texto no jogo)
+        if goal_type == "time" and target_dt is not None:
+            if datetime.now() >= target_dt:
+                goal_triggered = True
+                goal_reason = f"Horário programado atingido ({goal_time_str})"
+
+        # 2. Atualização de progresso e metas baseadas em texto OCR
+        if not goal_triggered:
             if value is not None:
                 if initial_actions is None:
                     initial_actions = value
@@ -1861,7 +1973,6 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 if shared_ocr_state["last_progress_time"] is None:
                     shared_ocr_state["last_progress_time"] = now_ocr
                 elif shared_ocr_state["last_actions"] is not None and value < shared_ocr_state["last_actions"]:
-                    # Houve progresso real (recolha com sucesso): reinicia o temporizador
                     shared_ocr_state["last_progress_time"] = now_ocr
 
                 shared_ocr_state["last_actions"] = value
@@ -1879,8 +1990,7 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     saw_remaining_one = True
                     frames_missing_after_one = 0
 
-                # Verificação de condições de metas
-                if goal_type in ("none", "disabled", "off"):
+                if goal_type in ("none", "disabled", "off", "time"):
                     pass
                 elif goal_type == "stop_at_one" and value <= 1:
                     goal_triggered = True
@@ -1901,119 +2011,98 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                         goal_triggered = True
                         goal_reason = f"Limite restante alcancado ({value} <= {goal_value})"
             else:
-                # Nenhum número detetado neste frame
                 if saw_remaining_one and goal_type == "complete":
                     frames_missing_after_one += 1
                     if frames_missing_after_one >= 2:
                         goal_triggered = True
                         goal_reason = "Servico finalizado com sucesso"
 
-            if goal_triggered:
-                if goal_type == "complete" and frames_missing_after_one >= 2:
-                    actions_done = initial_actions if initial_actions is not None else 1
-                    final_remaining = 0
-                else:
-                    actions_done = (initial_actions - value) if (initial_actions is not None and value is not None) else 0
-                    final_remaining = value if value is not None else 0
+        if goal_triggered:
+            if goal_type == "complete" and frames_missing_after_one >= 2:
+                actions_done = initial_actions if initial_actions is not None else 1
+                final_remaining = 0
+            elif goal_type == "time":
+                actions_done = (initial_actions - last_value) if (initial_actions is not None and last_value is not None) else 0
+                final_remaining = last_value if last_value is not None else 0
+            else:
+                actions_done = (initial_actions - value) if (initial_actions is not None and value is not None) else 0
+                final_remaining = value if value is not None else 0
 
-                log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
-                print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
+            log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
+            print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
 
-                # 1. Parar todos os inputs imediatamente
-                global _global_stop_reason, _goal_action_to_run
-                _global_stop_reason = f"GOAL_{goal_reason}"
-                _goal_action_to_run = goal_action
-                stop_inputs_event.set()
-                bot_active.clear()
-                is_sprinting.clear()
-                release_all_keys()
+            # 1. Parar todos os inputs imediatamente
+            global _global_stop_reason, _goal_action_to_run
+            _global_stop_reason = f"GOAL_{goal_reason}"
+            _goal_action_to_run = goal_action
+            stop_inputs_event.set()
+            bot_active.clear()
+            is_sprinting.clear()
+            release_all_keys()
 
-                # Flush de todos os MoveCommands pendentes — evita sweeps ou correcções
-                # de aimbot que já estavam na queue antes do event ser processado pelas threads
-                while not move_queue.empty():
-                    try:
-                        move_queue.get_nowait()
-                    except Exception:
-                        break
+            while not move_queue.empty():
+                try:
+                    move_queue.get_nowait()
+                except Exception:
+                    break
 
-                # Double release após 80ms: cobre a race condition entre o control_thread
-                # (que pode estar a meio de send_keyboard) e este release_all_keys.
-                # 80ms > timeout máximo de qualquer thread (50ms).
-                time.sleep(0.08)
-                release_all_keys()
+            time.sleep(0.08)
+            release_all_keys()
 
-                # 2. Codificar screenshot 1:1 nativo da janela se notificação Discord ativa
-                screenshot_b64 = None
-                if notify_discord and data is not None and getattr(data, "frame", None) is not None:
-                    try:
-                        success, buffer = cv2.imencode(".jpg", data.frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                        if success:
-                            screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
-                    except Exception as e:
-                        log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
+            # 2. Codificar screenshot 1:1 nativo da janela se notificação Discord ativa
+            screenshot_b64 = None
+            frame_for_shot = data.frame if (data is not None and getattr(data, "frame", None) is not None) else shared_ocr_state.get("latest_frame")
+            if notify_discord and frame_for_shot is not None:
+                try:
+                    success, buffer = cv2.imencode(".jpg", frame_for_shot, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    if success:
+                        screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
+                except Exception as e:
+                    log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
 
-                # 3. Enviar conclusão para API / Discord com printscreen 1:1 ANTES de qualquer encerramento
-                if api_url and session_id and access_token:
-                    try:
-                        conclude_url = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/concluir"
-                        payload = {
-                            "screenshot_b64": screenshot_b64 if notify_discord else None,
-                            "actions_done": actions_done,
-                            "remaining": final_remaining,
-                            "duration_seconds": int(time.perf_counter() - session_start_time),
-                            "exit_action": goal_action,
-                            "notify_discord": notify_discord,
-                        }
-                        req = urllib.request.Request(
-                            conclude_url,
-                            data=json.dumps(payload).encode("utf-8"),
-                            headers={
-                                "Content-Type": "application/json",
-                                "Authorization": f"Bearer {access_token}",
-                                "User-Agent": "VaiVarrerBot/2.0",
-                            },
-                            method="POST",
-                        )
-                        with urllib.request.urlopen(req, timeout=15) as resp:
-                            res_code = resp.getcode()
-                            log.info("[GOAL] Conclusao comunicada com sucesso a API (HTTP %d).", res_code)
-                            print("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.", flush=True)
-                    except Exception as e:
-                        log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
-                        print(f"[GOAL_ERROR] Falha ao comunicar conclusao a API: {e}", flush=True)
-                else:
-                    log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
+            # 3. Enviar conclusão para API / Discord com printscreen 1:1 ANTES de qualquer encerramento
+            send_session_conclusion(
+                session_data=session_data,
+                screenshot_b64=screenshot_b64,
+                actions_done=actions_done,
+                remaining=final_remaining,
+                duration_seconds=int(time.perf_counter() - session_start_time),
+                goal_action=goal_action,
+                notify_discord=notify_discord,
+            )
 
-                # 4. Descarregar recursos pesados de memória/VRAM imediatamente
+            # 4. Descarregar recursos pesados de memória/VRAM imediatamente
+            if ocr_engine is not None:
                 del ocr_engine
                 ocr_engine = None
-                evict_resources_from_ram()
+            evict_resources_from_ram()
 
-                # 5. Emitir som triunfal de meta
-                notify_sound("goal", block=True)
-                time.sleep(0.1)
+            # 5. Emitir som triunfal de meta
+            notify_sound("goal", block=True)
+            time.sleep(0.1)
 
-                # 6. Despertar a thread principal para executar a ação de saída configurada
-                shutdown_event.set()
-                break
+            # 6. Despertar a thread principal para executar a ação de saída configurada
+            shutdown_event.set()
+            break
 
-            # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio
-            if shared_ocr_state["last_progress_time"] is not None:
-                elapsed_without_progress = now_ocr - shared_ocr_state["last_progress_time"]
-                if elapsed_without_progress >= STUCK_TIMEOUT_SEC:
-                    log.warning("[ANTI-STUCK] Inatividade de %.1fs sem progresso detetada pelo OCR! A solicitar manobra de evasão...", elapsed_without_progress)
-                    unstick_requested.set()
-                    # Atualiza last_progress_time para conceder nova janela de 60s após a manobra
-                    shared_ocr_state["last_progress_time"] = now_ocr
+        # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio (apenas com OCR ativo)
+        if shared_ocr_state["last_progress_time"] is not None:
+            elapsed_without_progress = now_ocr - shared_ocr_state["last_progress_time"]
+            if elapsed_without_progress >= STUCK_TIMEOUT_SEC:
+                log.warning("[ANTI-STUCK] Inatividade de %.1fs sem progresso detetada pelo OCR! A solicitar manobra de evasão...", elapsed_without_progress)
+                unstick_requested.set()
+                shared_ocr_state["last_progress_time"] = now_ocr
 
-            # Dormir 3.5 segundos para libertar 100% da CPU e do GIL para o YOLO
-            time.sleep(3.5)
+        # Aguardar até à próxima verificação, encurtando o intervalo se o horário estiver próximo
+        sleep_duration = 3.5
+        if goal_type == "time" and target_dt is not None:
+            secs_until_target = (target_dt - datetime.now()).total_seconds()
+            if secs_until_target > 0:
+                sleep_duration = min(3.5, max(0.05, secs_until_target))
+            else:
+                sleep_duration = 0.05
 
-        except queue.Empty:
-            continue
-        except Exception as e:
-            log.error("[OCR_ERROR] %s", e)
-            time.sleep(2.0)
+        shutdown_event.wait(sleep_duration)
 
 
 def inference_thread(model):
@@ -2633,6 +2722,15 @@ def main():
     notify_sound("start")
 
     _global_stop_reason = "SHUTDOWN"
+    goal_type = user_settings.get("goalType", "complete")
+    goal_time_str = user_settings.get("goalTime") or user_settings.get("goal_time") or "02:00"
+    target_dt = compute_target_datetime(goal_time_str) if goal_type == "time" else None
+    goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+    if goal_action in ("close_game", "suspend_pc"):
+        goal_action = "f8_quit"
+    notify_discord = bool(user_settings.get("notifyDiscord", True))
+    main_session_start = time.perf_counter()
+
     try:
         user32 = ctypes.windll.user32
         while not shutdown_event.is_set():
@@ -2640,6 +2738,44 @@ def main():
             if stop_inputs_event.is_set() or _global_stop_reason.startswith("GOAL_"):
                 time.sleep(0.05)
                 continue
+
+            # Fallback de segurança para meta de horário caso o watchdog da thread de OCR não tenha disparado
+            if goal_type == "time" and target_dt is not None and datetime.now() >= target_dt:
+                log.info("[GOAL] Horário limite atingido no watchdog da thread principal (%s).", goal_time_str)
+                _global_stop_reason = f"GOAL_Horário programado atingido ({goal_time_str})"
+                _goal_action_to_run = goal_action
+                stop_inputs_event.set()
+                bot_active.clear()
+                is_sprinting.clear()
+                release_all_keys()
+
+                if not _session_concluded.is_set():
+                    screenshot_b64 = None
+                    last_f = shared_ocr_state.get("latest_frame")
+                    if notify_discord and last_f is not None:
+                        try:
+                            ok, buf = cv2.imencode(".jpg", last_f, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                            if ok:
+                                screenshot_b64 = base64.b64encode(buf).decode("utf-8")
+                        except Exception as e:
+                            log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
+                    init_a = shared_ocr_state.get("initial_actions")
+                    last_a = shared_ocr_state.get("last_actions")
+                    done_a = (init_a - last_a) if (init_a is not None and last_a is not None and init_a >= last_a) else 0
+                    rem_a = last_a if last_a is not None else 0
+                    send_session_conclusion(
+                        session_data=session_data,
+                        screenshot_b64=screenshot_b64,
+                        actions_done=done_a,
+                        remaining=rem_a,
+                        duration_seconds=int(time.perf_counter() - main_session_start),
+                        goal_action=goal_action,
+                        notify_discord=notify_discord,
+                    )
+
+                notify_sound("goal")
+                shutdown_event.set()
+                break
 
             # A tecla de paragem configurada (ex: Q) NÃO deve funcionar quando o bot está pausado (Alt-Tab)
             # ou quando a janela do FiveM não é a janela em foco ativo no Windows.

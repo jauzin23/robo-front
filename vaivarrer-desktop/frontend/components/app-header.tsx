@@ -42,7 +42,7 @@ export function LogoSvg({
 }) {
   return (
     <img
-      src="/app-logo.png"
+      src="/logo5.svg"
       alt="VaiVarrer"
       className={cn("object-contain", className)}
     />
@@ -161,7 +161,7 @@ export function AppHeader({ minimal = false }: { minimal?: boolean } = {}) {
             style={{ "--wails-draggable": "no-drag" } as React.CSSProperties}
             className="flex items-center gap-2 no-drag rounded-md px-1.5 py-1 text-foreground transition-opacity hover:opacity-80 focus-visible:outline-hidden"
           >
-            <LogoSvg className="size-5 shrink-0" />
+            <LogoSvg className="size-8 shrink-0" />
             <span className="text-xs font-semibold tracking-tight text-foreground">
               VaiVarrer
             </span>

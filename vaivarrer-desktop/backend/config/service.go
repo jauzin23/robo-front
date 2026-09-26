@@ -17,8 +17,9 @@ type UserSettings struct {
 	CameraSensitivity string `json:"cameraSensitivity"` // "slow", "normal", "fast"
 	PauseOnAltTab     bool   `json:"pauseOnAltTab"`     // true
 	EmergencyKey      string `json:"emergencyKey"`      // "Q"
-	GoalType          string `json:"goalType"`          // "none", "complete", "stop_at_one", "count", "remaining"
+	GoalType          string `json:"goalType"`          // "none", "complete", "stop_at_one", "count", "remaining", "time"
 	GoalValue         int    `json:"goalValue"`         // meta numérica (ex: 50 cócós ou parar em X)
+	GoalTime          string `json:"goalTime"`          // hora no formato 24h "HH:mm" (ex: "02:00")
 	GoalAction        string `json:"goalAction"`        // "f8_quit", "shutdown_pc", "lock_windows", "stop_agent"
 	NotifyDiscord     bool   `json:"notifyDiscord"`     // enviar printscreen e resumo por DM
 }
@@ -30,6 +31,7 @@ func DefaultSettings() UserSettings {
 		EmergencyKey:      "Q",
 		GoalType:          "complete",
 		GoalValue:         0,
+		GoalTime:          "02:00",
 		GoalAction:        "f8_quit",
 		NotifyDiscord:     true,
 	}
@@ -80,6 +82,9 @@ func (s *Service) load() {
 	}
 	if s.data.Settings.GoalType == "" {
 		s.data.Settings.GoalType = "complete"
+	}
+	if s.data.Settings.GoalTime == "" {
+		s.data.Settings.GoalTime = "02:00"
 	}
 	if s.data.Settings.GoalAction == "" || s.data.Settings.GoalAction == "close_game" || s.data.Settings.GoalAction == "suspend_pc" {
 		s.data.Settings.GoalAction = "f8_quit"
@@ -144,6 +149,9 @@ func (s *Service) UpdateSettings(settings UserSettings) {
 	}
 	if settings.GoalType == "" {
 		settings.GoalType = "complete"
+	}
+	if settings.GoalTime == "" {
+		settings.GoalTime = "02:00"
 	}
 	if settings.GoalAction == "" || settings.GoalAction == "close_game" || settings.GoalAction == "suspend_pc" {
 		settings.GoalAction = "f8_quit"

@@ -4,6 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -40,6 +41,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.145 0 0);
@@ -191,5 +193,92 @@
   [data-wails-no-drag],
   [data-wails-no-drag] * {
     --wails-draggable: no-drag !important;
+  }
+
+  /* Ant Design TimePicker - Estilização refinada para alinhar com o shadcn/ui */
+  .ant-picker {
+    background-color: var(--background) !important;
+    border-color: var(--border) !important;
+    border-radius: var(--radius-md) !important;
+    box-shadow: none !important;
+    padding: 0 10px !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+  }
+
+  .ant-picker:hover {
+    border-color: var(--ring) !important;
+  }
+
+  .ant-picker-focused {
+    border-color: var(--ring) !important;
+    box-shadow: 0 0 0 1px var(--ring) !important;
+  }
+
+  .ant-picker input {
+    font-family: var(--font-mono) !important;
+    font-size: 12px !important;
+    color: var(--foreground) !important;
+    cursor: pointer !important;
+    letter-spacing: 0.05em !important;
+  }
+
+  .ant-picker-suffix {
+    color: var(--muted-foreground) !important;
+    font-size: 13px !important;
+    opacity: 0.7;
+    transition: opacity 0.15s ease !important;
+  }
+
+  .ant-picker:hover .ant-picker-suffix {
+    opacity: 1;
+  }
+
+  .vaivarrer-time-popup {
+    z-index: 9999 !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-panel-container {
+    background-color: var(--popover) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-lg) !important;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5) !important;
+    overflow: hidden !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-panel {
+    background-color: transparent !important;
+    border: none !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-time-panel {
+    background-color: transparent !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-time-panel-column {
+    width: 60px !important;
+    border-color: var(--border) !important;
+    scrollbar-width: thin !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-time-panel-cell-inner {
+    font-family: var(--font-mono) !important;
+    font-size: 12px !important;
+    color: var(--muted-foreground) !important;
+    border-radius: var(--radius-sm) !important;
+    margin: 1px 4px !important;
+    height: 28px !important;
+    line-height: 28px !important;
+    transition: background-color 0.1s ease, color 0.1s ease !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-time-panel-cell:hover .ant-picker-time-panel-cell-inner {
+    background-color: var(--accent) !important;
+    color: var(--accent-foreground) !important;
+  }
+
+  .vaivarrer-time-popup .ant-picker-time-panel-cell-selected .ant-picker-time-panel-cell-inner {
+    background-color: var(--primary) !important;
+    color: var(--primary-foreground) !important;
+    font-weight: 600 !important;
   }
 }

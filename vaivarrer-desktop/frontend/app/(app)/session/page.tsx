@@ -10,7 +10,6 @@ import {
   Square,
   AlertTriangle,
 } from "lucide-react";
-import { RotateCcwIcon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +42,7 @@ import {
   PreflightCheck,
 } from "@/bindings/vaivarrer-desktop/backend/app/service";
 import { GetConfig } from "@/bindings/vaivarrer-desktop/backend/config/service";
+import { UserSettings } from "@/bindings/vaivarrer-desktop/backend/config/models";
 import { Events } from "@wailsio/runtime";
 
 function formatElapsed(ms: number) {
@@ -77,7 +77,7 @@ export default function SessionPage() {
   const [targetWindowTitle, setTargetWindowTitle] = useState<string>("");
   const [elapsed, setElapsed] = useState(0);
   const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
-  const [countdown, setCountdown] = useState(3);
+  const [countdown, setCountdown] = useState(5);
   const [startupMessage, setStartupMessage] = useState<string>(
     "A preparar motor de automação...",
   );
@@ -86,6 +86,7 @@ export default function SessionPage() {
   const [initialActions, setInitialActions] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [emergencyKey, setEmergencyKey] = useState("Q");
+  const [activeSettings, setActiveSettings] = useState<UserSettings | null>(null);
   const [goalReachedMsg, setGoalReachedMsg] = useState<string | null>(null);
 
   const botRunningRef = useRef(false);
@@ -185,8 +186,11 @@ export default function SessionPage() {
         const [cfg, srvs] = await Promise.all([GetConfig(), getModels()]);
         if (!active) return;
 
-        if (cfg?.settings?.emergencyKey) {
-          setEmergencyKey(cfg.settings.emergencyKey);
+        if (cfg?.settings) {
+          setActiveSettings(cfg.settings);
+          if (cfg.settings.emergencyKey) {
+            setEmergencyKey(cfg.settings.emergencyKey);
+          }
         }
 
         const server =
@@ -209,7 +213,7 @@ export default function SessionPage() {
         const ok = await executePreflight(parsedHwnd);
         if (!active) return;
         if (ok) {
-          setCountdown(3);
+          setCountdown(5);
           setSessionState("countdown");
         }
       } catch (err: any) {
@@ -230,7 +234,7 @@ export default function SessionPage() {
     };
   }, [executePreflight]);
 
-  // 2. Countdown de 3 segundos para Alt-Tab
+  // 2. Countdown de 5 segundos para Alt-Tab
   useEffect(() => {
     if (sessionState !== "countdown") return;
 
@@ -302,6 +306,16 @@ export default function SessionPage() {
             target_hwnd: targetHwnd,
             stage: "launching",
             timestamp: new Date().toISOString(),
+            settings: activeSettings
+              ? {
+                  goalType: activeSettings.goalType,
+                  goalValue: activeSettings.goalValue,
+                  goalTime: activeSettings.goalTime,
+                  goalAction: activeSettings.goalAction,
+                  emergencyKey: activeSettings.emergencyKey,
+                  notifyDiscord: activeSettings.notifyDiscord,
+                }
+              : undefined,
           });
         }
       } catch (sessErr) {
@@ -559,26 +573,6 @@ export default function SessionPage() {
     router.push("/");
   };
 
-  const handleRestart = async () => {
-    setCountdown(3);
-    setStartupMessage("A preparar motor de automação...");
-    setErrorInfo(null);
-    setGoalReachedMsg(null);
-    setRemainingActions(null);
-    setInitialActions(null);
-    accumulatedElapsedRef.current = 0;
-    activeStartRef.current = null;
-    elapsedRef.current = 0;
-    setElapsed(0);
-    setIsPaused(false);
-
-    if (targetHwnd > 0) {
-      void FocusWindow(targetHwnd);
-    }
-    const ok = await executePreflight(targetHwnd);
-    if (ok) setSessionState("countdown");
-  };
-
   return (
     <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-full">
       {/* Topo: Voltar e Servidor Ativo */}
@@ -690,10 +684,19 @@ export default function SessionPage() {
           <Card className="rounded-2xl border border-border bg-card p-8 sm:p-10 shadow-xs">
             <div className="flex flex-col items-center text-center gap-6">
               {/* Título de Estado Humano e Limpo */}
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex flex-col items-center justify-center gap-1">
                 <h3 className="text-xl font-bold tracking-tight text-foreground">
                   {isPaused ? "Sessão em Pausa" : "Agente Ativo"}
                 </h3>
+                {activeSettings && activeSettings.goalType !== "none" && (
+                  <span className="text-xs text-muted-foreground font-medium">
+                    {activeSettings.goalType === "time" && `Meta: Parar às ${activeSettings.goalTime}`}
+                    {activeSettings.goalType === "count" && `Meta: ${activeSettings.goalValue} tarefa(s)`}
+                    {activeSettings.goalType === "remaining" && `Meta: Parar com ${activeSettings.goalValue} restante(s)`}
+                    {activeSettings.goalType === "stop_at_one" && "Meta: Parar em 1 restante"}
+                    {activeSettings.goalType === "complete" && "Meta: Concluir tudo"}
+                  </span>
+                )}
               </div>
 
               {/* Contador de Tempo e OCR */}
@@ -819,17 +822,9 @@ export default function SessionPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleGoBack}
-                className="flex-1 h-9 text-xs"
+                className="w-full h-9 text-xs font-medium cursor-pointer"
               >
-                Voltar
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleRestart}
-                className="flex-1 h-9 text-xs gap-1.5 font-semibold"
-              >
-                <RotateCcwIcon size={14} />
-                <span>Nova Sessão</span>
+                Voltar ao Centro de Controlo
               </Button>
             </div>
           </Card>
@@ -867,17 +862,9 @@ export default function SessionPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleGoBack}
-                className="flex-1 h-9 text-xs"
+                className="w-full h-9 text-xs font-medium cursor-pointer"
               >
-                Voltar
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleRestart}
-                className="flex-1 h-9 text-xs gap-1.5 font-semibold"
-              >
-                <RotateCcwIcon size={14} />
-                <span>Tentar Novamente</span>
+                Voltar ao Centro de Controlo
               </Button>
             </div>
           </Card>
