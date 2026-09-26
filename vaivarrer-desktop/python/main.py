@@ -1919,12 +1919,27 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
                 print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
 
-                # 1. Definir imediatamente o estado global de meta e travar inputs
+                # 1. Parar todos os inputs imediatamente
                 global _global_stop_reason, _goal_action_to_run
                 _global_stop_reason = f"GOAL_{goal_reason}"
                 _goal_action_to_run = goal_action
                 stop_inputs_event.set()
                 bot_active.clear()
+                is_sprinting.clear()
+                release_all_keys()
+
+                # Flush de todos os MoveCommands pendentes — evita sweeps ou correcções
+                # de aimbot que já estavam na queue antes do event ser processado pelas threads
+                while not move_queue.empty():
+                    try:
+                        move_queue.get_nowait()
+                    except Exception:
+                        break
+
+                # Double release após 80ms: cobre a race condition entre o control_thread
+                # (que pode estar a meio de send_keyboard) e este release_all_keys.
+                # 80ms > timeout máximo de qualquer thread (50ms).
+                time.sleep(0.08)
                 release_all_keys()
 
                 # 2. Codificar screenshot 1:1 nativo da janela se notificação Discord ativa
