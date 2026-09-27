@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -80,13 +81,58 @@ func (s *Service) emit(name string, data ...any) {
 	}
 }
 
-// Start lança o bot Python universal de forma 100% segura.
-//
-// Fluxo:
-//  1. Pede à API o payload encriptado do modelo (chave one-time por execução).
-//  2. Lança o executável Python nativo SEM argumentos sensíveis na linha de comandos (proteção contra Process Inspection).
-//  3. Envia o payload encriptado e as credenciais de sessão via stdin (pipe privado do SO).
-//  4. Faz streaming de stdout/stderr para o frontend via Wails events.
+// botLockPath returns the path to the bot PID lock file.
+func botLockPath() string {
+	return filepath.Join(paths.AppHomeDir(), "bot.lock")
+}
+
+// writeBotLock records the running bot's PID so orphan detection works across restarts.
+func writeBotLock(pid int) {
+	_ = os.WriteFile(botLockPath(), []byte(strconv.Itoa(pid)), 0600)
+}
+
+// clearBotLock removes the PID lock file after the bot exits cleanly.
+func clearBotLock() {
+	_ = os.Remove(botLockPath())
+}
+
+// killStaleBot reads the lock file and kills any surviving orphan bot process.
+// Silent on all errors — a stale or missing lock is never a hard failure.
+func killStaleBot() {
+	data, err := os.ReadFile(botLockPath())
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		clearBotLock()
+		return
+	}
+
+	killCmd := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid))
+	killCmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000,
+	}
+	_ = killCmd.Run()
+
+	// Wait up to 2s for the process tree to die before the nuclear fallback.
+	deadline := time.Now().Add(2 * time.Second)
+	proc, _ := os.FindProcess(pid)
+	if proc != nil {
+		for time.Now().Before(deadline) {
+			if err := proc.Signal(syscall.Signal(0)); err != nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+
+	forceTerminatePID(pid)
+	clearBotLock()
+}
+
+// Start launches the bot. Kept for backwards compatibility; delegates to StartWithSessionAndWindow.
 func (s *Service) Start(licenseKey, apiURL, accessToken string) error {
 	return s.StartWithSessionAndWindow(licenseKey, apiURL, accessToken, "", 0)
 }
@@ -123,7 +169,6 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	serverId := cfg.SelectedServerId
 
-	// Obter HWID nativo da máquina de forma segura e instantânea (< 20ms)
 	curHwid := hwid.GetHWID()
 	if curHwid == "" || curHwid == "desktop-unknown" {
 		return fmt.Errorf("identificador único do dispositivo (HWID) indisponível")
@@ -131,7 +176,9 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	s.emit("bot:log", "[LOADING] A validar identidade do dispositivo...")
 
-	// 1. Obter modelo da API e preparar executável em paralelo para acelerar o arranque
+	// Kill any orphan bot from a previous crashed session before fetching the model.
+	killStaleBot()
+
 	var (
 		modelPayload map[string]any
 		modelErr     error
@@ -163,7 +210,6 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		return fmt.Errorf("executável do bot não encontrado: %w", exeErr)
 	}
 
-	// Anexar metadados de sessão ao payload stdin privado
 	modelPayload["api_url"] = apiURL
 	modelPayload["access_token"] = accessToken
 	modelPayload["license_key"] = licenseKey
@@ -179,7 +225,6 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	s.emit("bot:log", "[LOADING] A iniciar processo do motor de automação...")
 
-	// 2. Lançar o subprocess sem expor credenciais na CLI
 	cmd := exec.Command(botExe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
@@ -202,6 +247,11 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		return fmt.Errorf("falha ao iniciar bot: %v", err)
 	}
 
+	// Record PID immediately so a crash/force-quit leaves a recoverable lock.
+	if cmd.Process != nil {
+		writeBotLock(cmd.Process.Pid)
+	}
+
 	s.mu.Lock()
 	s.cmd = cmd
 	if s.jobObject == nil {
@@ -216,7 +266,6 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 	s.emit("bot:log", "[LOADING] Processo do motor iniciado. A carregar componentes...")
 
-	// 4. Enviar payload encriptado e metadados via stdin (100% privado)
 	go func() {
 		defer stdin.Close()
 		if err := json.NewEncoder(stdin).Encode(modelPayload); err != nil {
@@ -224,7 +273,6 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		}
 	}()
 
-	// 5. Streaming de logs para o frontend e buffering em memória para diagnóstico de erros/crashes
 	var streamWg sync.WaitGroup
 	streamWg.Add(2)
 	go func() {
@@ -236,13 +284,12 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		s.streamWithBuffer("bot:error", stderr, true)
 	}()
 
-	// 6. Goroutine para capturar o término do processo e código de saída
 	go func() {
 		defer ReleaseHeldKeys()
 		err := cmd.Wait()
 		ReleaseHeldKeys()
+		clearBotLock()
 
-		// Garantir que todos os logs de stdout e stderr foram lidos dos pipes antes de prosseguir
 		streamWg.Wait()
 
 		s.mu.Lock()
@@ -281,14 +328,11 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			s.logMu.Unlock()
 			stderrTail := strings.Join(stderrCopy, "\n")
 
-			// Determinar mensagem amigável com base no código de saída e stderr
 			friendlyMsg := humanReadableBotError(exitCode, stderrTail, err.Error())
 
-			// Reportar crash de imediato à API para que fique guardado na timeline da sessão
 			go s.reportCrashToAPI(exitCode, friendlyMsg, stderrTail, curSessionId, curApiURL, curAccessToken)
 			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 
-			// Alertar imediatamente utilizador com som nativo do Windows e pulsação da barra de tarefas
 			s.mu.Lock()
 			onFatal := s.OnFatalError
 			s.mu.Unlock()
@@ -324,13 +368,11 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	return nil
 }
 
-// fetchModelPayload chama POST /models/:serverId/session-payload na API enviando o HWID validado.
+// fetchModelPayload calls POST /models/:serverId/session-payload with the validated HWID.
 func (s *Service) fetchModelPayload(apiURL, accessToken, serverId, hwid string) (map[string]any, error) {
 	endpoint := fmt.Sprintf("%s/models/%s/session-payload", apiURL, serverId)
 
-	bodyPayload := map[string]string{
-		"hwid": hwid,
-	}
+	bodyPayload := map[string]string{"hwid": hwid}
 	bodyBytes, err := json.Marshal(bodyPayload)
 	if err != nil {
 		return nil, err
@@ -362,33 +404,64 @@ func (s *Service) fetchModelPayload(apiURL, accessToken, serverId, hwid string) 
 	return payload, nil
 }
 
+// Stop signals the bot to terminate and waits up to 3s for confirmation.
+// If the process survives, it falls back to TerminateProcess via Win32.
 func (s *Service) Stop() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.cmd == nil || s.cmd.Process == nil {
+		s.mu.Unlock()
+		clearBotLock()
 		return nil
 	}
 	s.stoppingByUser = true
-	s.emit("bot:log", "[INFO] A parar bot…")
+	cmd := s.cmd
+	pid := cmd.Process.Pid
+	s.mu.Unlock()
 
-	// Libertar imediatamente qualquer tecla de movimento (W, Shift, Espaço, E) antes de terminar
+	s.emit("bot:log", "[INFO] A parar bot…")
 	ReleaseHeldKeys()
 
-	pid := s.cmd.Process.Pid
 	if pid > 0 {
-		// No Windows, matar toda a árvore de processos via taskkill /F /T para garantir que
-		// executáveis em PyInstaller (bootloader + child python) e subprocessos não fiquem órfãos em background.
-		killCmd := exec.Command("taskkill", "/F", "/T", "/PID", fmt.Sprintf("%d", pid))
+		killCmd := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid))
 		killCmd.SysProcAttr = &syscall.SysProcAttr{
 			HideWindow:    true,
-			CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+			CreationFlags: 0x08000000,
 		}
 		_ = killCmd.Run()
 	}
 
-	err := s.cmd.Process.Kill()
+	_ = cmd.Process.Kill()
+
+	// Wait for the process tree to fully exit.
+	done := make(chan struct{}, 1)
+	go func() {
+		// cmd.Wait is called by the exit goroutine; we just poll Process.Signal(0).
+		proc, err := os.FindProcess(pid)
+		if err != nil || proc == nil {
+			done <- struct{}{}
+			return
+		}
+		for {
+			if err := proc.Signal(syscall.Signal(0)); err != nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		done <- struct{}{}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		// Nuclear fallback — direct Win32 TerminateProcess.
+		if pid > 0 {
+			forceTerminatePID(pid)
+		}
+	}
+
 	ReleaseHeldKeys()
-	return err
+	clearBotLock()
+	return nil
 }
 
 func (s *Service) IsRunning() bool {
@@ -416,13 +489,9 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 					})
 				}
 			} else if strings.Contains(line, "[STATUS] PAUSED") {
-				s.emit("bot:pause", map[string]any{
-					"paused": true,
-				})
+				s.emit("bot:pause", map[string]any{"paused": true})
 			} else if strings.Contains(line, "[STATUS] RESUMED") {
-				s.emit("bot:pause", map[string]any{
-					"paused": false,
-				})
+				s.emit("bot:pause", map[string]any{"paused": false})
 			}
 		}
 
@@ -473,8 +542,6 @@ func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 	return "Ocorreu uma interrupção inesperada do agente. Tenta reiniciar a sessão."
 }
 
-// reportCrashToAPI envia um evento BOT_CRASH detalhado diretamente à API backend
-// com as últimas linhas de stderr e contexto de execução para troubleshooting do administrador.
 func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessionId, apiURL, accessToken string) {
 	if apiURL == "" || sessionId == "" || accessToken == "" {
 		return
@@ -485,15 +552,13 @@ func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessio
 	copy(logsCopy, s.combinedLogs)
 	s.logMu.Unlock()
 
-	logsTail := strings.Join(logsCopy, "\n")
-
 	payloadData := map[string]any{
 		"tipo": "BOT_CRASH",
 		"meta": map[string]any{
 			"exit_code":   exitCode,
 			"error":       friendlyMsg,
 			"stderr_tail": stderrTail,
-			"logs_tail":   logsTail,
+			"logs_tail":   strings.Join(logsCopy, "\n"),
 			"detected_by": "go_supervisor",
 			"timestamp":   time.Now().UTC().Format(time.RFC3339),
 		},
@@ -522,7 +587,6 @@ func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessio
 	}
 }
 
-// reportStopToAPI envia um evento BOT_STOP à API backend quando o utilizador encerra propositadamente o bot.
 func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string) {
 	if apiURL == "" || sessionId == "" || accessToken == "" {
 		return
@@ -532,13 +596,12 @@ func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string)
 	logsCopy := make([]string, len(s.combinedLogs))
 	copy(logsCopy, s.combinedLogs)
 	s.logMu.Unlock()
-	logsTail := strings.Join(logsCopy, "\n")
 
 	payloadData := map[string]any{
 		"tipo": "BOT_STOP",
 		"meta": map[string]any{
 			"reason":      reason,
-			"logs_tail":   logsTail,
+			"logs_tail":   strings.Join(logsCopy, "\n"),
 			"detected_by": "go_supervisor",
 			"timestamp":   time.Now().UTC().Format(time.RFC3339),
 		},
@@ -567,7 +630,6 @@ func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string)
 	}
 }
 
-// closeSessionAPI fecha a sessão aberta chamando a API backend diretamente.
 func (s *Service) closeSessionAPI(sessionId, apiURL, accessToken string) {
 	if apiURL == "" || accessToken == "" {
 		return
@@ -595,17 +657,14 @@ func (s *Service) closeSessionAPI(sessionId, apiURL, accessToken string) {
 	}
 }
 
-// ensureExecutable devolve o caminho para o executável do bot.
-// Se existir uma versão embedded compilada no binário Go (> 0 bytes), extrai-a silenciosamente para %LOCALAPPDATA%\VaiVarrer\bin.
-// Caso contrário, procura um executável externo (modo dev).
+// ensureExecutable returns the path to the bot executable.
+// External installs (Inno Setup) take priority; embedded binary is the fallback.
 func (s *Service) ensureExecutable() (string, error) {
-	// 1. Prioridade Máxima: Procurar executável externo já instalado no disco ou na pasta do app (Inno Setup / standalone)
 	candidate := paths.BotExecutablePath()
 	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 1024 {
 		return candidate, nil
 	}
 
-	// 2. Fallback: Se houver binário embedded embutido no Go (> 1024 bytes, ignorando placeholder dummy)
 	if len(embeddedBot) > 1024 {
 		targetDir := filepath.Join(paths.AppHomeDir(), "bin")
 		_ = os.MkdirAll(targetDir, 0755)
@@ -613,7 +672,6 @@ func (s *Service) ensureExecutable() (string, error) {
 
 		expectedHash := sha256.Sum256(embeddedBot)
 
-		// Verificar se o ficheiro em disco já existe e possui o mesmo hash SHA-256
 		if f, err := os.Open(targetPath); err == nil {
 			h := sha256.New()
 			if _, err := io.Copy(h, f); err == nil {
@@ -630,7 +688,6 @@ func (s *Service) ensureExecutable() (string, error) {
 
 		s.emit("bot:log", "[LOADING] A extrair motor de automação atualizado...")
 
-		// Extrair silenciosamente para a pasta privada (com rename atómico para evitar corrupção)
 		tmpPath := fmt.Sprintf("%s.tmp.%d", targetPath, time.Now().UnixNano())
 		if err := os.WriteFile(tmpPath, embeddedBot, 0755); err == nil {
 			_ = os.Remove(targetPath)
@@ -648,4 +705,3 @@ func (s *Service) ensureExecutable() (string, error) {
 
 	return "", fmt.Errorf("os componentes essenciais de automação não foram encontrados no sistema ou a instalação está incompleta")
 }
-

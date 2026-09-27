@@ -58,6 +58,7 @@ type SessionState =
   | "countdown"
   | "launching"
   | "running"
+  | "stopping"
   | "stopped"
   | "error";
 
@@ -384,10 +385,10 @@ export default function SessionPage() {
     } catch (_) {}
   }
 
-  // 5. Parar o bot de forma limpa
   async function handleStopBot() {
     if (isStoppingRef.current) return;
     isStoppingRef.current = true;
+    setSessionState("stopping");
     playStopChime();
 
     if (watchdogRef.current) {
@@ -425,8 +426,10 @@ export default function SessionPage() {
     }
   }
 
+
   // 6. Tratamento de erros do bot
   async function handleBotFailure(errorMessage: string) {
+    isStoppingRef.current = false;
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
@@ -476,6 +479,7 @@ export default function SessionPage() {
 
     setSessionState("error");
   }
+
 
   // 7. Eventos do Wails
   useEffect(() => {
@@ -528,6 +532,7 @@ export default function SessionPage() {
       });
 
       const offExit = Events.On("bot:exit", (ev: any) => {
+        isStoppingRef.current = false;
         setIsPaused(false);
         const payload = ev?.data !== undefined ? ev.data : ev;
         const code = payload?.code;
@@ -554,6 +559,7 @@ export default function SessionPage() {
         }
       });
 
+
       return () => {
         offLog();
         offPause();
@@ -563,7 +569,7 @@ export default function SessionPage() {
   }, [handlePauseState]);
 
   const handleGoBack = async () => {
-    if (sessionState === "running") {
+    if (sessionState === "running" || sessionState === "launching") {
       await handleStopBot();
     } else {
       try {
@@ -666,15 +672,37 @@ export default function SessionPage() {
           </Card>
         )}
 
-        {/* ESTADO 3: A LANÇAR PROCESSO */}
+
         {sessionState === "launching" && (
-          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-4">
             <Loader2 className="size-7 animate-spin text-primary" />
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">
+                A iniciar automação...
+              </h3>
+              <p className="text-xs text-muted-foreground animate-pulse">
+                {startupMessage}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleGoBack}
+              className="text-xs h-8 px-4 text-muted-foreground mt-1"
+            >
+              Cancelar
+            </Button>
+          </Card>
+        )}
+
+        {sessionState === "stopping" && (
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
+            <Loader2 className="size-7 animate-spin text-muted-foreground" />
             <h3 className="text-sm font-semibold text-foreground">
-              A iniciar automação...
+              A parar automação...
             </h3>
-            <p className="text-xs text-muted-foreground animate-pulse">
-              {startupMessage}
+            <p className="text-xs text-muted-foreground">
+              A aguardar que o processo encerre.
             </p>
           </Card>
         )}
@@ -764,7 +792,6 @@ export default function SessionPage() {
                 )}
               </p>
 
-              {/* Botão de Paragem Proeminente e Proporcionado */}
               <Button
                 variant="destructive"
                 size="default"

@@ -215,7 +215,7 @@ print("[LOADING] Módulos carregados com sucesso.", flush=True)
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
 DEV_MODEL_PATH = "atlantic_v2.onnx"
-CONFIDENCE_THRESHOLD = 0.50   # Confiança mínima para aceitar uma deteção YOLO
+CONFIDENCE_THRESHOLD = 0.65   # Confiança mínima para aceitar uma deteção YOLO
 YOLO_IMG_SIZE = 640           # Resolução de inferência YOLO
 YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
 FRAME_SCALE = 0.75             # Compressão equilibrada (75%) — economiza 44% de píxeis mantendo detalhes finos
