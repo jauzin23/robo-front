@@ -63,6 +63,8 @@ interface Sessao {
   duracao_segundos: number;
   estado: "ativa" | "concluida";
   tem_erro?: boolean;
+  acoes_recolhidas?: number | null;
+  acoes_restantes?: number | null;
 }
 
 export default function SessoesPage() {
@@ -247,6 +249,37 @@ export default function SessoesPage() {
             </span>
           </div>
         ),
+      },
+      {
+        accessorKey: "acoes_recolhidas",
+        header: "Cócós / Ações",
+        cell: ({ row }) => {
+          const recolhidas = row.original.acoes_recolhidas;
+          const restantes = row.original.acoes_restantes;
+          const hasData = typeof recolhidas === "number" && recolhidas > 0;
+
+          return (
+            <div className="flex flex-col font-mono text-xs">
+              {hasData ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {recolhidas}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    recolhido(s)
+                  </span>
+                </div>
+              ) : (
+                <span className="text-muted-foreground/50">-</span>
+              )}
+              {typeof restantes === "number" && (
+                <span className="text-[10px] text-muted-foreground tabular-nums">
+                  {restantes} restante(s)
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "estado",

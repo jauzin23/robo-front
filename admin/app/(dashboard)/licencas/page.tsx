@@ -108,6 +108,8 @@ interface UserSessao {
   janela_processo?: string;
   duracao_segundos: number;
   estado: "ativa" | "concluida";
+  acoes_recolhidas?: number | null;
+  acoes_restantes?: number | null;
 }
 
 function formatDuration(totalSeconds?: number | null) {
@@ -1519,6 +1521,11 @@ export default function LicencasPage() {
                               <Badge variant="secondary" className="text-[10px]">
                                 Concluída
                               </Badge>
+                            )}
+                            {typeof sess.acoes_recolhidas === "number" && sess.acoes_recolhidas > 0 && (
+                              <span className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                • {sess.acoes_recolhidas} cócós
+                              </span>
                             )}
                           </div>
                           <div className="text-[11px] text-muted-foreground font-mono">

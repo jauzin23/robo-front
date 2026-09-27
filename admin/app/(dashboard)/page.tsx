@@ -40,6 +40,8 @@ interface RecentSessao {
   duracao_segundos: number;
   estado: string;
   tem_erro?: boolean;
+  acoes_recolhidas?: number | null;
+  acoes_restantes?: number | null;
 }
 
 interface ServidorSummary {
@@ -274,6 +276,12 @@ export default function DashboardPage() {
                       </div>
 
                       <div className="flex items-center gap-3 self-end sm:self-center font-mono">
+                        {typeof s.acoes_recolhidas === "number" && s.acoes_recolhidas > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                            {s.acoes_recolhidas} recolhido(s)
+                          </span>
+                        )}
+
                         <span className="text-xs text-muted-foreground">
                           {formatDuracao(s.duracao_segundos)}
                         </span>

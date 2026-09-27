@@ -61,6 +61,8 @@ interface SessaoInfo {
   utilizador_id: string;
   duracao_segundos: number;
   estado: "ativa" | "concluida";
+  acoes_recolhidas?: number | null;
+  acoes_restantes?: number | null;
 }
 
 interface SessionEvent {
@@ -377,6 +379,9 @@ export default function SessaoDetalhePage() {
 
     const sessionStartMs = new Date(sessao.inicio_em).getTime();
 
+    const apiCollected = typeof sessao?.acoes_recolhidas === "number" ? sessao.acoes_recolhidas : null;
+    const apiRemaining = typeof sessao?.acoes_restantes === "number" ? sessao.acoes_restantes : null;
+
     let sweepsCount = 0;
     let totalSweepSteps = 0;
     let targetsLockedCount = 0;
@@ -385,8 +390,8 @@ export default function SessaoDetalhePage() {
     let errorsCount = 0;
     let lastCrashOrError: any = null;
     let initialActionsCount: number | null = null;
-    let currentActionsRemaining: number | null = null;
-    let actionsCollectedCount = 0;
+    let currentActionsRemaining: number | null = apiRemaining;
+    let actionsCollectedCount = apiCollected ?? 0;
 
     const items: ChronoItem[] = [];
     let currentSweep: GroupedSweep | null = null;
@@ -592,11 +597,39 @@ export default function SessaoDetalhePage() {
         continue;
       }
       if (tipoUpper === "BOT_STOP" || tipoUpper === "SESSION_STOP") {
+        const done = typeof meta?.actions_done === "number" ? meta.actions_done : parseInt(meta?.actions_done, 10);
+        if (!isNaN(done) && done > 0) {
+          actionsCollectedCount = Math.max(actionsCollectedCount, done);
+        }
         items.push({
           id: ev.id || `ev-${i}`,
           kind: "EVENT",
           tipo: ev.tipo,
-          title: tipoUpper === "SESSION_STOP" ? "Sessão Concluída no Cliente" : `Encerramento do Agente (${meta.reason || "Parado"})`,
+          title: tipoUpper === "SESSION_STOP" ? "Sessão Concluída no Cliente" : `Encerramento do Agente (${meta?.reason || "Parado"})`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
+      // Caso 7.1: GOAL_REACHED (Meta Concluída pelo Motor)
+      if (tipoUpper === "GOAL_REACHED") {
+        const done = typeof meta?.actions_done === "number" ? meta.actions_done : parseInt(meta?.actions_done, 10);
+        const rem = typeof meta?.remaining === "number" ? meta.remaining : parseInt(meta?.remaining, 10);
+        if (!isNaN(done) && done > 0) {
+          actionsCollectedCount = Math.max(actionsCollectedCount, done);
+        }
+        if (!isNaN(rem)) {
+          currentActionsRemaining = rem;
+        }
+        const doneText = !isNaN(done) ? `${done} cócós recolhidos` : "Meta alcançada";
+        const remText = !isNaN(rem) ? `, ${rem} restantes` : "";
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: `Meta Concluída (${doneText}${remText})`,
           ts: ev.ts,
           startSec: evSec,
           meta,
@@ -606,21 +639,22 @@ export default function SessaoDetalhePage() {
 
       // Caso 8: ACTIONS_UPDATE (OCR de Ações Restantes / Cócós)
       if (tipoUpper === "ACTIONS_UPDATE") {
-        const remaining = typeof meta.remaining === "number" ? meta.remaining : parseInt(meta.remaining, 10);
+        const remaining = typeof meta?.remaining === "number" ? meta.remaining : parseInt(meta?.remaining, 10);
         if (!isNaN(remaining)) {
           if (initialActionsCount === null) {
             initialActionsCount = remaining;
           }
           currentActionsRemaining = remaining;
-          actionsCollectedCount = Math.max(0, (initialActionsCount ?? remaining) - remaining);
+          const collectedFromDelta = Math.max(0, (initialActionsCount ?? remaining) - remaining);
+          actionsCollectedCount = Math.max(actionsCollectedCount, collectedFromDelta);
         }
 
-        const prevText = meta.previous !== undefined && meta.previous !== null ? ` (anterior: ${meta.previous})` : "";
+        const prevText = meta?.previous !== undefined && meta?.previous !== null ? ` (anterior: ${meta.previous})` : "";
         items.push({
           id: ev.id || `ev-${i}`,
           kind: "EVENT",
           tipo: ev.tipo,
-          title: `Ações Restantes: ${meta.remaining ?? "?"}${prevText}`,
+          title: `Ações Restantes: ${meta?.remaining ?? "?"}${prevText}`,
           ts: ev.ts,
           startSec: evSec,
           meta,
@@ -707,6 +741,13 @@ export default function SessaoDetalhePage() {
       closeCurrentSweep(true);
     }
 
+    if (apiCollected !== null) {
+      actionsCollectedCount = Math.max(actionsCollectedCount, apiCollected);
+    }
+    if (currentActionsRemaining === null && apiRemaining !== null) {
+      currentActionsRemaining = apiRemaining;
+    }
+
     return {
       chronoItems: items,
       groupedTableRows: items,
@@ -731,7 +772,7 @@ export default function SessaoDetalhePage() {
       if (filterType === "sweeps" && item.tipo !== "SWEEP") return false;
       if (filterType === "alvos" && !item.tipo.includes("TARGET")) return false;
       if (filterType === "erros" && !item.tipo.includes("CRASH") && !item.tipo.includes("ERROR")) return false;
-      if (filterType === "acoes" && (item.tipo.includes("CRASH") || item.tipo.includes("ERROR"))) return false;
+      if (filterType === "acoes" && item.tipo !== "ACTIONS_UPDATE" && item.tipo !== "GOAL_REACHED") return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -758,7 +799,7 @@ export default function SessaoDetalhePage() {
       if (filterType === "sweeps" && !ev.tipo.includes("SWEEP")) return false;
       if (filterType === "alvos" && !ev.tipo.includes("TARGET")) return false;
       if (filterType === "erros" && !ev.tipo.includes("CRASH") && !ev.tipo.includes("ERROR")) return false;
-      if (filterType === "acoes" && (ev.tipo.includes("CRASH") || ev.tipo.includes("ERROR"))) return false;
+      if (filterType === "acoes" && ev.tipo !== "ACTIONS_UPDATE" && ev.tipo !== "GOAL_REACHED") return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -925,23 +966,30 @@ export default function SessaoDetalhePage() {
 
       {/* 2. KPI Cards da Sessão */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {/* Cócós / Ações Restantes (OCR) */}
-        <Card className="rounded-xl border-blue-500/30 bg-blue-500/[0.03]">
+        {/* Cócós / Ações Recolhidas */}
+        <Card className="rounded-xl border-emerald-500/30 bg-emerald-500/[0.03]">
           <CardHeader className="p-4 pb-2">
-            <CardDescription className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center justify-between">
-              <span>Cócós / Ações</span>
-              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-blue-500/30 text-blue-500 font-mono">
+            <CardDescription className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center justify-between">
+              <span>Cócós Recolhidos</span>
+              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-emerald-500/30 text-emerald-500 font-mono">
                 OCR
               </Badge>
             </CardDescription>
             <CardTitle className="text-2xl font-bold tabular-nums text-foreground">
-              {stats.currentActionsRemaining !== null ? stats.currentActionsRemaining : "-"}
+              {stats.actionsCollectedCount}
             </CardTitle>
           </CardHeader>
           <CardContent className="p-4 pt-0 text-[11px] text-muted-foreground font-mono">
-            {stats.initialActionsCount !== null
-              ? `${stats.actionsCollectedCount} recolhido(s) (início: ${stats.initialActionsCount})`
-              : "A aguardar leitura OCR"}
+            {stats.currentActionsRemaining !== null ? (
+              <span>
+                {stats.currentActionsRemaining} restante(s)
+                {stats.initialActionsCount !== null ? ` • início: ${stats.initialActionsCount}` : ""}
+              </span>
+            ) : stats.initialActionsCount !== null ? (
+              `Início: ${stats.initialActionsCount}`
+            ) : (
+              "A aguardar leitura OCR"
+            )}
           </CardContent>
         </Card>
 
@@ -1094,10 +1142,11 @@ export default function SessaoDetalhePage() {
               const isSprint = item.tipo.includes("SPRINT");
               const isAim = item.tipo.includes("AIM");
               const isActions = item.tipo === "ACTIONS_UPDATE";
+              const isGoal = item.tipo === "GOAL_REACHED";
               const isUnstick = item.tipo === "BOT_UNSTICK";
               const isCrash = item.tipo.includes("CRASH");
               const isError = item.tipo.includes("ERROR") || item.tipo === "TIMEOUT";
-              const isImportant = isStart || isStop || isCrash || isError || isUnstick;
+              const isImportant = isStart || isStop || isCrash || isError || isUnstick || isGoal;
 
               // Time gap indicator
               const prevItem = filteredChronoItems[idx - 1];
@@ -1122,6 +1171,8 @@ export default function SessaoDetalhePage() {
                 ? "border-destructive bg-destructive/20"
                 : isError
                 ? "border-amber-500 bg-amber-500/20"
+                : isGoal
+                ? "border-emerald-500 bg-emerald-500/20"
                 : isUnstick
                 ? "border-purple-500 bg-purple-500/20"
                 : isStart
@@ -1143,6 +1194,8 @@ export default function SessaoDetalhePage() {
                 ? "border-destructive/40 bg-destructive/[0.03]"
                 : isError
                 ? "border-amber-500/30 bg-amber-500/[0.02]"
+                : isGoal
+                ? "border-emerald-500/40 bg-emerald-500/[0.04]"
                 : isUnstick
                 ? "border-purple-500/30 bg-purple-500/[0.03]"
                 : isStart
@@ -1156,9 +1209,10 @@ export default function SessaoDetalhePage() {
               // Badge style
               const badgeVariant: "destructive" | "outline" | "secondary" =
                 isCrash || isError ? "destructive" :
-                isTargetLocked || isActions || isUnstick ? "outline" :
+                isGoal || isTargetLocked || isActions || isUnstick ? "outline" :
                 "secondary";
               const badgeExtraClass =
+                isGoal ? "border-emerald-500/50 text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 font-semibold" :
                 isUnstick ? "border-purple-500/40 text-purple-600 dark:text-purple-400 bg-purple-500/10" :
                 isTargetLocked ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" :
                 isActions ? "border-blue-500/40 text-blue-600 dark:text-blue-400 bg-blue-500/10" :
@@ -1190,6 +1244,7 @@ export default function SessaoDetalhePage() {
                     >
                       {isStart && <PlayIcon className="size-2 fill-primary text-primary" />}
                       {isStop && <SquareIcon className="size-2 fill-muted-foreground text-muted-foreground" />}
+                      {isGoal && <CheckIcon className="size-2 text-emerald-500 stroke-[3]" />}
                       {isSweep && <CompassIcon className="size-2 text-primary" />}
                       {isTargetLocked && <CrosshairIcon className="size-2 text-emerald-500" />}
                       {isTarget && !isTargetLocked && <CrosshairIcon className="size-2 text-amber-400" />}
@@ -1240,7 +1295,7 @@ export default function SessaoDetalhePage() {
                             {actionsDelta < 0 ? (
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                                 <TrendingDownIcon className="size-3" />
-                                {actionsDelta} ações recolhidas
+                                {Math.abs(actionsDelta)} {Math.abs(actionsDelta) === 1 ? "ação recolhida" : "ações recolhidas"}
                               </span>
                             ) : actionsDelta === 0 ? (
                               <span className="inline-flex items-center gap-1 rounded-md bg-muted/50 border border-border/50 px-2 py-0.5 text-[11px] font-mono text-muted-foreground">

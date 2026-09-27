@@ -224,7 +224,26 @@ export function adminRoutes({ db }) {
                   WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
                 ) OR (
                   s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
-                )) AS tem_erro
+                )) AS tem_erro,
+                (
+                  SELECT COALESCE(
+                    (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+                    (
+                      SELECT GREATEST(
+                        0,
+                        (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
+                        -
+                        (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                      )
+                    )
+                  )
+                ) AS acoes_recolhidas,
+                (
+                  SELECT COALESCE(
+                    (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'GOAL_REACHED' ORDER BY ts DESC LIMIT 1),
+                    (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                  )
+                ) AS acoes_restantes
          FROM sessoes s
          WHERE s.id_utilizador = $1
          ORDER BY s.inicio_em DESC
@@ -1122,7 +1141,26 @@ export function adminRoutes({ db }) {
                     WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
                   ) OR (
                     s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
-                  )) AS tem_erro
+                  )) AS tem_erro,
+                  (
+                    SELECT COALESCE(
+                      (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+                      (
+                        SELECT GREATEST(
+                          0,
+                          (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
+                          -
+                          (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                        )
+                      )
+                    )
+                  ) AS acoes_recolhidas,
+                  (
+                    SELECT COALESCE(
+                      (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'GOAL_REACHED' ORDER BY ts DESC LIMIT 1),
+                      (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                    )
+                  ) AS acoes_restantes
            FROM sessoes s
            JOIN usuarios u ON s.id_utilizador = u.id
            ${queryWhere}
@@ -1319,7 +1357,26 @@ export function adminRoutes({ db }) {
                   ) THEN 'concluida'
                   WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                   ELSE 'ativa' 
-                END AS estado
+                END AS estado,
+                (
+                  SELECT COALESCE(
+                    (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+                    (
+                      SELECT GREATEST(
+                        0,
+                        (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
+                        -
+                        (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                      )
+                    )
+                  )
+                ) AS acoes_recolhidas,
+                (
+                  SELECT COALESCE(
+                    (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'GOAL_REACHED' ORDER BY ts DESC LIMIT 1),
+                    (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                  )
+                ) AS acoes_restantes
          FROM sessoes s
          JOIN usuarios u ON s.id_utilizador = u.id
          WHERE s.id = $1
