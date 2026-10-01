@@ -342,8 +342,12 @@ export default function SessaoDetalhePage() {
     if (!sessionId) return;
     try {
       setStopping(true);
-      await apiPost(`/admin/sessoes/${sessionId}/parar`);
-      toast.success("Comando de paragem enviado.");
+      const res: any = await apiPost(`/admin/sessoes/${sessionId}/parar`);
+      if (res?.dispatched_realtime) {
+        toast.success("Sessão interrompida instantaneamente no cliente!");
+      } else {
+        toast.success("Comando de paragem enviado com sucesso!");
+      }
       await loadData();
     } catch (err: any) {
       toast.error(err.message || "Erro ao parar sessão");
@@ -576,6 +580,20 @@ export default function SessaoDetalhePage() {
           kind: "EVENT",
           tipo: ev.tipo,
           title: `Ajuste de Mira (${meta.mickeys ?? 0} mickeys)`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
+      // Caso 6.9: ADMIN_STOP (Interrupção Remota pelo Administrador)
+      if (tipoUpper === "ADMIN_STOP") {
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: "Interrupção Remota pelo Administrador",
           ts: ev.ts,
           startSec: evSec,
           meta,
@@ -1135,6 +1153,7 @@ export default function SessaoDetalhePage() {
               const isBotStart = item.tipo === "BOT_START";
               const isSessionStop = item.tipo === "SESSION_STOP";
               const isBotStop = item.tipo === "BOT_STOP";
+              const isAdminStop = item.tipo === "ADMIN_STOP";
               const isStart = isSessionStart || isBotStart;
               const isStop = isSessionStop || isBotStop;
               const isTarget = item.tipo.includes("TARGET");
@@ -1146,7 +1165,7 @@ export default function SessaoDetalhePage() {
               const isUnstick = item.tipo === "BOT_UNSTICK";
               const isCrash = item.tipo.includes("CRASH");
               const isError = item.tipo.includes("ERROR") || item.tipo === "TIMEOUT";
-              const isImportant = isStart || isStop || isCrash || isError || isUnstick || isGoal;
+              const isImportant = isStart || isStop || isCrash || isError || isUnstick || isGoal || isAdminStop;
 
               // Time gap indicator
               const prevItem = filteredChronoItems[idx - 1];
@@ -1167,7 +1186,9 @@ export default function SessaoDetalhePage() {
               }
 
               // Dot style
-              const dotClass = isCrash
+              const dotClass = isAdminStop
+                ? "border-rose-500 bg-rose-500/20"
+                : isCrash
                 ? "border-destructive bg-destructive/20"
                 : isError
                 ? "border-amber-500 bg-amber-500/20"
@@ -1190,7 +1211,9 @@ export default function SessaoDetalhePage() {
                 : "border-primary/30 bg-background";
 
               // Card border/bg
-              const cardClass = isCrash
+              const cardClass = isAdminStop
+                ? "border-rose-500/40 bg-rose-500/[0.04]"
+                : isCrash
                 ? "border-destructive/40 bg-destructive/[0.03]"
                 : isError
                 ? "border-amber-500/30 bg-amber-500/[0.02]"
@@ -1208,10 +1231,11 @@ export default function SessaoDetalhePage() {
 
               // Badge style
               const badgeVariant: "destructive" | "outline" | "secondary" =
-                isCrash || isError ? "destructive" :
+                isAdminStop || isCrash || isError ? "destructive" :
                 isGoal || isTargetLocked || isActions || isUnstick ? "outline" :
                 "secondary";
               const badgeExtraClass =
+                isAdminStop ? "border-rose-500/50 text-rose-600 dark:text-rose-400 bg-rose-500/15 font-semibold" :
                 isGoal ? "border-emerald-500/50 text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 font-semibold" :
                 isUnstick ? "border-purple-500/40 text-purple-600 dark:text-purple-400 bg-purple-500/10" :
                 isTargetLocked ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" :
@@ -1242,8 +1266,9 @@ export default function SessaoDetalhePage() {
                         isImportant ? "size-5" : isTargetLocked || isActions ? "size-4" : "size-3.5"
                       }`}
                     >
+                      {isAdminStop && <SquareIcon className="size-2 fill-rose-500 text-rose-500" />}
                       {isStart && <PlayIcon className="size-2 fill-primary text-primary" />}
-                      {isStop && <SquareIcon className="size-2 fill-muted-foreground text-muted-foreground" />}
+                      {isStop && !isAdminStop && <SquareIcon className="size-2 fill-muted-foreground text-muted-foreground" />}
                       {isGoal && <CheckIcon className="size-2 text-emerald-500 stroke-[3]" />}
                       {isSweep && <CompassIcon className="size-2 text-primary" />}
                       {isTargetLocked && <CrosshairIcon className="size-2 text-emerald-500" />}

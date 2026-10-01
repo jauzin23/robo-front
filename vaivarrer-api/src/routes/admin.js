@@ -5,6 +5,7 @@ import { join, extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { sendLicenseKeyDM } from "../bot/index.js";
+import { sessionEventsBus } from "../lib/sessionEventsBus.js";
 
 // Admin panel sem autenticação no MVP.
 // TODO: Adicionar requireRole("admin") quando auth for implementada.
@@ -1287,7 +1288,15 @@ export function adminRoutes({ db }) {
         );
       } catch (_) {}
 
-      return res.json({ ok: true, id, message: "Sessão parada com sucesso" });
+      // Notificar imediatamente o cliente conectado via SSE (< 10ms)
+      const dispatched = sessionEventsBus.dispatchSessionCommand(id, {
+        type: "ADMIN_STOP",
+        reason: "Sessão interrompida remotamente pelo Administrador",
+        stopped_by: "admin-web",
+        timestamp: agora.toISOString(),
+      });
+
+      return res.json({ ok: true, id, dispatched_realtime: dispatched, message: "Sessão parada com sucesso" });
     } catch (err) {
       console.error("Erro ao parar sessão pelo admin:", err);
       return res.status(500).json({ error: "Erro interno ao parar sessão" });

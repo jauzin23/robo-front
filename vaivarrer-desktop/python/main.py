@@ -1338,6 +1338,12 @@ def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: f
         )
         with urllib.request.urlopen(req, timeout=timeout) as _:
             return True
+    except urllib.error.HTTPError as e:
+        if e.code == 410 and tipo not in ("BOT_STOP", "SESSION_STOP", "BOT_CRASH"):
+            sys.stderr.write("[ADMIN_STOP] Sessão interrompida remotamente pelo Administrador.\n")
+            release_all_keys()
+            shutdown_event.set()
+        return False
     except Exception as e:
         sys.stderr.write(f"[TELEMETRY_SYNC_ERROR] Falha ao despachar evento síncrono: {e}\n")
         return False
@@ -1373,6 +1379,11 @@ def _send_telemetry_payload(ev: Dict[str, Any]):
         )
         with urllib.request.urlopen(req, timeout=3.0) as _:
             pass
+    except urllib.error.HTTPError as e:
+        if e.code == 410 and ev.get("tipo") not in ("BOT_STOP", "SESSION_STOP", "BOT_CRASH"):
+            sys.stderr.write("[ADMIN_STOP] Sessão interrompida remotamente pelo Administrador.\n")
+            release_all_keys()
+            shutdown_event.set()
     except Exception:
         pass
 
@@ -1638,7 +1649,7 @@ def verify_license_or_exit(license_key: str, api_url: str, hwid: str = ""):
 def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_token: str, hwid: str = ""):
     if not api_url or not server_id or not license_key:
         return
-    INTERVAL = 60
+    INTERVAL = 15  # Ciclo acelerado de salvaguarda (15s) para deteção fiável de paragem administrativa
     endpoint = f"{api_url.rstrip('/')}/models/{server_id}/heartbeat"
     clean_hwid = get_hwid(hwid)
     payload = json.dumps({"chave": license_key, "hwid": clean_hwid}).encode()
@@ -1662,12 +1673,26 @@ def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_toke
                 body = json.loads(resp.read().decode())
                 if not body.get("alive"):
                     reason = body.get("reason", "Sessão revogada ou expirada pelo servidor.")
-                    sys.stderr.write(f"[LICENSE_ERROR] {reason}\n")
+                    if "Administrador" in reason or "ADMIN_STOP" in reason:
+                        sys.stderr.write(f"[ADMIN_STOP] {reason}\n")
+                    else:
+                        sys.stderr.write(f"[LICENSE_ERROR] {reason}\n")
+                    release_all_keys()
                     shutdown_event.set()
                     return
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
-                sys.stderr.write("[LICENSE_ERROR] Licença expirada ou inválida no servidor.\n")
+                err_text = ""
+                try:
+                    err_body = json.loads(e.read().decode())
+                    err_text = err_body.get("reason", "")
+                except Exception:
+                    pass
+                if "Administrador" in err_text or "ADMIN_STOP" in err_text:
+                    sys.stderr.write("[ADMIN_STOP] Sessão interrompida remotamente pelo Administrador.\n")
+                else:
+                    sys.stderr.write("[LICENSE_ERROR] Licença expirada ou inválida no servidor.\n")
+                release_all_keys()
                 shutdown_event.set()
                 return
             log.warning("[AVISO] [HEARTBEAT] Erro HTTP %d na verificação de sessão - nova tentativa em %ds.", e.code, INTERVAL)

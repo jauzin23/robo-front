@@ -537,6 +537,9 @@ export default function SessionPage() {
         const payload = ev?.data !== undefined ? ev.data : ev;
         const code = payload?.code;
         const isClean = payload?.ok || payload?.stopped_by_user || code === 0;
+        const isStoppedByAdmin =
+          !!payload?.stopped_by_admin ||
+          String(payload?.reason || payload?.error || "").includes("Administrador");
 
         botRunningRef.current = false;
         let currentElapsed = accumulatedElapsedRef.current;
@@ -547,7 +550,21 @@ export default function SessionPage() {
         elapsedRef.current = currentElapsed;
         setFinalDuration(formatElapsed(currentElapsed));
 
-        if (isClean) {
+        if (isStoppedByAdmin) {
+          playStopChime();
+          setErrorInfo({
+            title: "Sessão Interrompida pelo Administrador",
+            message:
+              payload?.reason ||
+              "Esta sessão foi interrompida remotamente pelo painel de administração.",
+            solution:
+              "Podes iniciar uma nova sessão a qualquer momento a partir do Centro de Controlo.",
+          });
+          setSessionState("error");
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
+          }
+        } else if (isClean) {
           setSessionState("stopped");
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
