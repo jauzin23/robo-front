@@ -1179,6 +1179,97 @@ def send_session_conclusion(
         log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
 
 
+def handle_take_screenshot(request_id: str, session_data: Optional[Dict[str, Any]] = None):
+    """
+    Captura e codifica em JPEG o frame atual em memória e despacha para a API.
+    Reutiliza o frame mantido pelo capture_thread para zero impacto de anti-cheat.
+    """
+    try:
+        frame = shared_ocr_state.get("latest_frame")
+        if frame is None:
+            with mss.mss() as sct:
+                monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+                img = sct.grab(monitor)
+                raw = np.frombuffer(img.raw, dtype=np.uint8).reshape((img.height, img.width, 4))
+                frame = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
+
+        h, w = frame.shape[:2]
+        target_w, target_h = w, h
+        if w > 1920:
+            scale = 1920.0 / w
+            target_w = 1920
+            target_h = int(h * scale)
+            frame_to_encode = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
+        else:
+            frame_to_encode = frame
+
+        success, buffer = cv2.imencode(".jpg", frame_to_encode, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not success:
+            log.error("[SCREENSHOT_ERROR] Falha na compressao JPEG do frame")
+            return
+
+        screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
+
+        api_url = telemetry_config.get("api_url") or (session_data or {}).get("api_url", "")
+        session_id = telemetry_config.get("session_id") or (session_data or {}).get("session_id", "")
+        token = telemetry_config.get("access_token") or (session_data or {}).get("access_token", "")
+
+        if not api_url or not session_id or not token:
+            log.warning("[SCREENSHOT] Parametros de sessao em falta para envio do print")
+            return
+
+        endpoint = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/screenshot"
+        payload = json.dumps({
+            "requestId": request_id,
+            "screenshot_b64": screenshot_b64,
+            "width": target_w,
+            "height": target_h,
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            endpoint,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+                "User-Agent": "VaiVarrerBot-Screenshot/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            log.info("[SCREENSHOT] Captura de ecra enviada com sucesso (HTTP %d)", resp.getcode())
+    except Exception as e:
+        log.error("[SCREENSHOT_ERROR] Falha ao processar ou enviar captura de ecra: %s", e)
+
+
+def start_stdin_command_listener(session_data: Optional[Dict[str, Any]] = None):
+    def _listener():
+        while not shutdown_event.is_set():
+            try:
+                line = sys.stdin.buffer.readline()
+                if not line:
+                    break
+                line_str = line.decode("utf-8").strip()
+                if not line_str:
+                    continue
+                cmd_obj = json.loads(line_str)
+                cmd_type = cmd_obj.get("cmd") or cmd_obj.get("type")
+                if cmd_type == "TAKE_SCREENSHOT":
+                    req_id = cmd_obj.get("requestId") or cmd_obj.get("request_id")
+                    if req_id:
+                        threading.Thread(
+                            target=handle_take_screenshot,
+                            args=(req_id, session_data),
+                            daemon=True,
+                            name="screenshot_worker",
+                        ).start()
+            except Exception as e:
+                log.warning("[COMMAND_ERROR] Erro ao ler comando do stdin: %s", e)
+
+    t = threading.Thread(target=_listener, daemon=True, name="stdin_commands")
+    t.start()
+
+
 def execute_system_exit_action(action: str):
     """
     Executa a ação de saída configurada pelo utilizador com máxima fiabilidade e sem ruído.
@@ -2600,6 +2691,8 @@ def main():
 
     global _active_model
     _active_model = model
+
+    start_stdin_command_listener(session_data)
 
     # 2. Localizar Janela do Jogo (prioridade: janela selecionada pelo utilizador no Wails)
     print("[LOADING] A associar à janela do jogo...", flush=True)

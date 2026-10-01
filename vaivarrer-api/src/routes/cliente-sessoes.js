@@ -297,6 +297,63 @@ export function clienteSessoesRoutes({ db }) {
     }
   });
 
+  // POST /cliente/sessoes/:id/screenshot - Resposta do cliente com o screenshot solicitado pelo admin
+  router.post("/:id/screenshot", rateLimiters.sessaoEvents, async (req, res) => {
+    let sessionId;
+    try {
+      sessionId = parseUuid(req.params.id, "id");
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    const { requestId, screenshot_b64, width, height } = req.body || {};
+    if (!requestId || typeof requestId !== "string") {
+      return res.status(400).json({ error: "requestId é obrigatório" });
+    }
+
+    if (!screenshot_b64 || typeof screenshot_b64 !== "string") {
+      return res.status(400).json({ error: "screenshot_b64 é obrigatório" });
+    }
+
+    try {
+      const sessao = await db.query(
+        `SELECT id, id_utilizador FROM sessoes WHERE id = $1 LIMIT 1`,
+        [sessionId],
+      );
+      if (sessao.rowCount === 0) {
+        return res.status(404).json({ error: "sessao_nao_encontrada" });
+      }
+      if (sessao.rows[0].id_utilizador !== req.auth.sub) {
+        return res.status(403).json({ error: "proibido" });
+      }
+
+      await db.query(
+        `INSERT INTO session_events (session_id, tipo, meta, ts)
+         VALUES ($1, 'ADMIN_SCREENSHOT', $2, now())`,
+        [
+          sessionId,
+          JSON.stringify({
+            request_id: requestId,
+            width: width || null,
+            height: height || null,
+            source: "python_bot",
+          }),
+        ],
+      ).catch((err) => console.warn("Aviso ao registar evento de screenshot:", err));
+
+      const resolved = sessionEventsBus.resolveScreenshotRequest(requestId, {
+        screenshot_b64,
+        width: width || 0,
+        height: height || 0,
+      });
+
+      return res.json({ ok: true, delivered: resolved });
+    } catch (err) {
+      console.error("Erro ao receber screenshot do cliente:", err);
+      return res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   // POST /cliente/sessoes/:id/concluir - Conclusão por meta com envio de screenshot 1:1 e notificação
   router.post("/:id/concluir", rateLimiters.sessoes, async (req, res) => {
     let sessionId;

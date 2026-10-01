@@ -48,6 +48,8 @@ type Service struct {
 	mu              sync.Mutex
 	cmd             *exec.Cmd
 	jobObject       *JobObject
+	stdin           io.WriteCloser
+	stdinMu         sync.Mutex
 	stoppingByUser  bool
 	stoppedByAdmin  bool
 	adminStopReason string
@@ -271,6 +273,10 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	}
 	s.mu.Unlock()
 
+	s.stdinMu.Lock()
+	s.stdin = stdin
+	s.stdinMu.Unlock()
+
 	if sessionId != "" && apiURL != "" && accessToken != "" {
 		go s.listenSessionCommands(sessionId, apiURL, accessToken, stopChan)
 	}
@@ -278,8 +284,10 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	s.emit("bot:log", "[LOADING] Processo do motor iniciado. A carregar componentes...")
 
 	go func() {
-		defer stdin.Close()
-		if err := json.NewEncoder(stdin).Encode(modelPayload); err != nil {
+		s.stdinMu.Lock()
+		err := json.NewEncoder(stdin).Encode(modelPayload)
+		s.stdinMu.Unlock()
+		if err != nil {
 			s.emit("bot:error", fmt.Sprintf("[ERRO] Falha ao enviar payload via stdin: %v", err))
 		}
 	}()
@@ -302,6 +310,13 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		clearBotLock()
 
 		streamWg.Wait()
+
+		s.stdinMu.Lock()
+		if s.stdin != nil {
+			_ = s.stdin.Close()
+			s.stdin = nil
+		}
+		s.stdinMu.Unlock()
 
 		s.mu.Lock()
 		s.cmd = nil
@@ -473,6 +488,13 @@ func (s *Service) Stop() error {
 	cmd := s.cmd
 	pid := cmd.Process.Pid
 	s.mu.Unlock()
+
+	s.stdinMu.Lock()
+	if s.stdin != nil {
+		_ = s.stdin.Close()
+		s.stdin = nil
+	}
+	s.stdinMu.Unlock()
 
 	s.emit("bot:log", "[INFO] A parar bot…")
 	ReleaseHeldKeys()
@@ -658,6 +680,14 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 						cancel()
 						_ = s.StopByAdmin(reason)
 						return
+					} else if cmdType == "TAKE_SCREENSHOT" {
+						reqId, _ := cmdMap["requestId"].(string)
+						if reqId != "" {
+							_ = s.sendCommandToBot(map[string]any{
+								"cmd":       "TAKE_SCREENSHOT",
+								"requestId": reqId,
+							})
+						}
 					}
 				}
 			}
@@ -672,6 +702,21 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 		case <-time.After(1 * time.Second):
 		}
 	}
+}
+
+func (s *Service) sendCommandToBot(cmd map[string]any) error {
+	s.stdinMu.Lock()
+	defer s.stdinMu.Unlock()
+	if s.stdin == nil {
+		return fmt.Errorf("bot stdin indisponível")
+	}
+	data, err := json.Marshal(cmd)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	_, err = s.stdin.Write(data)
+	return err
 }
 
 func (s *Service) IsRunning() bool {
