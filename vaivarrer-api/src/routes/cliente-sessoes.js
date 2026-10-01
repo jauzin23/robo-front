@@ -417,30 +417,24 @@ export function clienteSessoesRoutes({ db }) {
 
       const shouldNotify = notify_discord !== false;
       if (shouldNotify) {
-        if (!discordId) {
-          logger.warn(
-            { sessionId, userId: req.auth.sub, userName: userRow.nome_utilizador },
-            "Conclusão de sessão: Utilizador não tem discord_id configurado na base de dados. Notificação Discord não enviada.",
-          );
-        } else {
-          let imageBuffer = null;
-          if (screenshot_b64 && typeof screenshot_b64 === "string") {
-            try {
-              const cleanB64 = screenshot_b64.replace(/^data:image\/\w+;base64,/, "");
-              imageBuffer = Buffer.from(cleanB64, "base64");
-            } catch (b64Err) {
-              logger.warn({ sessionId, err: b64Err.message }, "Falha ao converter screenshot base64 para buffer");
-            }
+        let imageBuffer = null;
+        if (screenshot_b64 && typeof screenshot_b64 === "string") {
+          try {
+            const cleanB64 = screenshot_b64.replace(/^data:image\/\w+;base64,/, "");
+            imageBuffer = Buffer.from(cleanB64, "base64");
+          } catch (b64Err) {
+            logger.warn({ sessionId, err: b64Err.message }, "Falha ao converter screenshot base64 para buffer");
           }
-
-          void sendSessionCompletionDM(discordId, {
-            servidor: userRow.servidor,
-            actionsDone: actions_done || 0,
-            remaining: remaining ?? 0,
-            durationSec: duration_seconds || 0,
-            imageBuffer,
-          });
         }
+
+        void sendSessionCompletionDM(discordId, {
+          servidor: userRow.servidor,
+          actionsDone: actions_done || 0,
+          remaining: remaining ?? 0,
+          durationSec: duration_seconds || 0,
+          imageBuffer,
+          userName: userRow.nome_utilizador,
+        });
       } else {
         logger.info({ sessionId }, "Notificação Discord ignorada porque notify_discord está falso");
       }

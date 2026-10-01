@@ -35,6 +35,7 @@ export function getEnv() {
     DISCORD_CROWN_ID:       process.env.DISCORD_CROWN_ID || "",
     DISCORD_ADMIN_ROLE_ID:  process.env.DISCORD_ADMIN_ROLE_ID || "",
     DISCORD_LIVE_CHANNEL_ID: process.env.DISCORD_LIVE_CHANNEL_ID || "",
+    DISCORD_DMS_CHANNEL_ID:  process.env.DISCORD_DMS_CHANNEL_ID || "",
 
     // GitHub (para proxy de updates)
     GITHUB_PAT:   process.env.GITHUB_PAT   ?? "",
