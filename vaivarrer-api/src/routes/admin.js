@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
+import { randomBytes, createCipheriv, createDecipheriv, createHash, randomUUID } from "node:crypto";
 import { writeFileSync, readFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { join, extname } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -1300,6 +1300,67 @@ export function adminRoutes({ db }) {
     } catch (err) {
       console.error("Erro ao parar sessão pelo admin:", err);
       return res.status(500).json({ error: "Erro interno ao parar sessão" });
+    }
+  });
+
+  // POST /admin/sessoes/:id/screenshot - Solicitar captura de ecrã remota ao cliente em tempo real
+  router.post("/sessoes/:id/screenshot", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const sessaoRes = await db.query(
+        `SELECT id, id_utilizador, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
+        [id],
+      );
+      if (sessaoRes.rowCount === 0) {
+        return res.status(404).json({ error: "Sessão não encontrada" });
+      }
+
+      if (sessaoRes.rows[0].fim_em !== null) {
+        return res.status(400).json({ error: "Sessão já está terminada" });
+      }
+
+      if (!sessionEventsBus.hasActiveSessionStream(id)) {
+        return res.status(400).json({
+          error: "Cliente não está conectado ao canal de comandos em tempo real. O bot pode estar parado.",
+        });
+      }
+
+      const requestId = randomUUID();
+      const screenshotPromise = sessionEventsBus.registerScreenshotRequest(requestId, id, 10000);
+
+      const dispatched = sessionEventsBus.dispatchSessionCommand(id, {
+        type: "TAKE_SCREENSHOT",
+        requestId,
+        timestamp: new Date().toISOString(),
+      });
+
+      if (!dispatched) {
+        return res.status(400).json({ error: "Falha ao despachar comando para o cliente" });
+      }
+
+      try {
+        await db.query(
+          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+           VALUES ($1, 'admin-web', 'PRINT_TELA_SESSAO', $2)`,
+          [sessaoRes.rows[0].id_utilizador, JSON.stringify({ session_id: id, request_id: requestId })],
+        );
+      } catch (_) {}
+
+      const result = await screenshotPromise;
+      return res.json({
+        ok: true,
+        id,
+        screenshot_b64: result.screenshot_b64,
+        width: result.width,
+        height: result.height,
+        duration_ms: result.duration_ms,
+      });
+    } catch (err) {
+      console.error("Erro ao solicitar screenshot pelo admin:", err);
+      const isTimeout = err?.message?.includes("Timeout") || err?.message?.includes("tempo");
+      return res.status(isTimeout ? 504 : 500).json({
+        error: err.message || "Erro ao obter captura de ecrã",
+      });
     }
   });
 

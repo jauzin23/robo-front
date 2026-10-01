@@ -38,6 +38,7 @@ import {
   TrendingDownIcon,
   MinusIcon,
   ActivityIcon,
+  CameraIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -47,6 +48,10 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  SessionScreenshotDialog,
+  type ScreenshotData,
+} from "@/components/session-screenshot-dialog";
 
 // Interfaces
 
@@ -353,6 +358,39 @@ export default function SessaoDetalhePage() {
       toast.error(err.message || "Erro ao parar sessão");
     } finally {
       setStopping(false);
+    }
+  };
+
+  const [takingScreenshot, setTakingScreenshot] = React.useState(false);
+  const [screenshotData, setScreenshotData] = React.useState<ScreenshotData | null>(null);
+  const [screenshotDialogOpen, setScreenshotDialogOpen] = React.useState(false);
+
+  const handleTakeScreenshot = async () => {
+    if (!sessionId) return;
+    try {
+      setTakingScreenshot(true);
+      toast.loading("A solicitar captura de ecrã ao utilizador...", { id: "screenshot-req" });
+      const res: any = await apiPost(`/admin/sessoes/${sessionId}/screenshot`);
+      toast.dismiss("screenshot-req");
+      if (res && res.screenshot_b64) {
+        setScreenshotData({
+          screenshot_b64: res.screenshot_b64,
+          width: res.width,
+          height: res.height,
+          duration_ms: res.duration_ms,
+          timestamp: new Date().toISOString(),
+          windowTitle: sessao?.janela_processo || "FiveM",
+        });
+        setScreenshotDialogOpen(true);
+        toast.success(`Captura obtida com sucesso em ${res.duration_ms || 0}ms!`);
+      } else {
+        toast.error("Resposta da captura inválida");
+      }
+    } catch (err: any) {
+      toast.dismiss("screenshot-req");
+      toast.error(err.message || "Erro ao obter captura de ecrã");
+    } finally {
+      setTakingScreenshot(false);
     }
   };
 
@@ -900,16 +938,29 @@ export default function SessaoDetalhePage() {
         {/* Ações */}
         <div className="flex items-center gap-2">
           {sessao?.estado === "ativa" && (
-            <Button
-              variant="destructive"
-              size="sm"
-              isDisabled={stopping}
-              onPress={handleStopSession}
-              className="gap-1.5 text-xs rounded-lg font-medium shadow-xs cursor-pointer"
-            >
-              <SquareIcon className="size-3.5 fill-current" />
-              <span>{stopping ? "A parar..." : "Parar Sessão"}</span>
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                isDisabled={takingScreenshot || stopping}
+                onPress={handleTakeScreenshot}
+                className="gap-1.5 text-xs rounded-lg cursor-pointer"
+              >
+                <CameraIcon className={`size-3.5 ${takingScreenshot ? "animate-pulse text-primary" : ""}`} />
+                <span>{takingScreenshot ? "A capturar..." : "Capturar Ecrã"}</span>
+              </Button>
+
+              <Button
+                variant="destructive"
+                size="sm"
+                isDisabled={stopping || takingScreenshot}
+                onPress={handleStopSession}
+                className="gap-1.5 text-xs rounded-lg font-medium shadow-xs cursor-pointer"
+              >
+                <SquareIcon className="size-3.5 fill-current" />
+                <span>{stopping ? "A parar..." : "Parar Sessão"}</span>
+              </Button>
+            </>
           )}
 
           <Button
@@ -1818,6 +1869,13 @@ export default function SessaoDetalhePage() {
           </Button>
         </DialogFooter>
       </Dialog>
+
+      <SessionScreenshotDialog
+        isOpen={screenshotDialogOpen}
+        onOpenChange={setScreenshotDialogOpen}
+        data={screenshotData}
+        sessionId={sessionId}
+      />
     </div>
   );
 }

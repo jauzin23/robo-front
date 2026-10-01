@@ -5,6 +5,8 @@ class SessionEventsBus extends EventEmitter {
     super();
     /** @type {Map<string, { res: import('express').Response, userId: string, pingInterval: NodeJS.Timeout }>} */
     this.streams = new Map();
+    /** @type {Map<string, { resolve: Function, reject: Function, timer: NodeJS.Timeout, sessionId: string, startTs: number }>} */
+    this.pendingScreenshotRequests = new Map();
   }
 
   /**
@@ -62,6 +64,14 @@ class SessionEventsBus extends EventEmitter {
 
     this.streams.delete(sessionId);
     this.emit("stream:unregistered", { sessionId });
+
+    for (const [reqId, reqEntry] of this.pendingScreenshotRequests.entries()) {
+      if (reqEntry.sessionId === sessionId) {
+        clearTimeout(reqEntry.timer);
+        this.pendingScreenshotRequests.delete(reqId);
+        reqEntry.reject(new Error("Cliente desconectou-se antes de responder"));
+      }
+    }
   }
 
   /**
@@ -104,6 +114,48 @@ class SessionEventsBus extends EventEmitter {
   hasActiveSessionStream(sessionId) {
     const entry = this.streams.get(sessionId);
     return Boolean(entry && !entry.res.writableEnded);
+  }
+
+  /**
+   * Regista um pedido de screenshot e aguarda resposta do cliente com timeout.
+   * @param {string} requestId
+   * @param {string} sessionId
+   * @param {number} [timeoutMs]
+   * @returns {Promise<object>}
+   */
+  registerScreenshotRequest(requestId, sessionId, timeoutMs = 10000) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingScreenshotRequests.delete(requestId);
+        reject(new Error("Timeout: O cliente demorou mais de 10s a responder"));
+      }, timeoutMs);
+
+      this.pendingScreenshotRequests.set(requestId, {
+        resolve,
+        reject,
+        timer,
+        sessionId,
+        startTs: Date.now(),
+      });
+    });
+  }
+
+  /**
+   * Resolve um pedido de screenshot pendente entregando os dados do cliente.
+   * @param {string} requestId
+   * @param {object} data
+   * @returns {boolean}
+   */
+  resolveScreenshotRequest(requestId, data) {
+    const entry = this.pendingScreenshotRequests.get(requestId);
+    if (!entry) return false;
+
+    clearTimeout(entry.timer);
+    this.pendingScreenshotRequests.delete(requestId);
+
+    const durationMs = Date.now() - entry.startTs;
+    entry.resolve({ ...data, duration_ms: durationMs });
+    return true;
   }
 }
 
