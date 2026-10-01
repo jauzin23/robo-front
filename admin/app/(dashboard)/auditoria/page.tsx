@@ -52,7 +52,7 @@ export default function AuditoriaPage() {
       setLoading(true);
       const res = await apiGet("/admin/auditoria?limit=200");
       setLogs(res.rows || []);
-      if (showToast) toast.success("Logs de auditoria atualizados!");
+      if (showToast) toast.success("Logs de auditoria atualizados.");
     } catch (err: any) {
       toast.error(err.message || "Falha ao carregar logs de auditoria");
     } finally {
@@ -178,7 +178,7 @@ export default function AuditoriaPage() {
       </div>
 
       {/* TanStack Table Card */}
-      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs backdrop-blur-xs">
+      <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (

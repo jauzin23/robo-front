@@ -7,7 +7,6 @@ import {
   Loader2,
   Monitor,
   Pause,
-  RotateCcw,
   Square,
   AlertTriangle,
 } from "lucide-react";
@@ -43,6 +42,7 @@ import {
   PreflightCheck,
 } from "@/bindings/vaivarrer-desktop/backend/app/service";
 import { GetConfig } from "@/bindings/vaivarrer-desktop/backend/config/service";
+import { UserSettings } from "@/bindings/vaivarrer-desktop/backend/config/models";
 import { Events } from "@wailsio/runtime";
 
 function formatElapsed(ms: number) {
@@ -58,6 +58,7 @@ type SessionState =
   | "countdown"
   | "launching"
   | "running"
+  | "stopping"
   | "stopped"
   | "error";
 
@@ -70,19 +71,23 @@ interface ErrorInfo {
 export default function SessionPage() {
   const router = useRouter();
 
-  const [sessionState, setSessionState] = useState<SessionState>("initializing");
+  const [sessionState, setSessionState] =
+    useState<SessionState>("initializing");
   const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
   const [targetHwnd, setTargetHwnd] = useState<number>(0);
   const [targetWindowTitle, setTargetWindowTitle] = useState<string>("");
   const [elapsed, setElapsed] = useState(0);
   const [finalDuration, setFinalDuration] = useState<string>("00:00:00");
-  const [countdown, setCountdown] = useState(3);
-  const [startupMessage, setStartupMessage] = useState<string>("A preparar motor de automação...");
+  const [countdown, setCountdown] = useState(5);
+  const [startupMessage, setStartupMessage] = useState<string>(
+    "A preparar motor de automação...",
+  );
   const [errorInfo, setErrorInfo] = useState<ErrorInfo | null>(null);
   const [remainingActions, setRemainingActions] = useState<number | null>(null);
   const [initialActions, setInitialActions] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [emergencyKey, setEmergencyKey] = useState("Q");
+  const [activeSettings, setActiveSettings] = useState<UserSettings | null>(null);
   const [goalReachedMsg, setGoalReachedMsg] = useState<string | null>(null);
 
   const botRunningRef = useRef(false);
@@ -113,36 +118,44 @@ export default function SessionPage() {
   }, []);
 
   // Executar pré-verificação do modo de ecrã e janela
-  const executePreflight = useCallback(async (hwnd: number): Promise<boolean> => {
-    try {
-      const preflight = await PreflightCheck(hwnd);
-      if (preflight && !preflight.ok) {
-        if (preflight.code === 10) {
-          setErrorInfo({
-            title: "Modo de Ecrã Incompatível",
-            message: "O FiveM precisa de estar em Ecrã Inteiro Exclusivo para o agente capturar corretamente.",
-            solution: "No FiveM: ESC → Definições → Gráficos → Tipo de Ecrã: Ecrã Inteiro (Exclusive Fullscreen).",
-          });
-        } else if (preflight.code === 6) {
-          setErrorInfo({
-            title: "Janela do FiveM Não Encontrada",
-            message: "Não foi possível detetar a janela do jogo ativa.",
-            solution: "Inicia o FiveM e certifica-te de que está aberto antes de arrancar.",
-          });
-        } else {
-          setErrorInfo({
-            title: "Falha de Verificação",
-            message: preflight.message || "Não foi possível validar o ambiente de jogo.",
-          });
+  const executePreflight = useCallback(
+    async (hwnd: number): Promise<boolean> => {
+      try {
+        const preflight = await PreflightCheck(hwnd);
+        if (preflight && !preflight.ok) {
+          if (preflight.code === 10) {
+            setErrorInfo({
+              title: "Modo de Ecrã Incompatível",
+              message:
+                "O FiveM precisa de estar em Ecrã Inteiro Exclusivo para o agente capturar corretamente.",
+              solution:
+                "No FiveM: ESC → Definições → Gráficos → Tipo de Ecrã: Ecrã Inteiro (Exclusive Fullscreen).",
+            });
+          } else if (preflight.code === 6) {
+            setErrorInfo({
+              title: "Janela do FiveM Não Encontrada",
+              message: "Não foi possível detetar a janela do jogo ativa.",
+              solution:
+                "Inicia o FiveM e certifica-te de que está aberto antes de arrancar.",
+            });
+          } else {
+            setErrorInfo({
+              title: "Falha de Verificação",
+              message:
+                preflight.message ||
+                "Não foi possível validar o ambiente de jogo.",
+            });
+          }
+          setSessionState("error");
+          return false;
         }
-        setSessionState("error");
-        return false;
+      } catch (e) {
+        console.warn("PreflightCheck ignorado:", e);
       }
-    } catch (e) {
-      console.warn("PreflightCheck ignorado:", e);
-    }
-    return true;
-  }, []);
+      return true;
+    },
+    [],
+  );
 
   // 1. Inicialização e recuperação se o bot já estiver ativo
   useEffect(() => {
@@ -164,7 +177,8 @@ export default function SessionPage() {
         let storedTitle = "FiveM";
         if (typeof window !== "undefined") {
           const storedHwnd = sessionStorage.getItem("target_hwnd");
-          storedTitle = sessionStorage.getItem("target_window_title") || "FiveM";
+          storedTitle =
+            sessionStorage.getItem("target_window_title") || "FiveM";
           parsedHwnd = storedHwnd ? parseInt(storedHwnd, 10) : 0;
           setTargetHwnd(parsedHwnd);
           setTargetWindowTitle(storedTitle);
@@ -173,15 +187,20 @@ export default function SessionPage() {
         const [cfg, srvs] = await Promise.all([GetConfig(), getModels()]);
         if (!active) return;
 
-        if (cfg?.settings?.emergencyKey) {
-          setEmergencyKey(cfg.settings.emergencyKey);
+        if (cfg?.settings) {
+          setActiveSettings(cfg.settings);
+          if (cfg.settings.emergencyKey) {
+            setEmergencyKey(cfg.settings.emergencyKey);
+          }
         }
 
-        const server = srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
+        const server =
+          srvs.find((s) => s.id === cfg.selectedServerId) || srvs[0] || null;
         if (!server) {
           setErrorInfo({
             title: "Nenhum Servidor Selecionado",
-            message: "Seleciona um servidor no Centro de Controlo antes de iniciar.",
+            message:
+              "Seleciona um servidor no Centro de Controlo antes de iniciar.",
           });
           setSessionState("error");
           return;
@@ -195,14 +214,15 @@ export default function SessionPage() {
         const ok = await executePreflight(parsedHwnd);
         if (!active) return;
         if (ok) {
-          setCountdown(3);
+          setCountdown(5);
           setSessionState("countdown");
         }
       } catch (err: any) {
         if (!active) return;
         setErrorInfo({
           title: "Erro ao Iniciar",
-          message: err?.message || "Não foi possível preparar os dados da sessão.",
+          message:
+            err?.message || "Não foi possível preparar os dados da sessão.",
         });
         setSessionState("error");
       }
@@ -215,7 +235,7 @@ export default function SessionPage() {
     };
   }, [executePreflight]);
 
-  // 2. Countdown de 3 segundos para Alt-Tab
+  // 2. Countdown de 5 segundos para Alt-Tab
   useEffect(() => {
     if (sessionState !== "countdown") return;
 
@@ -287,6 +307,16 @@ export default function SessionPage() {
             target_hwnd: targetHwnd,
             stage: "launching",
             timestamp: new Date().toISOString(),
+            settings: activeSettings
+              ? {
+                  goalType: activeSettings.goalType,
+                  goalValue: activeSettings.goalValue,
+                  goalTime: activeSettings.goalTime,
+                  goalAction: activeSettings.goalAction,
+                  emergencyKey: activeSettings.emergencyKey,
+                  notifyDiscord: activeSettings.notifyDiscord,
+                }
+              : undefined,
           });
         }
       } catch (sessErr) {
@@ -312,50 +342,53 @@ export default function SessionPage() {
       // Timeout de segurança (90s)
       if (watchdogRef.current) clearTimeout(watchdogRef.current);
       watchdogRef.current = setTimeout(() => {
-        void handleBotFailure("O motor de automação demorou demasiado a responder.");
+        void handleBotFailure(
+          "O motor de automação demorou demasiado a responder.",
+        );
       }, 90000);
     } catch (err: any) {
       void handleBotFailure(err?.message || String(err));
     }
   }
 
-function playStopChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+  function playStopChime() {
+    try {
+      const AudioCtx =
+        window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
 
-    // Nota 1: 659.25 Hz (E5)
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
-    osc1.type = "sine";
-    osc1.frequency.setValueAtTime(659.25, now);
-    gain1.gain.setValueAtTime(0.25, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.12);
+      // Nota 1: 659.25 Hz (E5)
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(659.25, now);
+      gain1.gain.setValueAtTime(0.25, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc1.connect(gain1);
+      gain1.connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.12);
 
-    // Nota 2: 440.0 Hz (A4) com início aos 0.05s
-    const osc2 = ctx.createOscillator();
-    const gain2 = ctx.createGain();
-    osc2.type = "sine";
-    osc2.frequency.setValueAtTime(440.0, now + 0.05);
-    gain2.gain.setValueAtTime(0.25, now + 0.05);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-    osc2.connect(gain2);
-    gain2.connect(ctx.destination);
-    osc2.start(now + 0.05);
-    osc2.stop(now + 0.19);
-  } catch (_) {}
-}
+      // Nota 2: 440.0 Hz (A4) com início aos 0.05s
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(440.0, now + 0.05);
+      gain2.gain.setValueAtTime(0.25, now + 0.05);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc2.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc2.start(now + 0.05);
+      osc2.stop(now + 0.19);
+    } catch (_) {}
+  }
 
-  // 5. Parar o bot de forma limpa
   async function handleStopBot() {
     if (isStoppingRef.current) return;
     isStoppingRef.current = true;
+    setSessionState("stopping");
     playStopChime();
 
     if (watchdogRef.current) {
@@ -387,11 +420,16 @@ function playStopChime() {
       setFinalDuration(formatElapsed(currentElapsed));
       setSessionState("stopped");
       isStoppingRef.current = false;
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
+      }
     }
   }
 
+
   // 6. Tratamento de erros do bot
   async function handleBotFailure(errorMessage: string) {
+    isStoppingRef.current = false;
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
@@ -410,7 +448,11 @@ function playStopChime() {
     }
 
     const lower = errorMessage.toLowerCase();
-    if (lower.includes("screen") || lower.includes("ecrã") || lower.includes("windowed")) {
+    if (
+      lower.includes("screen") ||
+      lower.includes("ecrã") ||
+      lower.includes("windowed")
+    ) {
       setErrorInfo({
         title: "Modo de Ecrã Incompatível",
         message: "O FiveM precisa de estar em Ecrã Inteiro Exclusivo.",
@@ -422,17 +464,22 @@ function playStopChime() {
         message: "A tua chave de acesso não foi autorizada pelo servidor.",
         solution: "Verifica a tua licença no painel web ou contacta o suporte.",
       });
-      emitLicenseExpired({ message: "Licença não autorizada", reason: "LICENSE_EXPIRED" });
+      emitLicenseExpired({
+        message: "Licença não autorizada",
+        reason: "LICENSE_EXPIRED",
+      });
     } else {
       setErrorInfo({
         title: "Interrupção Inesperada",
-        message: errorMessage || "O agente encerrou a execução de forma imprevista.",
+        message:
+          errorMessage || "O agente encerrou a execução de forma imprevista.",
         solution: "Verifica se o FiveM ainda está ativo e tenta novamente.",
       });
     }
 
     setSessionState("error");
   }
+
 
   // 7. Eventos do Wails
   useEffect(() => {
@@ -441,7 +488,8 @@ function playStopChime() {
     try {
       const offLog = Events.On("bot:log", (ev: any) => {
         const raw = ev?.data !== undefined ? ev.data : ev;
-        const line = typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : "";
+        const line =
+          typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : "";
 
         if (line.includes("[OCR] Ações restantes:")) {
           const match = line.match(/Ações restantes:\s*(\d+)/);
@@ -466,7 +514,10 @@ function playStopChime() {
         if (line.includes("[STATUS] PAUSED")) handlePauseState(true);
         if (line.includes("[STATUS] RESUMED")) handlePauseState(false);
 
-        if (line.includes("[READY]") || line.includes("[SUCESSO] Agente ativo")) {
+        if (
+          line.includes("[READY]") ||
+          line.includes("[SUCESSO] Agente ativo")
+        ) {
           if (watchdogRef.current) {
             clearTimeout(watchdogRef.current);
             watchdogRef.current = null;
@@ -481,6 +532,7 @@ function playStopChime() {
       });
 
       const offExit = Events.On("bot:exit", (ev: any) => {
+        isStoppingRef.current = false;
         setIsPaused(false);
         const payload = ev?.data !== undefined ? ev.data : ev;
         const code = payload?.code;
@@ -497,10 +549,16 @@ function playStopChime() {
 
         if (isClean) {
           setSessionState("stopped");
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
+          }
         } else {
-          void handleBotFailure(payload?.error || "Encerramento com código de erro.");
+          void handleBotFailure(
+            payload?.error || "Encerramento com código de erro.",
+          );
         }
       });
+
 
       return () => {
         offLog();
@@ -511,7 +569,7 @@ function playStopChime() {
   }, [handlePauseState]);
 
   const handleGoBack = async () => {
-    if (sessionState === "running") {
+    if (sessionState === "running" || sessionState === "launching") {
       await handleStopBot();
     } else {
       try {
@@ -519,26 +577,6 @@ function playStopChime() {
       } catch (_) {}
     }
     router.push("/");
-  };
-
-  const handleRestart = async () => {
-    setCountdown(3);
-    setStartupMessage("A preparar motor de automação...");
-    setErrorInfo(null);
-    setGoalReachedMsg(null);
-    setRemainingActions(null);
-    setInitialActions(null);
-    accumulatedElapsedRef.current = 0;
-    activeStartRef.current = null;
-    elapsedRef.current = 0;
-    setElapsed(0);
-    setIsPaused(false);
-
-    if (targetHwnd > 0) {
-      void FocusWindow(targetHwnd);
-    }
-    const ok = await executePreflight(targetHwnd);
-    if (ok) setSessionState("countdown");
   };
 
   return (
@@ -556,7 +594,10 @@ function playStopChime() {
         </Button>
 
         {selectedServer && (
-          <Badge variant="outline" className="gap-2 py-1 px-2.5 text-xs font-medium border-border">
+          <Badge
+            variant="outline"
+            className="gap-2 py-1 px-2.5 text-xs font-medium border-border"
+          >
             <Avatar className="size-4 shrink-0 border border-border">
               {selectedServer.logo_url && (
                 <AvatarImage
@@ -581,8 +622,12 @@ function playStopChime() {
         {sessionState === "initializing" && (
           <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
             <Loader2 className="size-7 animate-spin text-primary" />
-            <h3 className="text-sm font-semibold text-foreground">A preparar ambiente...</h3>
-            <p className="text-xs text-muted-foreground">A verificar janela do jogo e permissões.</p>
+            <h3 className="text-sm font-semibold text-foreground">
+              A preparar ambiente...
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              A verificar janela do jogo e permissões.
+            </p>
           </Card>
         )}
 
@@ -600,12 +645,18 @@ function playStopChime() {
                 Muda para a janela do FiveM agora
               </h3>
               <p className="text-xs text-muted-foreground">
-                Prime <kbd className="font-mono font-bold bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">Alt + Tab</kbd> para focar o jogo.
+                Prime{" "}
+                <kbd className="font-mono font-bold bg-muted px-1.5 py-0.5 rounded border border-border text-[10px]">
+                  Alt + Tab
+                </kbd>{" "}
+                para focar o jogo.
               </p>
               {targetWindowTitle && (
                 <div className="flex items-center justify-center gap-1.5 mt-2 text-[11px] text-muted-foreground">
                   <Monitor className="size-3" />
-                  <span className="truncate max-w-[200px]">{targetWindowTitle}</span>
+                  <span className="truncate max-w-[200px]">
+                    {targetWindowTitle}
+                  </span>
                 </div>
               )}
             </div>
@@ -621,12 +672,38 @@ function playStopChime() {
           </Card>
         )}
 
-        {/* ESTADO 3: A LANÇAR PROCESSO */}
+
         {sessionState === "launching" && (
-          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-4">
             <Loader2 className="size-7 animate-spin text-primary" />
-            <h3 className="text-sm font-semibold text-foreground">A iniciar automação...</h3>
-            <p className="text-xs text-muted-foreground animate-pulse">{startupMessage}</p>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">
+                A iniciar automação...
+              </h3>
+              <p className="text-xs text-muted-foreground animate-pulse">
+                {startupMessage}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleGoBack}
+              className="text-xs h-8 px-4 text-muted-foreground mt-1"
+            >
+              Cancelar
+            </Button>
+          </Card>
+        )}
+
+        {sessionState === "stopping" && (
+          <Card className="rounded-2xl border border-border bg-card p-10 text-center shadow-xs flex flex-col items-center justify-center gap-3">
+            <Loader2 className="size-7 animate-spin text-muted-foreground" />
+            <h3 className="text-sm font-semibold text-foreground">
+              A parar automação...
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              A aguardar que o processo encerre.
+            </p>
           </Card>
         )}
 
@@ -635,18 +712,19 @@ function playStopChime() {
           <Card className="rounded-2xl border border-border bg-card p-8 sm:p-10 shadow-xs">
             <div className="flex flex-col items-center text-center gap-6">
               {/* Título de Estado Humano e Limpo */}
-              <div className="flex items-center justify-center gap-2">
-                <span
-                  className={cn(
-                    "size-2 rounded-full transition-colors duration-300",
-                    isPaused
-                      ? "bg-amber-500/80 animate-pulse"
-                      : "bg-emerald-500/80 animate-pulse",
-                  )}
-                />
+              <div className="flex flex-col items-center justify-center gap-1">
                 <h3 className="text-xl font-bold tracking-tight text-foreground">
                   {isPaused ? "Sessão em Pausa" : "Agente Ativo"}
                 </h3>
+                {activeSettings && activeSettings.goalType !== "none" && (
+                  <span className="text-xs text-muted-foreground font-medium">
+                    {activeSettings.goalType === "time" && `Meta: Parar às ${activeSettings.goalTime}`}
+                    {activeSettings.goalType === "count" && `Meta: ${activeSettings.goalValue} tarefa(s)`}
+                    {activeSettings.goalType === "remaining" && `Meta: Parar com ${activeSettings.goalValue} restante(s)`}
+                    {activeSettings.goalType === "stop_at_one" && "Meta: Parar em 1 restante"}
+                    {activeSettings.goalType === "complete" && "Meta: Concluir tudo"}
+                  </span>
+                )}
               </div>
 
               {/* Contador de Tempo e OCR */}
@@ -691,16 +769,18 @@ function playStopChime() {
               </div>
 
               {/* Ações concluídas */}
-              {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
-                <span className="text-[11px] font-mono text-muted-foreground -mt-3">
-                  {initialActions - remainingActions} tarefa(s) recolhida(s)
-                </span>
-              )}
+              {remainingActions !== null &&
+                initialActions !== null &&
+                initialActions > remainingActions && (
+                  <span className="text-[11px] font-mono text-muted-foreground -mt-3">
+                    {initialActions - remainingActions} tarefa(s) recolhida(s)
+                  </span>
+                )}
 
               {/* Instrução Dinâmica Sem Saltos de Layout */}
               <p className="text-xs text-muted-foreground h-5 flex items-center justify-center transition-colors">
                 {isPaused ? (
-                  <span>Jogo em segundo plano • Clica no FiveM para continuar</span>
+                  <span>Clica no Jogo para continuar</span>
                 ) : (
                   <>
                     Pressiona{" "}
@@ -712,7 +792,6 @@ function playStopChime() {
                 )}
               </p>
 
-              {/* Botão de Paragem Proeminente e Proporcionado */}
               <Button
                 variant="destructive"
                 size="default"
@@ -730,7 +809,9 @@ function playStopChime() {
         {sessionState === "stopped" && (
           <Card className="rounded-2xl border border-border bg-card p-8 text-center shadow-xs flex flex-col items-center justify-center gap-6">
             <div className="space-y-1">
-              <h3 className="text-lg font-bold text-foreground">Sessão Concluída</h3>
+              <h3 className="text-lg font-bold text-foreground">
+                Sessão Concluída
+              </h3>
               <p className="text-xs text-muted-foreground">
                 {goalReachedMsg || "Automação finalizada com sucesso."}
               </p>
@@ -746,19 +827,21 @@ function playStopChime() {
                 </span>
               </div>
 
-              {remainingActions !== null && initialActions !== null && initialActions > remainingActions && (
-                <>
-                  <div className="h-8 w-px bg-border/60" />
-                  <div className="flex flex-col items-center">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Concluídas
-                    </span>
-                    <span className="font-mono text-3xl font-bold text-foreground tabular-nums mt-1">
-                      {initialActions - remainingActions}
-                    </span>
-                  </div>
-                </>
-              )}
+              {remainingActions !== null &&
+                initialActions !== null &&
+                initialActions > remainingActions && (
+                  <>
+                    <div className="h-8 w-px bg-border/60" />
+                    <div className="flex flex-col items-center">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Concluídas
+                      </span>
+                      <span className="font-mono text-3xl font-bold text-foreground tabular-nums mt-1">
+                        {initialActions - remainingActions}
+                      </span>
+                    </div>
+                  </>
+                )}
             </div>
 
             <div className="flex items-center gap-2 w-full">
@@ -766,17 +849,9 @@ function playStopChime() {
                 variant="outline"
                 size="sm"
                 onClick={handleGoBack}
-                className="flex-1 h-9 text-xs"
+                className="w-full h-9 text-xs font-medium cursor-pointer"
               >
-                Voltar
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleRestart}
-                className="flex-1 h-9 text-xs gap-1.5 font-semibold"
-              >
-                <RotateCcw className="size-3.5" />
-                <span>Nova Sessão</span>
+                Voltar ao Centro de Controlo
               </Button>
             </div>
           </Card>
@@ -790,8 +865,12 @@ function playStopChime() {
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-base font-bold text-foreground">{errorInfo.title}</h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">{errorInfo.message}</p>
+              <h3 className="text-base font-bold text-foreground">
+                {errorInfo.title}
+              </h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {errorInfo.message}
+              </p>
             </div>
 
             {errorInfo.solution && (
@@ -799,17 +878,20 @@ function playStopChime() {
                 <span className="text-xs font-semibold text-foreground/80">
                   Como resolver:
                 </span>
-                <p className="text-muted-foreground leading-relaxed">{errorInfo.solution}</p>
+                <p className="text-muted-foreground leading-relaxed">
+                  {errorInfo.solution}
+                </p>
               </div>
             )}
 
             <div className="flex items-center gap-2 w-full">
-              <Button variant="outline" size="sm" onClick={handleGoBack} className="flex-1 h-9 text-xs">
-                Voltar
-              </Button>
-              <Button size="sm" onClick={handleRestart} className="flex-1 h-9 text-xs gap-1.5 font-semibold">
-                <RotateCcw className="size-3.5" />
-                <span>Tentar Novamente</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleGoBack}
+                className="w-full h-9 text-xs font-medium cursor-pointer"
+              >
+                Voltar ao Centro de Controlo
               </Button>
             </div>
           </Card>

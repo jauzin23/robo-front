@@ -74,7 +74,6 @@ export async function sendSessionCompletionDM(discordId, {
   actionsDone,
   remaining,
   durationSec,
-  exitAction,
   imageBuffer,
 }) {
   if (!botClient) {
@@ -104,7 +103,6 @@ export async function sendSessionCompletionDM(discordId, {
         { name: "Ações Realizadas", value: String(actionsDone ?? 0), inline: true },
         { name: "Ações Restantes", value: String(remaining ?? 0), inline: true },
         { name: "Duração Total", value: durStr, inline: true },
-        { name: "Ação de Saída", value: exitAction || "Manter jogo aberto", inline: false },
       )
       .setColor(0x2b2d31)
       .setTimestamp();

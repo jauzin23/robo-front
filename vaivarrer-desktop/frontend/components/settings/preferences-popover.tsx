@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { toast } from "sonner";
-import { SlidersHorizontal, RotateCcw } from "lucide-react";
+import {
+  SlidersHorizontalIcon,
+  type SlidersHorizontalIconHandle,
+  RotateCcwIcon,
+} from "@/components/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,10 +16,12 @@ import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { TimePicker } from "@/components/ui/time-picker";
 import {
   Popover,
   PopoverContent,
@@ -34,11 +40,14 @@ const RESERVED_KEYS = new Set([
   "A",
   "S",
   "D",
+  "E",
+  "SPACE",
   "SHIFT",
   "CONTROL",
   "ALT",
   "TAB",
   "ENTER",
+  "F8",
 ]);
 
 interface PreferencesPopoverProps {
@@ -51,6 +60,21 @@ export function PreferencesPopover({
   onSettingsChange,
 }: PreferencesPopoverProps) {
   const [open, setOpen] = useState(false);
+  const iconRef = useRef<SlidersHorizontalIconHandle>(null);
+  const isFirstMount = useRef(true);
+
+  useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false;
+      return;
+    }
+    if (open) {
+      iconRef.current?.startAnimation();
+    } else {
+      iconRef.current?.stopAnimation();
+    }
+  }, [open]);
+
   const [cameraSensitivity, setCameraSensitivity] = useState<
     "slow" | "normal" | "fast"
   >("normal");
@@ -60,17 +84,16 @@ export function PreferencesPopover({
   // Meta da Sessão (Booleano + Configuração)
   const [goalEnabled, setGoalEnabled] = useState(true);
   const [goalType, setGoalType] = useState<
-    "complete" | "stop_at_one" | "count" | "remaining"
+    "complete" | "stop_at_one" | "count" | "remaining" | "time"
   >("complete");
   const [goalValue, setGoalValue] = useState<number>(50);
+  const [goalTime, setGoalTime] = useState<string>("02:00");
   const [goalAction, setGoalAction] = useState<
-    | "close_game"
     | "f8_quit"
     | "shutdown_pc"
-    | "suspend_pc"
     | "lock_windows"
     | "stop_agent"
-  >("close_game");
+  >("f8_quit");
 
   // Notificações
   const [notifyDiscord, setNotifyDiscord] = useState<boolean>(true);
@@ -84,13 +107,19 @@ export function PreferencesPopover({
     } else {
       setGoalEnabled(true);
       setGoalType(
-        (s.goalType as "complete" | "stop_at_one" | "count" | "remaining") ||
+        (s.goalType as "complete" | "stop_at_one" | "count" | "remaining" | "time") ||
           "complete",
       );
     }
 
     setGoalValue(s.goalValue && s.goalValue > 0 ? s.goalValue : 50);
-    setGoalAction(s.goalAction || "close_game");
+    setGoalTime(s.goalTime || "02:00");
+    const validGoalActions = ["f8_quit", "shutdown_pc", "lock_windows", "stop_agent"];
+    setGoalAction(
+      s.goalAction && validGoalActions.includes(s.goalAction)
+        ? (s.goalAction as "f8_quit" | "shutdown_pc" | "lock_windows" | "stop_agent")
+        : "f8_quit",
+    );
     setNotifyDiscord(s.notifyDiscord ?? true);
   };
 
@@ -110,13 +139,12 @@ export function PreferencesPopover({
     newSens: "slow" | "normal" | "fast" = cameraSensitivity,
     newKey: string = emergencyKey,
     enabled: boolean = goalEnabled,
-    newGoalType: "complete" | "stop_at_one" | "count" | "remaining" = goalType,
+    newGoalType: "complete" | "stop_at_one" | "count" | "remaining" | "time" = goalType,
     newGoalVal: number = goalValue,
+    newGoalTime: string = goalTime,
     newGoalAct:
-      | "close_game"
       | "f8_quit"
       | "shutdown_pc"
-      | "suspend_pc"
       | "lock_windows"
       | "stop_agent" = goalAction,
     newNotify: boolean = notifyDiscord,
@@ -130,6 +158,7 @@ export function PreferencesPopover({
         enabled && (newGoalType === "count" || newGoalType === "remaining")
           ? newGoalVal
           : 0,
+      goalTime: newGoalTime || "02:00",
       goalAction: newGoalAct,
       notifyDiscord: newNotify,
     });
@@ -150,13 +179,14 @@ export function PreferencesPopover({
       checked,
       goalType,
       goalValue,
+      goalTime,
       goalAction,
       notifyDiscord,
     );
   };
 
   const handleGoalTypeChange = (
-    val: "complete" | "stop_at_one" | "count" | "remaining",
+    val: "complete" | "stop_at_one" | "count" | "remaining" | "time",
   ) => {
     setGoalType(val);
     saveChange(
@@ -165,6 +195,7 @@ export function PreferencesPopover({
       goalEnabled,
       val,
       goalValue,
+      goalTime,
       goalAction,
       notifyDiscord,
     );
@@ -179,17 +210,59 @@ export function PreferencesPopover({
       goalEnabled,
       goalType,
       sanitized,
+      goalTime,
       goalAction,
       notifyDiscord,
     );
   };
 
+  const handleGoalTimeChange = (val: string) => {
+    setGoalTime(val);
+    saveChange(
+      cameraSensitivity,
+      emergencyKey,
+      goalEnabled,
+      goalType,
+      goalValue,
+      val,
+      goalAction,
+      notifyDiscord,
+    );
+  };
+
+  const getRelativeTimeHelper = (timeStr: string) => {
+    if (!timeStr || !timeStr.includes(":")) return null;
+    const parts = timeStr.split(":");
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return null;
+
+    const now = new Date();
+    const target = new Date();
+    target.setHours(h, m, 0, 0);
+
+    if (target.getTime() <= now.getTime()) {
+      target.setDate(target.getDate() + 1);
+    }
+
+    const diffMs = target.getTime() - now.getTime();
+    const diffMins = Math.round(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const remMins = diffMins % 60;
+
+    if (diffHours === 0) {
+      return `daqui a ${remMins} min`;
+    }
+    if (remMins === 0) {
+      return `daqui a ${diffHours}h`;
+    }
+    return `daqui a ${diffHours}h ${remMins}m`;
+  };
+
   const handleGoalActionChange = (
     val:
-      | "close_game"
       | "f8_quit"
       | "shutdown_pc"
-      | "suspend_pc"
       | "lock_windows"
       | "stop_agent",
   ) => {
@@ -200,6 +273,7 @@ export function PreferencesPopover({
       goalEnabled,
       goalType,
       goalValue,
+      goalTime,
       val,
       notifyDiscord,
     );
@@ -213,6 +287,7 @@ export function PreferencesPopover({
       goalEnabled,
       goalType,
       goalValue,
+      goalTime,
       goalAction,
       val,
     );
@@ -225,7 +300,6 @@ export function PreferencesPopover({
         applySettings(s);
         onSettingsChange?.(s);
         setIsRecordingKey(false);
-        toast.success("Predefinições restauradas.");
       }
     } catch {
       toast.error("Falha ao restaurar.");
@@ -250,7 +324,7 @@ export function PreferencesPopover({
       if (RESERVED_KEYS.has(rawKey)) {
         toast.warning("Tecla reservada", {
           description:
-            "W, A, S, D, Shift, Alt e Ctrl são usadas para controlo.",
+            "W, A, S, D, E, Espaço, F8, Shift, Alt e Ctrl são usadas para controlo.",
         });
         setIsRecordingKey(false);
         return;
@@ -266,7 +340,6 @@ export function PreferencesPopover({
       setEmergencyKey(finalKey);
       setIsRecordingKey(false);
       saveChange(cameraSensitivity, finalKey);
-      toast.info(`Tecla de paragem: ${finalKey}`);
     };
 
     window.addEventListener("keydown", handleKeyDown, true);
@@ -279,6 +352,7 @@ export function PreferencesPopover({
     goalEnabled,
     goalType,
     goalValue,
+    goalTime,
     goalAction,
     notifyDiscord,
   ]);
@@ -295,7 +369,12 @@ export function PreferencesPopover({
           )}
           title="Definições da sessão"
         >
-          <SlidersHorizontal className="size-4" />
+          <SlidersHorizontalIcon
+            ref={iconRef}
+            open={open}
+            size={16}
+            className="size-4"
+          />
           <span className="sr-only">Definições da sessão</span>
         </Button>
       </PopoverTrigger>
@@ -303,7 +382,13 @@ export function PreferencesPopover({
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-80 p-4 rounded-xl border border-border bg-popover shadow-lg select-none space-y-4"
+        className="w-80 p-4 rounded-xl border border-border bg-popover shadow-lg select-none space-y-4 max-h-[min(520px,85vh)] overflow-y-auto"
+        onPointerDownOutside={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest?.(".vaivarrer-time-popup, .ant-picker-dropdown")) {
+            e.preventDefault();
+          }
+        }}
       >
         {/* Cabeçalho */}
         <div className="flex items-center justify-between pb-2 border-b border-border/60">
@@ -322,7 +407,7 @@ export function PreferencesPopover({
             className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
             title="Restaurar predefinições"
           >
-            <RotateCcw className="size-3" />
+            <RotateCcwIcon size={12} />
             <span>Repor</span>
           </Button>
         </div>
@@ -424,7 +509,7 @@ export function PreferencesPopover({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="complete" className="text-xs">
-                      Concluir tudo (Até ao fim)
+                      Concluir tudo
                     </SelectItem>
                     <SelectItem value="stop_at_one" className="text-xs">
                       Parar em 1 restante
@@ -434,6 +519,9 @@ export function PreferencesPopover({
                     </SelectItem>
                     <SelectItem value="remaining" className="text-xs">
                       Limite restante
+                    </SelectItem>
+                    <SelectItem value="time" className="text-xs">
+                      Horário específico
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -460,6 +548,30 @@ export function PreferencesPopover({
                 </div>
               )}
 
+              {/* Seletor de Horário */}
+              {goalType === "time" && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label
+                      htmlFor="goal-time-input"
+                      className="text-[11px] font-medium text-muted-foreground"
+                    >
+                      Hora de paragem
+                    </Label>
+                    {getRelativeTimeHelper(goalTime) && (
+                      <span className="text-[10px] text-muted-foreground font-mono">
+                        {getRelativeTimeHelper(goalTime)}
+                      </span>
+                    )}
+                  </div>
+                  <TimePicker
+                    id="goal-time-input"
+                    value={goalTime || "02:00"}
+                    onChange={(val) => handleGoalTimeChange(val)}
+                  />
+                </div>
+              )}
+
               {/* Ação ao Terminar (Predefinições) */}
               <div className="space-y-1.5">
                 <Label
@@ -480,16 +592,10 @@ export function PreferencesPopover({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="f8_quit" className="text-xs cursor-pointer">
-                      Consola FiveM (F8 quit limpo)
-                    </SelectItem>
-                    <SelectItem value="close_game" className="text-xs cursor-pointer">
-                      Forçar encerramento FiveM (Taskkill)
+                      Fechar Jogo
                     </SelectItem>
                     <SelectItem value="stop_agent" className="text-xs cursor-pointer">
                       Manter jogo aberto (Apenas parar bot)
-                    </SelectItem>
-                    <SelectItem value="suspend_pc" className="text-xs cursor-pointer">
-                      Suspender computador
                     </SelectItem>
                     <SelectItem value="shutdown_pc" className="text-xs cursor-pointer">
                       Desligar computador

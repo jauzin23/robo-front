@@ -34,9 +34,10 @@ export class UserSettings {
     "cameraSensitivity": "slow" | "normal" | "fast";
     "pauseOnAltTab": boolean;
     "emergencyKey": string;
-    "goalType": "none" | "complete" | "stop_at_one" | "count" | "remaining";
+    "goalType": "none" | "complete" | "stop_at_one" | "count" | "remaining" | "time";
     "goalValue": number;
-    "goalAction": "close_game" | "f8_quit" | "shutdown_pc" | "suspend_pc" | "lock_windows" | "stop_agent";
+    "goalTime": string;
+    "goalAction": "f8_quit" | "shutdown_pc" | "lock_windows" | "stop_agent";
     "notifyDiscord": boolean;
 
     constructor($$source: Partial<UserSettings> = {}) {
@@ -45,6 +46,7 @@ export class UserSettings {
         this["emergencyKey"] = $$source.emergencyKey ?? "Q";
         this["goalType"] = $$source.goalType ?? "complete";
         this["goalValue"] = $$source.goalValue ?? 0;
+        this["goalTime"] = $$source.goalTime ?? "02:00";
         this["goalAction"] = $$source.goalAction ?? "f8_quit";
         this["notifyDiscord"] = $$source.notifyDiscord ?? true;
         Object.assign(this, $$source);

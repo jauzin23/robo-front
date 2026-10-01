@@ -53,7 +53,6 @@ import {
   SearchIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  SparklesIcon,
   LockIcon,
   UnlockIcon,
   ActivityIcon,
@@ -109,6 +108,8 @@ interface UserSessao {
   janela_processo?: string;
   duracao_segundos: number;
   estado: "ativa" | "concluida";
+  acoes_recolhidas?: number | null;
+  acoes_restantes?: number | null;
 }
 
 function formatDuration(totalSeconds?: number | null) {
@@ -149,42 +150,34 @@ export default function LicencasPage() {
   const [loading, setLoading] = React.useState(true);
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
 
-  // Filtros
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("todos");
 
-  // Modal de Criação
   const [showCreateModal, setShowCreateModal] = React.useState(false);
   const [nomeUtilizador, setNomeUtilizador] = React.useState("");
   const [tipo, setTipo] = React.useState("vitalicio");
   const [discordId, setDiscordId] = React.useState("");
   const [creating, setCreating] = React.useState(false);
 
-  // Quick Renew Modal (a partir da linha da tabela)
   const [quickRenewLicenca, setQuickRenewLicenca] = React.useState<Licenca | null>(null);
   const [quickRenewTipo, setQuickRenewTipo] = React.useState("um_mes");
   const [quickRenewExtender, setQuickRenewExtender] = React.useState(true);
   const [submittingQuickRenew, setSubmittingQuickRenew] = React.useState(false);
 
-  // Revoke Modal
   const [revokingLicenca, setRevokingLicenca] = React.useState<Licenca | null>(null);
   const [submittingRevoke, setSubmittingRevoke] = React.useState(false);
 
-  // Delete Modal (Eliminação Definitiva)
   const [deletingLicenca, setDeletingLicenca] = React.useState<Licenca | null>(null);
   const [submittingDelete, setSubmittingDelete] = React.useState(false);
 
-  // Reset HWID em linha
   const [resettingId, setResettingId] = React.useState<string | null>(null);
 
-  // ─── SIDE PANEL (Sheet de Detalhes e Edição) ──────────────────────────────────
   const [selectedLicencaId, setSelectedLicencaId] = React.useState<string | null>(null);
   const [licencaDetail, setLicencaDetail] = React.useState<LicencaDetail | null>(null);
   const [userSessions, setUserSessions] = React.useState<UserSessao[]>([]);
   const [loadingDetail, setLoadingDetail] = React.useState(false);
   const [drawerTab, setDrawerTab] = React.useState<"overview" | "sessoes" | "plano">("overview");
 
-  // Campos de edição no Side Panel
   const [editNome, setEditNome] = React.useState("");
   const [editDiscordId, setEditDiscordId] = React.useState("");
   const [editHwid, setEditHwid] = React.useState("");
@@ -192,7 +185,6 @@ export default function LicencasPage() {
   const [editRole, setEditRole] = React.useState("cliente");
   const [savingParams, setSavingParams] = React.useState(false);
 
-  // Modal de Incidentes de Segurança / HWID
   const [showIncidentesModal, setShowIncidentesModal] = React.useState(false);
   const [incidentes, setIncidentes] = React.useState<any[]>([]);
   const [loadingIncidentes, setLoadingIncidentes] = React.useState(false);
@@ -225,7 +217,7 @@ export default function LicencasPage() {
           com_hwid: rows.filter((r) => !!r.hwid).length,
         });
       }
-      if (showToast) toast.success("Dados de licenças atualizados!");
+      if (showToast) toast.success("Dados de licenças atualizados.");
     } catch (err: any) {
       toast.error(err.message || "Falha ao carregar licenças");
     } finally {
@@ -287,15 +279,15 @@ export default function LicencasPage() {
       });
 
       if (res.discord_id && res.dm_enviada) {
-        toast.success("Licença criada e enviada por DM no Discord!", {
+        toast.success("Licença criada e enviada por DM no Discord.", {
           description: `Chave: ${res.chave}`,
         });
       } else if (res.discord_id && !res.dm_enviada) {
-        toast.warning("Licença criada! Não foi possível enviar DM no Discord.", {
+        toast.warning("Licença criada. Não foi possível enviar DM no Discord.", {
           description: `Chave: ${res.chave}. Motivo: ${res.dm_erro || "DMs bloqueadas ou utilizador ausente do servidor."}`,
         });
       } else {
-        toast.success("Licença criada com sucesso!", {
+        toast.success("Licença criada.", {
           description: `Chave: ${res.chave}`,
         });
       }
@@ -329,7 +321,7 @@ export default function LicencasPage() {
         role: editRole,
       });
       setLicencaDetail((prev) => (prev ? { ...prev, ...updated } : null));
-      toast.success("Parâmetros do utilizador guardados com sucesso!");
+      toast.success("Parâmetros guardados.");
       loadLicencas();
     } catch (err: any) {
       toast.error(err.message || "Erro ao atualizar parâmetros");
@@ -338,7 +330,6 @@ export default function LicencasPage() {
     }
   }
 
-  // Abrir Modal de Incidentes de Segurança / HWID
   async function handleOpenIncidentes() {
     try {
       setLoadingIncidentes(true);
@@ -352,14 +343,13 @@ export default function LicencasPage() {
     }
   }
 
-  // Reset HWID
   async function handleResetHwid(id: string, isFromDetail = false) {
     try {
       if (isFromDetail) setResettingId("detail");
       else setResettingId(id);
 
       await apiPatch(`/admin/licencas/${id}/reset-hwid`);
-      toast.success("HWID libertado com sucesso! O utilizador pode vincular um novo PC.");
+      toast.success("HWID libertado.");
 
       if (isFromDetail) {
         setLicencaDetail((prev) => (prev ? { ...prev, hwid: null } : null));
@@ -386,15 +376,15 @@ export default function LicencasPage() {
       setLicencaDetail((prev) => (prev ? { ...prev, chave: res.chave, hwid: null } : null));
 
       if (res.dm_enviada) {
-        toast.success("Nova chave gerada e enviada por DM no Discord!", {
+        toast.success("Nova chave gerada e enviada por DM no Discord.", {
           description: `Chave: ${res.chave}`,
         });
       } else if (licencaDetail.discord_id && !res.dm_enviada) {
-        toast.warning("Nova chave gerada, mas o bot não conseguiu enviar DM.", {
+        toast.warning("Nova chave gerada. Não foi possível enviar DM.", {
           description: `Chave: ${res.chave}. Motivo: ${res.dm_erro || "DMs bloqueadas ou utilizador ausente do servidor."}`,
         });
       } else {
-        toast.success("Nova chave de acesso gerada com sucesso!", {
+        toast.success("Nova chave gerada.", {
           description: `Chave: ${res.chave}`,
         });
       }
@@ -407,7 +397,6 @@ export default function LicencasPage() {
     }
   }
 
-  // Renovar Licença (Side Panel)
   async function handlePanelRenewSubmit() {
     if (!licencaDetail) return;
     try {
@@ -426,7 +415,7 @@ export default function LicencasPage() {
       }
 
       const res = await apiPatch(`/admin/licencas/${licencaDetail.id}/renovar`, payload);
-      toast.success("Licença renovada com sucesso!", {
+      toast.success("Licença renovada.", {
         description: res.expira_em
           ? `Nova validade: ${new Date(res.expira_em).toLocaleDateString("pt-PT")}`
           : "Plano vitalício ativado.",
@@ -441,7 +430,6 @@ export default function LicencasPage() {
     }
   }
 
-  // Renovar Licença (Modal Rápido da Tabela)
   async function handleQuickRenewSubmit() {
     if (!quickRenewLicenca) return;
     try {
@@ -450,7 +438,7 @@ export default function LicencasPage() {
         tipo: quickRenewTipo,
         extender: quickRenewExtender,
       });
-      toast.success("Licença renovada com sucesso!");
+      toast.success("Licença renovada.");
       setQuickRenewLicenca(null);
       loadLicencas();
     } catch (err: any) {
@@ -460,14 +448,13 @@ export default function LicencasPage() {
     }
   }
 
-  // Revogar Licença (Expulsa o utilizador imediatamente e anula HWID/validade, mantendo histórico)
   async function handleRevokeSubmit() {
     if (!revokingLicenca) return;
     try {
       setSubmittingRevoke(true);
       await apiPost(`/admin/licencas/${revokingLicenca.id}/revogar`);
-      toast.success("Licença revogada com sucesso!", {
-        description: "O HWID foi libertado e o utilizador foi expulso de qualquer sessão ativa.",
+      toast.success("Licença revogada.", {
+        description: "HWID libertado e sessões ativas finalizadas.",
       });
       setRevokingLicenca(null);
       if (selectedLicencaId === revokingLicenca.id) {
@@ -481,14 +468,13 @@ export default function LicencasPage() {
     }
   }
 
-  // Apagar Licença Definitivamente (Remove utilizador e liberta Discord ID)
   async function handleDeleteSubmit() {
     if (!deletingLicenca) return;
     try {
       setSubmittingDelete(true);
       await apiDelete(`/admin/licencas/${deletingLicenca.id}`);
-      toast.success("Licença apagada com sucesso!", {
-        description: "O utilizador foi removido da base de dados e o Discord ID ficou livre para novas licenças.",
+      toast.success("Licença eliminada.", {
+        description: "Registo removido da base de dados.",
       });
       setDeletingLicenca(null);
       if (selectedLicencaId === deletingLicenca.id) {
@@ -502,13 +488,12 @@ export default function LicencasPage() {
     }
   }
 
-  // Copiar Chave
   async function handleCopyKey(chave: string, e?: React.MouseEvent) {
     if (e) e.stopPropagation();
     const success = await copyToClipboard(chave);
     if (success) {
       setCopiedKey(chave);
-      toast.success("Chave copiada para a área de transferência!");
+      toast.success("Chave copiada.");
       setTimeout(() => setCopiedKey(null), 2500);
     } else {
       toast.error("Não foi possível copiar automaticamente.");
@@ -647,27 +632,20 @@ export default function LicencasPage() {
           const tipo = row.original.chave_tipo;
           if (tipo === "vitalicio") {
             return (
-              <Badge
-                variant="outline"
-                className="gap-1 border-purple-500/30 text-purple-600 bg-purple-500/10 dark:text-purple-400 font-medium text-xs"
-              >
-                <SparklesIcon className="size-3" />
+              <Badge variant="outline" className="font-medium text-xs">
                 Vitalício
               </Badge>
             );
           }
           if (tipo === "um_mes") {
             return (
-              <Badge
-                variant="outline"
-                className="gap-1 border-blue-500/30 text-blue-600 bg-blue-500/10 dark:text-blue-400 font-medium text-xs"
-              >
-                <CalendarIcon className="size-3" />1 Mês
+              <Badge variant="secondary" className="font-medium text-xs">
+                1 Mês
               </Badge>
             );
           }
           return (
-            <Badge variant="secondary" className="gap-1 font-medium text-xs">
+            <Badge variant="secondary" className="font-medium text-xs">
               1 Semana
             </Badge>
           );
@@ -682,9 +660,8 @@ export default function LicencasPage() {
             return (
               <Badge
                 variant="outline"
-                className="gap-1 border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 text-xs font-semibold"
+                className="text-xs font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
               >
-                <CheckCircle2Icon className="size-3" />
                 Ativa
               </Badge>
             );
@@ -693,11 +670,7 @@ export default function LicencasPage() {
           const isExpired = lic.expira_em && new Date(lic.expira_em).getTime() <= Date.now();
           if (isExpired) {
             return (
-              <Badge
-                variant="destructive"
-                className="gap-1 text-xs font-semibold"
-              >
-                <AlertTriangleIcon className="size-3" />
+              <Badge variant="destructive" className="text-xs font-medium">
                 Expirada
               </Badge>
             );
@@ -706,9 +679,8 @@ export default function LicencasPage() {
           return (
             <Badge
               variant="outline"
-              className="gap-1 border-emerald-500/30 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400 text-xs font-semibold"
+              className="text-xs font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
             >
-              <CheckCircle2Icon className="size-3" />
               Ativa
             </Badge>
           );
@@ -868,48 +840,48 @@ export default function LicencasPage() {
 
       {/* Metric Overview Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border bg-card p-4 shadow-xs">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Total de Licenças</span>
-            <UsersIcon className="size-4 text-primary" />
+            <UsersIcon className="size-4" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-foreground">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
             {stats.total}
           </div>
-          <span className="text-[11px] text-muted-foreground">Utilizadores registados</span>
+          <span className="text-xs text-muted-foreground">Utilizadores registados</span>
         </div>
 
-        <div className="rounded-2xl border bg-card p-4 shadow-xs">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Licenças Ativas</span>
             <CheckCircle2Icon className="size-4 text-emerald-500" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
             {stats.ativas}
           </div>
-          <span className="text-[11px] text-muted-foreground">Com acesso garantido</span>
+          <span className="text-xs text-muted-foreground">Com acesso garantido</span>
         </div>
 
-        <div className="rounded-2xl border bg-card p-4 shadow-xs">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Licenças Expiradas</span>
             <AlertTriangleIcon className="size-4 text-destructive" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-destructive">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-destructive tabular-nums">
             {stats.expiradas}
           </div>
-          <span className="text-[11px] text-muted-foreground">Acesso bloqueado</span>
+          <span className="text-xs text-muted-foreground">Acesso bloqueado</span>
         </div>
 
-        <div className="rounded-2xl border bg-card p-4 shadow-xs">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Vitalícias</span>
-            <SparklesIcon className="size-4 text-purple-500" />
+            <KeyRoundIcon className="size-4" />
           </div>
-          <div className="mt-2 text-2xl font-bold tracking-tight text-purple-600 dark:text-purple-400">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
             {stats.vitalicias}
           </div>
-          <span className="text-[11px] text-muted-foreground">Sem data de expiração</span>
+          <span className="text-xs text-muted-foreground">Sem data de expiração</span>
         </div>
       </div>
 
@@ -953,7 +925,7 @@ export default function LicencasPage() {
       </div>
 
       {/* TanStack Table Card */}
-      <div className="overflow-hidden rounded-2xl border bg-card shadow-xs backdrop-blur-xs">
+      <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -1082,11 +1054,7 @@ export default function LicencasPage() {
 
                 <div>
                   {licencaDetail.chave_tipo === "vitalicio" ? (
-                    <Badge
-                      variant="outline"
-                      className="border-purple-500/30 text-purple-600 bg-purple-500/10 dark:text-purple-400 gap-1 font-semibold text-xs"
-                    >
-                      <SparklesIcon className="size-3" />
+                    <Badge variant="outline" className="font-medium text-xs">
                       Vitalício
                     </Badge>
                   ) : licencaDetail.status === "expirada" ? (
@@ -1553,6 +1521,11 @@ export default function LicencasPage() {
                               <Badge variant="secondary" className="text-[10px]">
                                 Concluída
                               </Badge>
+                            )}
+                            {typeof sess.acoes_recolhidas === "number" && sess.acoes_recolhidas > 0 && (
+                              <span className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                • {sess.acoes_recolhidas} cócós
+                              </span>
                             )}
                           </div>
                           <div className="text-[11px] text-muted-foreground font-mono">

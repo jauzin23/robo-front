@@ -34,7 +34,6 @@ import {
   SquareIcon,
   PlayIcon,
   EyeIcon,
-  SparklesIcon,
   ClockIcon,
   TrendingDownIcon,
   MinusIcon,
@@ -49,7 +48,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 
-// ─── Interfaces ─────────────────────────────────────────────────────────────
+// Interfaces
 
 interface SessaoInfo {
   id: string;
@@ -62,6 +61,8 @@ interface SessaoInfo {
   utilizador_id: string;
   duracao_segundos: number;
   estado: "ativa" | "concluida";
+  acoes_recolhidas?: number | null;
+  acoes_restantes?: number | null;
 }
 
 interface SessionEvent {
@@ -115,7 +116,7 @@ interface ChronoItem {
   sweep?: GroupedSweep;
 }
 
-// ─── Formatação de Tempo ─────────────────────────────────────────────────────
+// Formatação de Tempo
 
 function formatDuration(totalSec: number): string {
   const m = Math.floor(totalSec / 60);
@@ -157,7 +158,7 @@ function formatIsoFull(isoStr: string): string {
   }
 }
 
-// ─── Humanização de Erros e Diagnósticos ─────────────────────────────────────
+// Humanização de Erros e Diagnósticos
 
 function humanizeDiagnosticError(ev: any): string {
   if (!ev) return "Sem informação detalhada.";
@@ -209,7 +210,7 @@ function formatCrashOrError(errorRaw: string, meta?: any): string {
 const formatRelativeOffset = formatRelativeSec;
 const MetadataSummary = MetaChips;
 
-// ─── Sub-Componente de Meta Chips ───────────────────────────────────────────
+// Sub-Componente de Meta Chips
 
 function MetaChips({ meta, onOpenRaw }: { meta: any; onOpenRaw?: () => void }) {
   const parsed = React.useMemo(() => {
@@ -281,7 +282,7 @@ function MetaChips({ meta, onOpenRaw }: { meta: any; onOpenRaw?: () => void }) {
   );
 }
 
-// ─── Componente Principal ───────────────────────────────────────────────────
+// Componente Principal
 
 export default function SessaoDetalhePage() {
   const params = useParams();
@@ -306,7 +307,7 @@ export default function SessaoDetalhePage() {
   const [inspectEvent, setInspectEvent] = React.useState<SessionEvent | ChronoItem | null>(null);
   const [selectedErrorEvent, setSelectedErrorEvent] = React.useState<SessionEvent | null>(null);
 
-  // ─── Carregamento de Dados ──────────────────────────────────────────────────
+  // Carregamento de Dados
   const loadData = React.useCallback(
     async (showToast = false) => {
       if (!sessionId) return;
@@ -315,7 +316,7 @@ export default function SessaoDetalhePage() {
         const res = await apiGet(`/admin/sessoes/${sessionId}/events`);
         setSessao(res.sessao);
         setEvents(res.events || []);
-        if (showToast) toast.success("Telemetria da sessão atualizada!");
+        if (showToast) toast.success("Telemetria da sessão atualizada.");
       } catch (err: any) {
         toast.error(err.message || "Erro ao carregar telemetria da sessão");
       } finally {
@@ -333,7 +334,7 @@ export default function SessaoDetalhePage() {
     if (typeof window === "undefined") return;
     navigator.clipboard.writeText(window.location.href);
     setCopiedLink(true);
-    toast.success("Link da sessão copiado!");
+    toast.success("Link da sessão copiado.");
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
@@ -342,7 +343,7 @@ export default function SessaoDetalhePage() {
     try {
       setStopping(true);
       await apiPost(`/admin/sessoes/${sessionId}/parar`);
-      toast.success("Comando de paragem enviado com sucesso!");
+      toast.success("Comando de paragem enviado.");
       await loadData();
     } catch (err: any) {
       toast.error(err.message || "Erro ao parar sessão");
@@ -355,7 +356,7 @@ export default function SessaoDetalhePage() {
     setExpandedSweeps((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  // ─── Agrupamento Cronológico de Sweeps e Eventos ─────────────────────────────
+  // Agrupamento Cronológico de Sweeps e Eventos
   const { chronoItems, groupedTableRows, stats } = React.useMemo(() => {
     if (!sessao) {
       return {
@@ -378,6 +379,9 @@ export default function SessaoDetalhePage() {
 
     const sessionStartMs = new Date(sessao.inicio_em).getTime();
 
+    const apiCollected = typeof sessao?.acoes_recolhidas === "number" ? sessao.acoes_recolhidas : null;
+    const apiRemaining = typeof sessao?.acoes_restantes === "number" ? sessao.acoes_restantes : null;
+
     let sweepsCount = 0;
     let totalSweepSteps = 0;
     let targetsLockedCount = 0;
@@ -386,8 +390,8 @@ export default function SessaoDetalhePage() {
     let errorsCount = 0;
     let lastCrashOrError: any = null;
     let initialActionsCount: number | null = null;
-    let currentActionsRemaining: number | null = null;
-    let actionsCollectedCount = 0;
+    let currentActionsRemaining: number | null = apiRemaining;
+    let actionsCollectedCount = apiCollected ?? 0;
 
     const items: ChronoItem[] = [];
     let currentSweep: GroupedSweep | null = null;
@@ -593,11 +597,39 @@ export default function SessaoDetalhePage() {
         continue;
       }
       if (tipoUpper === "BOT_STOP" || tipoUpper === "SESSION_STOP") {
+        const done = typeof meta?.actions_done === "number" ? meta.actions_done : parseInt(meta?.actions_done, 10);
+        if (!isNaN(done) && done > 0) {
+          actionsCollectedCount = Math.max(actionsCollectedCount, done);
+        }
         items.push({
           id: ev.id || `ev-${i}`,
           kind: "EVENT",
           tipo: ev.tipo,
-          title: tipoUpper === "SESSION_STOP" ? "Sessão Concluída no Cliente" : `Encerramento do Agente (${meta.reason || "Parado"})`,
+          title: tipoUpper === "SESSION_STOP" ? "Sessão Concluída no Cliente" : `Encerramento do Agente (${meta?.reason || "Parado"})`,
+          ts: ev.ts,
+          startSec: evSec,
+          meta,
+        });
+        continue;
+      }
+
+      // Caso 7.1: GOAL_REACHED (Meta Concluída pelo Motor)
+      if (tipoUpper === "GOAL_REACHED") {
+        const done = typeof meta?.actions_done === "number" ? meta.actions_done : parseInt(meta?.actions_done, 10);
+        const rem = typeof meta?.remaining === "number" ? meta.remaining : parseInt(meta?.remaining, 10);
+        if (!isNaN(done) && done > 0) {
+          actionsCollectedCount = Math.max(actionsCollectedCount, done);
+        }
+        if (!isNaN(rem)) {
+          currentActionsRemaining = rem;
+        }
+        const doneText = !isNaN(done) ? `${done} cócós recolhidos` : "Meta alcançada";
+        const remText = !isNaN(rem) ? `, ${rem} restantes` : "";
+        items.push({
+          id: ev.id || `ev-${i}`,
+          kind: "EVENT",
+          tipo: ev.tipo,
+          title: `Meta Concluída (${doneText}${remText})`,
           ts: ev.ts,
           startSec: evSec,
           meta,
@@ -607,21 +639,22 @@ export default function SessaoDetalhePage() {
 
       // Caso 8: ACTIONS_UPDATE (OCR de Ações Restantes / Cócós)
       if (tipoUpper === "ACTIONS_UPDATE") {
-        const remaining = typeof meta.remaining === "number" ? meta.remaining : parseInt(meta.remaining, 10);
+        const remaining = typeof meta?.remaining === "number" ? meta.remaining : parseInt(meta?.remaining, 10);
         if (!isNaN(remaining)) {
           if (initialActionsCount === null) {
             initialActionsCount = remaining;
           }
           currentActionsRemaining = remaining;
-          actionsCollectedCount = Math.max(0, (initialActionsCount ?? remaining) - remaining);
+          const collectedFromDelta = Math.max(0, (initialActionsCount ?? remaining) - remaining);
+          actionsCollectedCount = Math.max(actionsCollectedCount, collectedFromDelta);
         }
 
-        const prevText = meta.previous !== undefined && meta.previous !== null ? ` (anterior: ${meta.previous})` : "";
+        const prevText = meta?.previous !== undefined && meta?.previous !== null ? ` (anterior: ${meta.previous})` : "";
         items.push({
           id: ev.id || `ev-${i}`,
           kind: "EVENT",
           tipo: ev.tipo,
-          title: `Ações Restantes: ${meta.remaining ?? "?"}${prevText}`,
+          title: `Ações Restantes: ${meta?.remaining ?? "?"}${prevText}`,
           ts: ev.ts,
           startSec: evSec,
           meta,
@@ -708,6 +741,13 @@ export default function SessaoDetalhePage() {
       closeCurrentSweep(true);
     }
 
+    if (apiCollected !== null) {
+      actionsCollectedCount = Math.max(actionsCollectedCount, apiCollected);
+    }
+    if (currentActionsRemaining === null && apiRemaining !== null) {
+      currentActionsRemaining = apiRemaining;
+    }
+
     return {
       chronoItems: items,
       groupedTableRows: items,
@@ -726,13 +766,13 @@ export default function SessaoDetalhePage() {
     };
   }, [sessao, events]);
 
-  // ─── Itens Filtrados da Timeline ─────────────────────────────────────────────
+  // Itens Filtrados da Timeline
   const filteredChronoItems = React.useMemo(() => {
     return chronoItems.filter((item) => {
       if (filterType === "sweeps" && item.tipo !== "SWEEP") return false;
       if (filterType === "alvos" && !item.tipo.includes("TARGET")) return false;
       if (filterType === "erros" && !item.tipo.includes("CRASH") && !item.tipo.includes("ERROR")) return false;
-      if (filterType === "acoes" && (item.tipo.includes("CRASH") || item.tipo.includes("ERROR"))) return false;
+      if (filterType === "acoes" && item.tipo !== "ACTIONS_UPDATE" && item.tipo !== "GOAL_REACHED") return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -759,7 +799,7 @@ export default function SessaoDetalhePage() {
       if (filterType === "sweeps" && !ev.tipo.includes("SWEEP")) return false;
       if (filterType === "alvos" && !ev.tipo.includes("TARGET")) return false;
       if (filterType === "erros" && !ev.tipo.includes("CRASH") && !ev.tipo.includes("ERROR")) return false;
-      if (filterType === "acoes" && (ev.tipo.includes("CRASH") || ev.tipo.includes("ERROR"))) return false;
+      if (filterType === "acoes" && ev.tipo !== "ACTIONS_UPDATE" && ev.tipo !== "GOAL_REACHED") return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -775,7 +815,7 @@ export default function SessaoDetalhePage() {
 
   return (
     <div className="flex flex-1 flex-col gap-6 max-w-6xl mx-auto w-full pb-12">
-      {/* ─── 1. Header da Página ─────────────────────────────────────────── */}
+      {/* 1. Header da Página */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
         <div className="flex items-center gap-3">
           <Button
@@ -885,7 +925,7 @@ export default function SessaoDetalhePage() {
         </div>
       </div>
 
-      {/* ─── Aviso de Erro / Crash ───────────────────────────────────────── */}
+      {/* Aviso de Erro / Crash */}
       {(stats.crashesCount > 0 || stats.errorsCount > 0) && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -924,25 +964,32 @@ export default function SessaoDetalhePage() {
         </div>
       )}
 
-      {/* ─── 2. KPI Cards da Sessão ─────────────────────────────────────── */}
+      {/* 2. KPI Cards da Sessão */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {/* Cócós / Ações Restantes (OCR) */}
-        <Card className="rounded-xl border-blue-500/30 bg-blue-500/[0.03]">
+        {/* Cócós / Ações Recolhidas */}
+        <Card className="rounded-xl border-emerald-500/30 bg-emerald-500/[0.03]">
           <CardHeader className="p-4 pb-2">
-            <CardDescription className="text-xs font-medium text-blue-600 dark:text-blue-400 flex items-center justify-between">
-              <span>Cócós / Ações</span>
-              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-blue-500/30 text-blue-500 font-mono">
+            <CardDescription className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center justify-between">
+              <span>Cócós Recolhidos</span>
+              <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-emerald-500/30 text-emerald-500 font-mono">
                 OCR
               </Badge>
             </CardDescription>
             <CardTitle className="text-2xl font-bold tabular-nums text-foreground">
-              {stats.currentActionsRemaining !== null ? stats.currentActionsRemaining : "-"}
+              {stats.actionsCollectedCount}
             </CardTitle>
           </CardHeader>
           <CardContent className="p-4 pt-0 text-[11px] text-muted-foreground font-mono">
-            {stats.initialActionsCount !== null
-              ? `${stats.actionsCollectedCount} recolhido(s) (início: ${stats.initialActionsCount})`
-              : "A aguardar leitura OCR"}
+            {stats.currentActionsRemaining !== null ? (
+              <span>
+                {stats.currentActionsRemaining} restante(s)
+                {stats.initialActionsCount !== null ? ` • início: ${stats.initialActionsCount}` : ""}
+              </span>
+            ) : stats.initialActionsCount !== null ? (
+              `Início: ${stats.initialActionsCount}`
+            ) : (
+              "A aguardar leitura OCR"
+            )}
           </CardContent>
         </Card>
 
@@ -1013,7 +1060,7 @@ export default function SessaoDetalhePage() {
         </Card>
       </div>
 
-      {/* ─── 3. Barra de Filtros da Timeline ──────────────────────────────── */}
+      {/* 3. Barra de Filtros da Timeline */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20 p-3 rounded-xl border">
         <div className="flex items-center gap-1.5 overflow-x-auto text-xs pb-1 sm:pb-0">
           {(
@@ -1050,8 +1097,8 @@ export default function SessaoDetalhePage() {
         </div>
       </div>
 
-      {/* ─── 4. Timeline Cronológica Vertical ──────────────────────────────── */}
-      <div className="rounded-2xl border bg-card/40 p-4 sm:p-6">
+      {/* 4. Timeline Cronológica Vertical */}
+      <div className="rounded-xl border bg-card p-4 sm:p-6 shadow-xs">
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
@@ -1095,12 +1142,13 @@ export default function SessaoDetalhePage() {
               const isSprint = item.tipo.includes("SPRINT");
               const isAim = item.tipo.includes("AIM");
               const isActions = item.tipo === "ACTIONS_UPDATE";
+              const isGoal = item.tipo === "GOAL_REACHED";
               const isUnstick = item.tipo === "BOT_UNSTICK";
               const isCrash = item.tipo.includes("CRASH");
               const isError = item.tipo.includes("ERROR") || item.tipo === "TIMEOUT";
-              const isImportant = isStart || isStop || isCrash || isError || isUnstick;
+              const isImportant = isStart || isStop || isCrash || isError || isUnstick || isGoal;
 
-              // ─── Time gap indicator ───────────────────────────────────────
+              // Time gap indicator
               const prevItem = filteredChronoItems[idx - 1];
               const gapSec = prevItem ? item.startSec - prevItem.startSec : 0;
               const showGapLabel = gapSec > 60; // more than 1 min gap → label
@@ -1108,7 +1156,7 @@ export default function SessaoDetalhePage() {
                 ? `+${Math.floor(gapSec / 3600)}h ${Math.floor((gapSec % 3600) / 60)}m de intervalo`
                 : `+${Math.floor(gapSec / 60)}m ${Math.floor(gapSec % 60)}s de intervalo`;
 
-              // ─── ACTIONS_UPDATE: compute delta from previous actions event ─
+              // ACTIONS_UPDATE: compute delta from previous actions event
               let actionsDelta: number | null = null;
               if (isActions && item.meta?.previous !== undefined && item.meta?.previous !== null && item.meta?.remaining !== undefined) {
                 const prev = Number(item.meta.previous);
@@ -1118,11 +1166,13 @@ export default function SessaoDetalhePage() {
                 }
               }
 
-              // ─── Dot style ────────────────────────────────────────────────
+              // Dot style
               const dotClass = isCrash
                 ? "border-destructive bg-destructive/20"
                 : isError
                 ? "border-amber-500 bg-amber-500/20"
+                : isGoal
+                ? "border-emerald-500 bg-emerald-500/20"
                 : isUnstick
                 ? "border-purple-500 bg-purple-500/20"
                 : isStart
@@ -1139,11 +1189,13 @@ export default function SessaoDetalhePage() {
                 ? "border-primary/30 bg-background"
                 : "border-primary/30 bg-background";
 
-              // ─── Card border/bg ───────────────────────────────────────────
+              // Card border/bg
               const cardClass = isCrash
                 ? "border-destructive/40 bg-destructive/[0.03]"
                 : isError
                 ? "border-amber-500/30 bg-amber-500/[0.02]"
+                : isGoal
+                ? "border-emerald-500/40 bg-emerald-500/[0.04]"
                 : isUnstick
                 ? "border-purple-500/30 bg-purple-500/[0.03]"
                 : isStart
@@ -1154,12 +1206,13 @@ export default function SessaoDetalhePage() {
                 ? "border-blue-500/25 bg-blue-500/[0.02]"
                 : "border-border/60";
 
-              // ─── Badge style ──────────────────────────────────────────────
+              // Badge style
               const badgeVariant: "destructive" | "outline" | "secondary" =
                 isCrash || isError ? "destructive" :
-                isTargetLocked || isActions || isUnstick ? "outline" :
+                isGoal || isTargetLocked || isActions || isUnstick ? "outline" :
                 "secondary";
               const badgeExtraClass =
+                isGoal ? "border-emerald-500/50 text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 font-semibold" :
                 isUnstick ? "border-purple-500/40 text-purple-600 dark:text-purple-400 bg-purple-500/10" :
                 isTargetLocked ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" :
                 isActions ? "border-blue-500/40 text-blue-600 dark:text-blue-400 bg-blue-500/10" :
@@ -1168,7 +1221,7 @@ export default function SessaoDetalhePage() {
 
               return (
                 <React.Fragment key={item.id}>
-                  {/* ── Gap time label ─────────────────────────────────────── */}
+                  {/* Gap time label */}
                   {showGapLabel && idx > 0 && (
                     <div className="ms-7 -mt-3 mb-1 flex items-center gap-2">
                       <div className="h-px flex-1 bg-border/40" />
@@ -1183,7 +1236,7 @@ export default function SessaoDetalhePage() {
                   <TimelineItem step={idx + 1} className="transition-all">
                     <TimelineSeparator />
 
-                    {/* ── Dot ──────────────────────────────────────────────── */}
+                    {/* Dot */}
                     <TimelineIndicator
                       className={`flex items-center justify-center ${dotClass} ${
                         isImportant ? "size-5" : isTargetLocked || isActions ? "size-4" : "size-3.5"
@@ -1191,16 +1244,17 @@ export default function SessaoDetalhePage() {
                     >
                       {isStart && <PlayIcon className="size-2 fill-primary text-primary" />}
                       {isStop && <SquareIcon className="size-2 fill-muted-foreground text-muted-foreground" />}
+                      {isGoal && <CheckIcon className="size-2 text-emerald-500 stroke-[3]" />}
                       {isSweep && <CompassIcon className="size-2 text-primary" />}
                       {isTargetLocked && <CrosshairIcon className="size-2 text-emerald-500" />}
                       {isTarget && !isTargetLocked && <CrosshairIcon className="size-2 text-amber-400" />}
                       {isSprint && <ZapIcon className="size-2 text-primary/60" />}
                       {isAim && <CrosshairIcon className="size-2 text-primary/60" />}
-                      {isActions && <SparklesIcon className="size-2 text-blue-500" />}
+                      {isActions && <ActivityIcon className="size-2 text-primary" />}
                       {(isCrash || isError) && <AlertTriangleIcon className="size-2 text-destructive" />}
                     </TimelineIndicator>
 
-                    {/* ── Card ─────────────────────────────────────────────── */}
+                    {/* Card */}
                     <Card className={`w-full border transition-shadow hover:shadow-sm bg-card/80 ${cardClass}`}>
                       <CardHeader className="p-3 pb-1.5">
                         {/* Row: timestamp + badges */}
@@ -1241,7 +1295,7 @@ export default function SessaoDetalhePage() {
                             {actionsDelta < 0 ? (
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                                 <TrendingDownIcon className="size-3" />
-                                {actionsDelta} ações recolhidas
+                                {Math.abs(actionsDelta)} {Math.abs(actionsDelta) === 1 ? "ação recolhida" : "ações recolhidas"}
                               </span>
                             ) : actionsDelta === 0 ? (
                               <span className="inline-flex items-center gap-1 rounded-md bg-muted/50 border border-border/50 px-2 py-0.5 text-[11px] font-mono text-muted-foreground">
@@ -1258,7 +1312,7 @@ export default function SessaoDetalhePage() {
                       </CardHeader>
 
                       <CardContent className="p-3 pt-1.5 space-y-2 text-xs">
-                        {/* ── Sweep grouped content ──────────────────────── */}
+                        {/* Sweep grouped content */}
                         {isSweep && item.sweep && (
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground font-mono text-[11px]">
@@ -1306,9 +1360,9 @@ export default function SessaoDetalhePage() {
                                   {item.sweep.steps.map((st, sIdx) => (
                                     <div key={sIdx} className="grid grid-cols-4 gap-1 px-3 py-1.5 text-[11px] hover:bg-muted/20 transition-colors">
                                       <span className="font-semibold text-foreground">#{st.step}</span>
-                                      <span className="text-primary">{st.angle_deg !== undefined ? `${st.angle_deg}°` : "—"}</span>
-                                      <span className="text-muted-foreground">{st.mickeys ?? "—"}</span>
-                                      <span className="text-right text-muted-foreground">{st.duration_ms ? `${st.duration_ms}ms` : "—"}</span>
+                                      <span className="text-primary">{st.angle_deg !== undefined ? `${st.angle_deg}°` : "-"}</span>
+                                      <span className="text-muted-foreground">{st.mickeys ?? "-"}</span>
+                                      <span className="text-right text-muted-foreground">{st.duration_ms ? `${st.duration_ms}ms` : "-"}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -1317,7 +1371,7 @@ export default function SessaoDetalhePage() {
                           </div>
                         )}
 
-                        {/* ── Other event metadata ────────────────────────── */}
+                        {/* Other event metadata */}
                         {!isSweep && item.meta && (
                           <div className="flex flex-col gap-1.5">
                             <MetadataSummary
@@ -1358,8 +1412,8 @@ export default function SessaoDetalhePage() {
         )}
       </div>
 
-      {/* ─── 5. Tabela de Logs / Registo Cronológico de Telemetria ─────────── */}
-      <div className="rounded-2xl border bg-card p-4 sm:p-6 flex flex-col gap-4">
+      {/* 5. Tabela de Logs / Registo Cronológico de Telemetria */}
+      <div className="rounded-xl border bg-card p-4 sm:p-6 shadow-xs flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
@@ -1413,7 +1467,7 @@ export default function SessaoDetalhePage() {
             </thead>
             <tbody className="divide-y divide-border/40">
               {tableGroupedMode ? (
-                // ── MODO AGRUPADO (Com sweeps consolidados) ──
+                // MODO AGRUPADO (Com sweeps consolidados)
                 filteredChronoItems.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-8 text-center text-muted-foreground text-xs">
@@ -1541,7 +1595,7 @@ export default function SessaoDetalhePage() {
                   })
                 )
               ) : (
-                // ── MODO BRUTO (Cada evento individual) ──
+                // MODO BRUTO (Cada evento individual)
                 events.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-8 text-center text-muted-foreground text-xs">
@@ -1597,7 +1651,7 @@ export default function SessaoDetalhePage() {
         </div>
       </div>
 
-      {/* ─── MODAL DE INSPEÇÃO JSON (Clean & Crisp) ───────────────────────── */}
+      {/* MODAL DE INSPEÇÃO JSON (Clean & Crisp) */}
       <Dialog
         isOpen={!!inspectEvent}
         onOpenChange={(open) => !open && setInspectEvent(null)}
@@ -1630,7 +1684,7 @@ export default function SessaoDetalhePage() {
               navigator.clipboard.writeText(
                 JSON.stringify(inspectEvent.meta || inspectEvent, null, 2),
               );
-              toast.success("JSON copiado para a área de transferência!");
+              toast.success("JSON copiado para a área de transferência.");
             }}
             className="gap-1.5 text-xs"
           >
@@ -1649,7 +1703,7 @@ export default function SessaoDetalhePage() {
         </DialogFooter>
       </Dialog>
 
-      {/* ─── MODAL DE DIAGNÓSTICO DE ERRO / CRASH ─────────────────────────── */}
+      {/* MODAL DE DIAGNÓSTICO DE ERRO / CRASH */}
       <Dialog
         isOpen={!!selectedErrorEvent}
         onOpenChange={(open) => !open && setSelectedErrorEvent(null)}
@@ -1721,7 +1775,7 @@ export default function SessaoDetalhePage() {
               if (!selectedErrorEvent) return;
               const text = JSON.stringify(selectedErrorEvent.meta || selectedErrorEvent, null, 2);
               navigator.clipboard.writeText(text);
-              toast.success("Diagnóstico copiado!");
+              toast.success("Diagnóstico copiado.");
             }}
             className="gap-1.5 text-xs"
           >

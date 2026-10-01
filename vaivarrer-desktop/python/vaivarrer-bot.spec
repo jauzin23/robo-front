@@ -122,7 +122,9 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=os.path.join(os.path.dirname(os.path.abspath(SPEC)), '..', 'build', 'windows', 'icon.ico'),
 )
+
 
 coll = COLLECT(
     exe,

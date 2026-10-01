@@ -39,7 +39,7 @@ type inputEntry struct {
 }
 
 // ReleaseHeldKeys envia eventos de libertação de tecla (KEYUP) com scancodes de hardware
-// e Virtual Keys abrangentes (W, A, S, D, LShift, RShift, Ctrl, Alt, Espaço, E, Q, Enter, F8, Esc).
+// e Virtual Keys para as teclas de movimento e ação (W, A, S, D, Shift, Ctrl, Alt, Espaço, E).
 func ReleaseHeldKeys() {
 	scancodes := []uint16{
 		0x11, // W
@@ -52,10 +52,6 @@ func ReleaseHeldKeys() {
 		0x38, // LALT
 		0x39, // SPACE
 		0x12, // E
-		0x10, // Q
-		0x1C, // ENTER
-		0x42, // F8
-		0x01, // ESC
 	}
 
 	if procSendInput.Find() == nil {
@@ -88,10 +84,6 @@ func ReleaseHeldKeys() {
 		0xA4, // LALT
 		0x20, // SPACE
 		0x45, // E
-		0x51, // Q
-		0x0D, // ENTER
-		0x77, // F8
-		0x1B, // ESC
 	}
 	for _, vk := range vks {
 		procKeybdEventBot.Call(vk, 0, keyeventfKeyUp, 0)

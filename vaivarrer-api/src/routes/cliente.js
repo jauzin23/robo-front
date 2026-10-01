@@ -21,36 +21,30 @@ export function clienteRoutes({ db }) {
   });
 
   router.patch("/perfil", async (req, res) => {
-    const { nome_utilizador, discord_id } = req.body || {};
-
-    const updates = [];
-    const params = [req.auth.sub];
-
-    if (nome_utilizador !== undefined) {
-      if (typeof nome_utilizador !== "string" || nome_utilizador.trim().length < 2)
-        return res.status(400).json({ error: "nome_utilizador must be at least 2 chars" });
-      params.push(nome_utilizador.trim());
-      updates.push(`nome_utilizador = $${params.length}`);
+    if (req.body && ("discord_id" in req.body || "id" in req.body)) {
+      return res.status(403).json({
+        error: "Não é permitido alterar o ID de utilizador. Contacte um administrador.",
+      });
     }
 
-    if (discord_id !== undefined) {
-      const cleanDisc = discord_id && typeof discord_id === "string" && discord_id.trim() ? discord_id.trim() : null;
-      params.push(cleanDisc);
-      updates.push(`discord_id = $${params.length}`);
-    }
+    const { nome_utilizador } = req.body || {};
 
-    if (updates.length === 0)
+    if (nome_utilizador === undefined) {
       return res.status(400).json({ error: "Nada para atualizar" });
+    }
 
-    updates.push("atualizado_em = now()");
+    if (typeof nome_utilizador !== "string" || nome_utilizador.trim().length < 2) {
+      return res.status(400).json({ error: "nome_utilizador deve ter pelo menos 2 caracteres" });
+    }
 
     const r = await db.query(
       `UPDATE usuarios
-       SET ${updates.join(", ")}
+       SET nome_utilizador = $2, atualizado_em = now()
        WHERE id = $1
        RETURNING id, nome_utilizador, discord_id, hwid, criado_em, chave, chave_tipo, chave_expira_em AS expira_em`,
-      params,
+      [req.auth.sub, nome_utilizador.trim()],
     );
+    if (r.rowCount !== 1) return res.status(404).json({ error: "Utilizador não encontrado" });
     return res.json(r.rows[0]);
   });
 

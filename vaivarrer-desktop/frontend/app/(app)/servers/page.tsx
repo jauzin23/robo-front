@@ -14,25 +14,24 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Layers, Loader2, RefreshCw, Server } from "lucide-react";
-import { toast } from "sonner";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { RefreshCwIcon, ServerIcon } from "@/components/ui/icons";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { cn } from "@/lib/utils";
 
 export default function ServersPage() {
   const [servers, setServers] = useState<ServerInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   const fetchData = async (force = false) => {
     try {
       setLoading(true);
+      setError(false);
       const data = await getModels(force);
       setServers(Array.isArray(data) ? data : []);
-      if (force) {
-        toast.success("Lista de servidores atualizada");
-      }
     } catch {
-      toast.error("Erro ao carregar servidores");
+      setError(true);
       setServers([]);
     } finally {
       setLoading(false);
@@ -74,7 +73,7 @@ export default function ServersPage() {
           disabled={loading}
           className="gap-1.5 text-xs h-8"
         >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          <RefreshCwIcon size={14} loading={loading} />
           Atualizar
         </Button>
       </div>
@@ -102,11 +101,31 @@ export default function ServersPage() {
                   </div>
                 </TableCell>
               </TableRow>
+            ) : error ? (
+              <TableRow>
+                <TableCell colSpan={2} className="h-36 text-center">
+                  <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                    <AlertCircle className="size-6 text-destructive/80" />
+                    <span className="text-xs font-medium text-foreground">
+                      Não foi possível carregar os servidores.
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => fetchData(true)}
+                      className="mt-1 h-7 text-xs gap-1.5"
+                    >
+                      <RefreshCwIcon size={12} />
+                      Tentar novamente
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
             ) : safeServers.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={2} className="h-32 text-center">
                   <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    <Server className="size-8 opacity-30" />
+                    <ServerIcon size={32} className="opacity-30" />
                     <span className="text-xs">Nenhum servidor disponível.</span>
                   </div>
                 </TableCell>

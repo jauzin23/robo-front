@@ -2,12 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  Check,
-  Copy,
-  RefreshCw,
   Loader2,
-  Download,
 } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  RefreshCwIcon,
+  DownloadIcon,
+} from "@/components/ui/icons";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -38,12 +40,12 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [username, setUsername] = useState("");
-  const [discordId, setDiscordId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState("v1.0.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState<ReleaseInfo | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [isUpToDate, setIsUpToDate] = useState(false);
 
   useEffect(() => {
     void GetAppVersion()
@@ -54,7 +56,6 @@ export default function ProfilePage() {
       .then((me) => {
         setPerfil(me);
         setUsername(me.nome_utilizador || "");
-        setDiscordId(me.discord_id || "");
         setLoading(false);
       })
       .catch(() => {
@@ -65,15 +66,15 @@ export default function ProfilePage() {
 
   async function handleCheckUpdate() {
     setCheckingUpdate(true);
+    setIsUpToDate(false);
     try {
       const token = getClientAccessToken();
       const info = await CheckForAppUpdate(API_URL, token, appVersion);
       if (info && info.version && info.version !== appVersion) {
         setUpdateAvailable(info);
-        toast.info(`Nova versão ${info.version} disponível.`);
       } else {
         setUpdateAvailable(null);
-        toast.success("A aplicação está atualizada.");
+        setIsUpToDate(true);
       }
     } catch (err: any) {
       toast.error("Erro ao verificar atualizações: " + (err?.message || "Servidor inacessível."));
@@ -106,7 +107,6 @@ export default function ProfilePage() {
     const ok = await copyToClipboard(perfil.chave);
     if (ok) {
       setCopiedKey(true);
-      toast.success("Chave de licença copiada para a área de transferência.");
       setTimeout(() => setCopiedKey(false), 2000);
     }
   }
@@ -123,7 +123,6 @@ export default function ProfilePage() {
     try {
       const updated = await clienteAtualizarPerfil({
         nome_utilizador: cleanUsername,
-        discord_id: discordId.trim() || null,
       });
       setPerfil((prev) => ({ ...(prev ?? updated), ...updated }));
       try {
@@ -155,8 +154,7 @@ export default function ProfilePage() {
           : (perfil?.chave_tipo ?? "Padrão");
 
   const isProfileUnchanged =
-    username === (perfil?.nome_utilizador || "") &&
-    discordId === (perfil?.discord_id || "");
+    username.trim() === (perfil?.nome_utilizador || "");
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-8">
@@ -226,24 +224,6 @@ export default function ProfilePage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="profile-discord" className="text-xs font-medium text-foreground">
-              ID do Discord
-            </label>
-            <Input
-              id="profile-discord"
-              value={discordId}
-              onChange={(e) => setDiscordId(e.target.value)}
-              placeholder="Ex: 345678901234567890"
-              className="text-xs h-9 font-mono"
-              disabled={loading}
-              aria-describedby="discord-helper"
-            />
-            <p id="discord-helper" className="text-xs text-muted-foreground">
-              Utilizado para receber capturas de ecrã e relatórios de conclusão por mensagem direta.
-            </p>
-          </div>
-
           <div className="flex justify-end pt-2">
             <Button
               type="submit"
@@ -309,9 +289,9 @@ export default function ProfilePage() {
                 disabled={!perfil?.chave}
               >
                 {copiedKey ? (
-                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <CheckIcon size={14} className="text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <Copy className="size-3.5 text-muted-foreground" />
+                  <CopyIcon size={14} className="text-muted-foreground" />
                 )}
                 {copiedKey ? "Copiada" : "Copiar"}
               </Button>
@@ -344,7 +324,7 @@ export default function ProfilePage() {
                 {downloadingUpdate ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : (
-                  <Download className="size-3.5" />
+                  <DownloadIcon size={14} />
                 )}
                 {downloadingUpdate ? "A atualizar..." : `Instalar ${updateAvailable.version}`}
               </Button>
@@ -357,7 +337,7 @@ export default function ProfilePage() {
                 disabled={checkingUpdate}
                 className="gap-1.5 text-xs h-8"
               >
-                <RefreshCw className={cn("size-3.5", checkingUpdate && "animate-spin")} />
+                <RefreshCwIcon size={14} loading={checkingUpdate} />
                 {checkingUpdate ? "A verificar..." : "Verificar atualizações"}
               </Button>
             )}
@@ -370,6 +350,12 @@ export default function ProfilePage() {
                 {updateAvailable.version}
               </span>{" "}
               disponível para instalação.
+            </p>
+          )}
+
+          {!updateAvailable && isUpToDate && (
+            <p className="text-xs text-emerald-500/90 dark:text-emerald-400 pt-1 border-t border-border">
+              A aplicação está na versão mais recente.
             </p>
           )}
         </div>

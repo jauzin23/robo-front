@@ -19,37 +19,56 @@ export function clienteSessoesRoutes({ db }) {
   router.get("/", async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query?.limit ?? "50", 10) || 50, 1), 200);
     const offset = Math.max(parseInt(req.query?.offset ?? "0", 10) || 0, 0);
-    const r = await db.query(
-      `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
-              (SELECT gs.logo_url FROM gta_servers gs WHERE LOWER(TRIM(gs.name)) = LOWER(TRIM(s.servidor)) ORDER BY gs.ativo DESC, gs.id LIMIT 1) AS servidor_logo_url,
-              COALESCE(
-                NULLIF(s.janela_processo, 'Desconhecida'),
-                (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
-                'FiveM'
-              ) AS janela_processo,
-              EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
-              (
-                SELECT COALESCE(
-                  (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+    const userId = req.auth.sub;
+
+    try {
+      const [rowsRes, countRes] = await Promise.all([
+        db.query(
+          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+                  gs.logo_url AS servidor_logo_url,
+                  COALESCE(
+                    NULLIF(s.janela_processo, 'Desconhecida'),
+                    (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
+                    'FiveM'
+                  ) AS janela_processo,
+                  EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
                   (
-                    SELECT GREATEST(
-                      0,
-                      (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
-                      -
-                      (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                    SELECT COALESCE(
+                      (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+                      (
+                        SELECT GREATEST(
+                          0,
+                          (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
+                          -
+                          (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                        )
+                      )
                     )
-                  )
-                )
-              ) AS acoes_recolhidas,
-              COUNT(*) OVER() as full_count
-       FROM sessoes s
-       WHERE s.id_utilizador = $3
-       ORDER BY s.inicio_em DESC
-       LIMIT $1 OFFSET $2`,
-      [limit, offset, req.auth.sub],
-    );
-    const total = r.rows.length > 0 ? parseInt(r.rows[0].full_count, 10) : 0;
-    return res.json({ rows: r.rows, total });
+                  ) AS acoes_recolhidas
+           FROM sessoes s
+           LEFT JOIN LATERAL (
+             SELECT logo_url FROM gta_servers
+             WHERE LOWER(TRIM(name)) = LOWER(TRIM(s.servidor))
+             ORDER BY ativo DESC, id LIMIT 1
+           ) gs ON true
+           WHERE s.id_utilizador = $3
+           ORDER BY s.inicio_em DESC
+           LIMIT $1 OFFSET $2`,
+          [limit, offset, userId],
+        ),
+        db.query(
+          `SELECT COUNT(*)::int AS total FROM sessoes WHERE id_utilizador = $1`,
+          [userId],
+        ),
+      ]);
+
+      const rows = rowsRes.rows || [];
+      const total = countRes.rows[0]?.total ?? 0;
+      return res.json({ rows, total });
+    } catch (err) {
+      console.error("Erro ao carregar sessões do cliente:", err);
+      return res.status(500).json({ error: "internal_error" });
+    }
   });
 
   router.post("/iniciar", rateLimiters.sessoes, async (req, res) => {
@@ -294,7 +313,6 @@ export function clienteSessoesRoutes({ db }) {
             actionsDone: actions_done || 0,
             remaining: remaining ?? 0,
             durationSec: duration_seconds || 0,
-            exitAction: exit_action || "Paragem do Agente",
             imageBuffer,
           });
         }

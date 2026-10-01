@@ -56,7 +56,7 @@ export default function ConfiguracoesPage() {
       );
       if (res.ok) {
         setPingStatus("online");
-        toast.success("Conexão com a API estabelecida com sucesso!");
+        toast.success("Conexão estabelecida com a API.");
       } else {
         setPingStatus("error");
         toast.error(`A API respondeu com código ${res.status}`);
@@ -76,7 +76,7 @@ export default function ConfiguracoesPage() {
     setManualApiUrl(clean);
     setApiUrl(clean);
     setIsEditing(false);
-    toast.success("URL da API atualizado!");
+    toast.success("URL da API atualizado.");
     testApiConnection(clean);
   }
 
@@ -86,7 +86,7 @@ export default function ConfiguracoesPage() {
     setApiUrl(resolved);
     setCustomUrl(resolved);
     setIsEditing(false);
-    toast.success("URL restaurado para o padrão do sistema");
+    toast.success("URL restaurado para o padrão do sistema.");
     testApiConnection(resolved);
   }
 

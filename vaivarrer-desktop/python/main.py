@@ -52,6 +52,7 @@ import xml.etree.ElementTree as ET
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Optional, Tuple, List, Dict, Any
+from datetime import datetime, timedelta
 import urllib.request
 import urllib.error
 import subprocess
@@ -92,7 +93,7 @@ class OnnxYoloModel:
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         opts.enable_mem_pattern = True
-        opts.intra_op_num_threads = min(4, os.cpu_count() or 4)
+        opts.intra_op_num_threads = 2
 
         available = ort.get_available_providers()
         providers = []
@@ -214,47 +215,49 @@ print("[LOADING] Módulos carregados com sucesso.", flush=True)
 # ─── 1. MODO DE DESENVOLVIMENTO & MODELO ───────────────────────────────────────
 DEV_MODE = False
 DEV_MODEL_PATH = "atlantic_v2.onnx"
-CONFIDENCE_THRESHOLD = 0.50   # Confiança mínima para aceitar uma deteção YOLO
+CONFIDENCE_THRESHOLD = 0.65   # Confiança mínima para aceitar uma deteção YOLO
 YOLO_IMG_SIZE = 640           # Resolução de inferência YOLO
 YOLO_IOU = 0.45               # Limiar IoU para NMS (Non-Maximum Suppression)
 FRAME_SCALE = 0.75             # Compressão equilibrada (75%) — economiza 44% de píxeis mantendo detalhes finos
 
 # ─── 2. DEADZONES DE MIRA & CONE DE MOVIMENTO ─────────────────────────────────
-# Ângulo abaixo do qual o rato não mexe - centro considerado "bom o suficiente"
-AIM_TOLERANCE_DEG = 2.5       # era 1.2° - elimina micro-tremores e hesitações
-
-# Cone angular para ATIVAR corrida (W + Shift) - alargado para não congelar no sítio
-SPRINT_CONE_DEG = 12.0        # era 6.0° - bot agora corre enquanto alinha suavemente
-
-# Cone para DESATIVAR corrida (histerese suave - previne ligar/desligar brusco)
-SPRINT_RELEASE_CONE_DEG = 16.0
+# 15px de deadzone: câmara não mexe quando o alvo está quase centrado.
+# A 1440p (2560px) isso é ~0.6° — imperceptível mas elimina micro-tremores durante sprint.
+AIM_TOLERANCE_PX = 15
+SPRINT_CONE_DEG = 8.0          # Só sprinta quando alinhado a <8° — menos jitter durante corrida
+SPRINT_RELEASE_CONE_DEG = 12.0
 
 # ─── 3. CALIBRAÇÃO DE CÂMARA & AIMBOT ─────────────────────────────────────────
-YAW_COUNTS_PER_DEGREE = 7.0   # Counts de rato por grau de yaw (calibrar por DPI/sens)
-BASE_FOV_16_9 = 75.0          # FOV horizontal base para ecrã 16:9
-MAX_AIM_STEP = 85             # Máximo de mickeys por ciclo de aimbot (anti-flick/sem sobressaltos)
+# Estes valores são substituídos em runtime por detect_calibration() + cameraSensitivity.
+MAX_AIM_STEP  = 120            # Hard cap anti-flick — fixo, não escala com cameraSensitivity
+AIMBOT_GAIN   = 0.40           # P-controller gain. Envia 40% da correcção por frame.
+                               # < 0.5 garante estabilidade com latência de 2-3 frames @30FPS.
+                               # cameraSensitivity (slow/normal/fast) ajusta este valor em runtime.
+BASE_FOV_16_9 = 70.0          # FOV horizontal base em 16:9 (GTA V default)
 
-# ─── 4. VARRIMENTO 360° CONTÍNUO & EQUILIBRADO ──────────────────────────────
-# 3 viragens amplas de 135° (1.5x maiores que 90°) cobrindo 405° em menos ciclos:
-SEARCH_PATTERN_STEPS = [135.0, 135.0, 135.0]
-SCAN_CONFIRMATION_FRAMES = 2  # Apenas 2 frames limpos (~60ms) para máxima reatividade
-COAST_DURATION = 0.35         # 350ms pós-recolha para garantir que o boneco chega ao ponto e recolhe no E
-SWEEP_STEP_DELAY = 0.002      # Atraso ultra-rápido (2ms) por micro-passo (movimento imediato)
-RELOCATE_STEP_SEC = 0.45      # Duração (s) do avanço de reposicionamento se 360° não encontrar nada
+# ─── 4. VARRIMENTO 360° ────────────────────────────────────────────────────────
+# 4 viragens de 90° = cobertura exacta de 360° sem overlap
+SEARCH_PATTERN_STEPS = [90.0, 90.0, 90.0, 90.0]
+SCAN_CONFIRMATION_FRAMES = 4   # ~120ms de confirmação antes de cada sweep (anti-crash)
+SWEEP_STEP_DELAY = 0.008       # 8ms por sub-passo — movimento natural, não detetável como cheat
+INTER_SWEEP_PAUSE = 0.15       # Pausa (s) entre sweeps consecutivos para o jogo "respirar"
+RELOCATE_STEP_SEC = 0.45
+COAST_DURATION = 0.35          # Segundos a manter sprint após perder alvo
 
-# ─── 4.1 SISTEMA ANTI-STUCK & FILTROS GEOMÉTRICOS ─────────────────────────────
-STUCK_TIMEOUT_SEC = 60.0       # Segundos sem redução no OCR para disparar evasão
-UNSTICK_TURN_DEG = 150.0       # Viragem evasiva acordada (150°)
-UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
-HORIZON_CUT_RATIO = 0.0        # 0.0: Não descarta alvos no horizonte/distantes
-MIN_TARGET_SIZE_PX = 8         # Dimensão mínima em píxeis (elimina reflexos e luzes azuis distantes)
-MIN_TARGET_AREA_PX = 64        # Área mínima em píxeis² da bounding box do alvo
+# ─── 4.1 ANTI-STUCK & FILTROS GEOMÉTRICOS ─────────────────────────────────────
+STUCK_TIMEOUT_SEC = 60.0
+UNSTICK_TURN_DEG = 150.0
+# UNSTICK_TURN_MICKEYS é calculado em runtime após calibração
+UNSTICK_TURN_MICKEYS = 1050   # fallback: 150° × 7.0
+HORIZON_CUT_RATIO = 0.0
+MIN_TARGET_SIZE_PX = 8
+MIN_TARGET_AREA_PX = 64
 
 # ─── 5. TAXAS DE CAPTURA & LATÊNCIA ───────────────────────────────────────────
-CAPTURE_FPS = 30
+CAPTURE_FPS = 20
 CAPTURE_INTERVAL = 1.0 / CAPTURE_FPS
-FRAME_STALE_SEC = 0.65        # Tolerante a picos de inferência sem descartar frames válidos
-RESULT_STALE_SEC = 0.85       # Resultado descartado apenas se ultrapassar 850ms
+FRAME_STALE_SEC = 0.85
+RESULT_STALE_SEC = 1.10
 
 # Taxa de OCR (a cada 4.0s — ações restantes mudam lentamente; poupa CPU/GIL para YOLO)
 OCR_INTERVAL = 4.0            # Segundos entre verificações de OCR
@@ -277,10 +280,12 @@ SCANCODE_LCONTROL = 0x1D
 SCANCODE_LALT = 0x38
 SCANCODE_ENTER = 0x1C
 SCANCODE_F8 = 0x42
+SCANCODE_BACK = 0x0E
 
 VK_RETURN = 0x0D
 VK_ESCAPE = 0x1B
 VK_SPACE = 0x20
+VK_BACK = 0x08
 VK_SHIFT = 0x10
 VK_LSHIFT = 0xA0
 VK_RSHIFT = 0xA1
@@ -305,7 +310,6 @@ ALL_CONTROL_KEYS = [
     (VK_S, SCANCODE_S),
     (VK_D, SCANCODE_D),
     (VK_E, SCANCODE_E),
-    (VK_Q, SCANCODE_Q),
     (VK_SPACE, SCANCODE_SPACE),
     (VK_SHIFT, SCANCODE_LSHIFT),
     (VK_LSHIFT, SCANCODE_LSHIFT),
@@ -314,14 +318,10 @@ ALL_CONTROL_KEYS = [
     (VK_LCONTROL, SCANCODE_LCONTROL),
     (VK_MENU, SCANCODE_LALT),
     (VK_LMENU, SCANCODE_LALT),
-    (VK_RETURN, SCANCODE_ENTER),
-    (VK_F8, SCANCODE_F8),
-    (VK_ESCAPE, SCANCODE_ESCAPE),
 ]
 
 SPAM_E_INTERVAL = 0.05        # Intervalo (s) entre cada toque de E (interação)
-BUNNY_HOP_DELAY_1 = 0.7       # Pausa (s) entre o 1.º e o 2.º salto (aterrar e correr um passo)
-BUNNY_HOP_DELAY_2 = 1.5       # Pausa (s) após o 2.º salto (reset obrigatório ao contador de quedas do FiveM)
+SPAM_SPACE_INTERVAL = 2.2     # Intervalo (s) entre cada salto (bot_active gate — só salta em TRACKING)
 
 # ─── Registo / Logging Estruturado para o Wails ────────────────────────────────
 logging.basicConfig(
@@ -426,10 +426,29 @@ def send_keyboard(scancode: int, is_release: bool = False):
     ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
 
 
+def send_keyboard_vk_scan(vk: int, scancode: int, is_release: bool = False):
+    """Envia evento de teclado único com Virtual Key e Hardware Scancode combinados sem duplicação."""
+    flags = 0
+    if is_release:
+        flags |= KEYEVENTF_KEYUP
+    extra = ctypes.c_ulong(0)
+    ii_ = Input_I()
+    ii_.ki = KeyBdInput(vk, scancode, flags, 0, ctypes.pointer(extra))
+    x = Input(ctypes.c_ulong(INPUT_KEYBOARD), ii_)
+    ctypes.windll.user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
+
+
 def tap_key(scancode: int, duration: float = 0.02):
     send_keyboard(scancode, is_release=False)
     time.sleep(duration)
     send_keyboard(scancode, is_release=True)
+
+
+def tap_key_vk_scan(vk: int, scancode: int, duration: float = 0.05):
+    """Pressiona e liberta tecla sincronizada via SendInput único (compatível com motor 3D e CEF)."""
+    send_keyboard_vk_scan(vk, scancode, is_release=False)
+    time.sleep(duration)
+    send_keyboard_vk_scan(vk, scancode, is_release=True)
 
 
 def release_all_keys():
@@ -449,18 +468,8 @@ def release_all_keys():
 
 
 def tap_key_robust(vk: int, scancode: int, duration: float = 0.05):
-    """
-    Pressiona e liberta uma tecla enviando sinal de hardware (SendInput) e virtual (keybd_event).
-    Garante deteção fiável tanto em janelas de jogos 3D como na consola CEF do FiveM.
-    """
-    try:
-        send_keyboard(scancode, is_release=False)
-        ctypes.windll.user32.keybd_event(vk, scancode, 0, 0)
-        time.sleep(duration)
-        ctypes.windll.user32.keybd_event(vk, scancode, KEYEVENTF_KEYUP, 0)
-        send_keyboard(scancode, is_release=True)
-    except Exception as e:
-        log.warning("[AVISO] Falha ao enviar tecla VK 0x%02X / Scan 0x%02X: %s", vk, scancode, e)
+    """Pressiona e liberta tecla de forma robusta e limpa."""
+    tap_key_vk_scan(vk, scancode, duration=duration)
 
 
 def force_foreground_window(hwnd: int):
@@ -512,8 +521,8 @@ def smooth_mouse_turn(total_dx: int, steps: int = 4, delay_per_step: float = 0.0
     if delay_per_step <= 0:
         send_mouse_relative(total_dx, 0)
         return
-    # Com delay: divide em micro-passos para viragens suaves (ex: 135° ou anti-stuck 150°)
-    actual_steps = max(2, min(6, steps if steps > 0 else 4))
+    # Com delay: divide em micro-passos para viragens suaves (ex: 90° sweep ou anti-stuck 150°)
+    actual_steps = max(2, min(8, steps if steps > 0 else 4))
     step_dx = int(total_dx / actual_steps)
     remainder = total_dx - (step_dx * actual_steps)
     for i in range(actual_steps):
@@ -525,43 +534,48 @@ def smooth_mouse_turn(total_dx: int, steps: int = 4, delay_per_step: float = 0.0
 
 # ─── Geometria 3D Perspetiva & Aimbot ─────────────────────────────────────────
 
+def calculate_aimbot_mickeys(
+    target_x: float,
+    frame_w: int,
+    pixels_per_mickey: float,
+    gain: float = None,
+) -> int:
+    """
+    Pixel-to-mickey conversion with P-controller damping.
+    `gain` (AIMBOT_GAIN) prevents oscillation by sending only a fraction of the
+    total correction per frame. With 2-3 frame latency @30FPS, gain must be < 0.5
+    for stability. Set via cameraSensitivity in runtime.
+    """
+    if frame_w <= 0 or pixels_per_mickey <= 0:
+        return 0
+
+    center_x = frame_w / 2.0
+    pixel_offset = target_x - center_x
+
+    if abs(pixel_offset) <= AIM_TOLERANCE_PX:
+        return 0
+
+    g = gain if gain is not None else AIMBOT_GAIN
+    raw = (pixel_offset / pixels_per_mickey) * g
+    return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, int(round(raw))))
+
+
+# Mantido para compatibilidade com telemetria (yaw_angle_deg nos eventos AIM_CORRECTION / TARGET_LOCKED)
 def screen_x_to_yaw_angle(
     target_x: float, frame_w: int, frame_h: int, base_fov_16_9: float = BASE_FOV_16_9
 ) -> float:
     if frame_w <= 0 or frame_h <= 0:
         return 0.0
-
     aspect_ratio = float(frame_w) / float(frame_h)
     base_aspect = 16.0 / 9.0
-
     half_fov_base_rad = math.radians(base_fov_16_9 / 2.0)
     tan_half_fov_h = (aspect_ratio / base_aspect) * math.tan(half_fov_base_rad)
-
     center_x = frame_w / 2.0
     u = (target_x - center_x) / center_x
-
     yaw_rad = math.atan(u * tan_half_fov_h)
     return math.degrees(yaw_rad)
 
 
-def calculate_aimbot_turn(
-    target_yaw_deg: float, yaw_counts_per_deg: float = YAW_COUNTS_PER_DEGREE
-) -> int:
-    abs_angle = abs(target_yaw_deg)
-    sign = 1.0 if target_yaw_deg > 0 else -1.0
-
-    if abs_angle < AIM_TOLERANCE_DEG:
-        return 0
-
-    if abs_angle < 4.0:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.60)
-    else:
-        raw_mickeys = sign * (abs_angle * yaw_counts_per_deg * 0.85)
-
-    mickeys = int(round(raw_mickeys))
-    return max(-MAX_AIM_STEP, min(MAX_AIM_STEP, mickeys))
-
-# ─── Tracker de Alvos com Histerese (Sticky Target) ───────────────────────────
 
 @dataclass
 class TargetInfo:
@@ -639,6 +653,214 @@ class InferenceResult:
     frame_h: int
     timestamp: float
     frame_id: int
+
+
+
+@dataclass
+class CalibrationResult:
+    pixels_per_mickey: float   # px deslocados por mickey (aimbot)
+    mouse_360_counts:  int     # mickeys para 360° completo (sweeps)
+    fov_h_deg:         float
+    screen_w:          int
+    screen_h:          int
+    mouse_scale:       int     # sensibilidade lida do fivem.cfg
+    source:            str     # "auto_measured" | "dpi_override" | "formula_estimate"
+
+
+def _read_config_params() -> dict:
+    """Lê resolução, FOV e mouse_scale dos configs do GTA V / FiveM."""
+    params: Dict[str, Any] = {
+        "screen_w":    1920,
+        "screen_h":    1080,
+        "fov_h_deg":   70.0,
+        "mouse_scale": 30,
+    }
+
+    for xml_path in [
+        os.path.expandvars(r"%APPDATA%\CitizenFX\gta5_settings.xml"),
+        os.path.expandvars(r"%USERPROFILE%\Documents\Rockstar Games\GTA V\settings.xml"),
+    ]:
+        if not os.path.exists(xml_path):
+            continue
+        try:
+            root  = ET.parse(xml_path).getroot()
+            video = root.find("video")
+            if video is not None:
+                sw = video.find("ScreenWidth")
+                sh = video.find("ScreenHeight")
+                if sw is not None:
+                    params["screen_w"] = int(sw.get("value", 1920))
+                if sh is not None:
+                    params["screen_h"] = int(sh.get("value", 1080))
+            break
+        except Exception as e:
+            log.debug("[CALIB] Erro ao ler XML: %s", e)
+
+    # GTA V usa 70° em 16:9 e escala horizontalmente com o aspect ratio
+    aspect     = params["screen_w"] / max(1, params["screen_h"])
+    half_base  = math.radians(70.0 / 2.0)
+    tan_actual = (aspect / (16.0 / 9.0)) * math.tan(half_base)
+    params["fov_h_deg"] = round(math.degrees(2.0 * math.atan(tan_actual)), 2)
+
+    cfg_path = os.path.expandvars(r"%APPDATA%\CitizenFX\fivem.cfg")
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if "profile_mouseOnFootScale" in line:
+                        parts = line.strip().split('"')
+                        if len(parts) >= 4:
+                            params["mouse_scale"] = int(parts[3])
+                            break
+        except Exception as e:
+            log.debug("[CALIB] Erro ao ler fivem.cfg: %s", e)
+
+    return params
+
+
+def _pixels_per_mickey_from_formula(cfg: dict, dpi: int = 800) -> float:
+    """
+    Fallback quando a medição directa não é possível.
+    GTA_BASE_360: mickeys para 360° a 800 DPI com scale=100 (medido pela comunidade).
+    Scale é inverso: scale=30 → mais mickeys para a mesma rotação.
+    """
+    GTA_BASE_360 = 2000
+    mouse_360 = GTA_BASE_360 * (100.0 / max(1, cfg["mouse_scale"])) * (dpi / 800.0)
+    # px_per_mickey ≈ (degrees_per_mickey / fov_h) × screen_w, onde degrees_per_mickey = 360/mouse_360
+    return (360.0 / mouse_360 / cfg["fov_h_deg"]) * cfg["screen_w"]
+
+
+def auto_calibrate_pixels_per_mickey(
+    sct,
+    region:       dict,
+    test_mickeys: int   = 200,
+    wait_s:       float = 0.20,
+    n_samples:    int   = 2,
+) -> Optional[float]:
+    """
+    Calibração por optical flow com 2 amostras + mediana.
+    test_mickeys=200 e wait_s=0.20s tornam o movimento menos visível e mais orgânico.
+    Retorna px/mickey, ou None se o jogo ainda estiver em menu/loading.
+    """
+    try:
+        def grab_gray():
+            img = sct.grab(region)
+            raw = np.frombuffer(img.raw, dtype=np.uint8).reshape(img.height, img.width, 4)
+            bgr = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
+            return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+        samples: List[float] = []
+
+        for i in range(n_samples):
+            f1 = grab_gray()
+
+            send_mouse_relative(test_mickeys, 0)
+            time.sleep(wait_s)
+
+            f2 = grab_gray()
+
+            send_mouse_relative(-test_mickeys, 0)
+            time.sleep(wait_s)
+
+            (shift_x, _shift_y), response = cv2.phaseCorrelate(f1, f2)
+            pixel_shift = abs(shift_x)
+
+            if pixel_shift < 3.0 or response < 0.08:
+                log.debug("[CALIB] Amostra %d rejeitada: shift=%.1fpx conf=%.2f", i + 1, pixel_shift, response)
+                continue
+
+            samples.append(pixel_shift)
+            log.debug("[CALIB] Amostra %d: %.1fpx (conf=%.2f)", i + 1, pixel_shift, response)
+
+            # Pausa entre amostras para o jogo "respirar" (mais orgânico)
+            if i < n_samples - 1:
+                time.sleep(0.15)
+
+        if not samples:
+            log.warning("[CALIB] Todas as amostras rejeitadas — jogo em menu ou ecrã estático.")
+            return None
+
+        # Mediana robusta a outliers
+        pixel_shift_med = sorted(samples)[len(samples) // 2]
+        px_per_mickey = pixel_shift_med / test_mickeys
+
+        log.info(
+            "[CALIB] Auto-calibração: %d/%d amostras válidas | mediana=%.1fpx | %.4f px/mickey",
+            len(samples), n_samples, pixel_shift_med, px_per_mickey,
+        )
+        return px_per_mickey
+
+    except AttributeError:
+        log.warning("[CALIB] phaseCorrelate não disponível. A usar fallback.")
+        return None
+    except Exception as e:
+        log.error("[CALIB] Erro na auto-calibração: %s", e)
+        return None
+
+
+
+def detect_calibration(session_data: dict, sct, region: Optional[dict]) -> "CalibrationResult":
+    """
+    Priority chain:
+    1. DPI manual em session_data.user_settings.mouseDpi
+    2. Auto-medição via phaseCorrelate (se jogo estiver carregado)
+    3. Fórmula com mouse_scale do fivem.cfg + DPI=800 assumido
+    """
+    cfg = _read_config_params()
+    user_settings = session_data.get("user_settings") or {}
+    dpi_override  = user_settings.get("mouseDpi") or user_settings.get("mouse_dpi")
+
+    px_per_mickey: float
+    source: str
+
+    if dpi_override and int(dpi_override) > 0:
+        dpi = int(dpi_override)
+        px_per_mickey = _pixels_per_mickey_from_formula(cfg, dpi=dpi)
+        source = "dpi_override"
+        log.info("[CALIB] DPI=%d definido pelo utilizador → %.4f px/mickey", dpi, px_per_mickey)
+
+    else:
+        log.info("[CALIB] A tentar auto-calibração por optical flow...")
+        measured = None
+        if region and region.get("width", 0) > 100:
+            measured = auto_calibrate_pixels_per_mickey(sct, region)
+
+        if measured is not None:
+            px_per_mickey = measured
+            source = "auto_measured"
+        else:
+            px_per_mickey = _pixels_per_mickey_from_formula(cfg, dpi=800)
+            source = "formula_estimate"
+            log.warning(
+                "[CALIB] A usar estimativa (scale=%d, DPI=800 assumido). "
+                "Para calibração exacta: define o DPI nas preferências.",
+                cfg["mouse_scale"],
+            )
+
+    # Derivar mouse_360_counts da medição (para os sweeps de 90°/150°)
+    # degrees_per_mickey = px_per_mickey × fov_h / screen_w  (aproximação linear)
+    # mouse_360_counts = 360 / degrees_per_mickey
+    fov  = cfg["fov_h_deg"]
+    sw   = cfg["screen_w"]
+    if px_per_mickey > 0 and fov > 0 and sw > 0:
+        mouse_360 = int(round(360.0 * sw / (px_per_mickey * fov)))
+    else:
+        mouse_360 = 6300
+
+    log.info(
+        "[CALIB] px/mickey=%.4f | mouse_360=%d | FOV=%.1f° | %dx%d | fonte=%s",
+        px_per_mickey, mouse_360, fov, sw, cfg["screen_h"], source,
+    )
+
+    return CalibrationResult(
+        pixels_per_mickey = px_per_mickey,
+        mouse_360_counts  = mouse_360,
+        fov_h_deg         = fov,
+        screen_w          = sw,
+        screen_h          = cfg["screen_h"],
+        mouse_scale       = cfg["mouse_scale"],
+        source            = source,
+    )
 
 
 @dataclass
@@ -771,8 +993,10 @@ shutdown_event = threading.Event()
 stop_inputs_event = threading.Event()
 _target_game_window: int = 0
 _global_stop_reason = "SHUTDOWN"
+_goal_action_to_run: Optional[str] = None
 bot_active = threading.Event()
 is_moving_camera = threading.Event()
+is_sprinting = threading.Event()
 is_focus_paused = threading.Event()
 
 
@@ -809,6 +1033,7 @@ shared_ocr_state = {
     "last_actions": None,
     "last_progress_time": None,
     "initial_actions": None,
+    "latest_frame": None,
 }
 
 # ─── Telemetria & Eventos de Sessão em Tempo Real (Timeline) ───────────────────
@@ -851,43 +1076,153 @@ def evict_resources_from_ram():
     gc.collect()
 
 
+def kill_game_processes(hwnd: int = 0):
+    """
+    Termina imediatamente todos os processos do FiveM e GTA V com máxima robustez.
+    Se o HWND for fornecido, encerra o processo alvo diretamente por PID.
+    """
+    try:
+        if hwnd and win32gui.IsWindow(hwnd):
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid > 0:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+            except Exception:
+                pass
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "GTA5.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
+    except Exception as e:
+        log.error("[GOAL_ERROR] Falha ao terminar processos: %s", e)
+
+
+def compute_target_datetime(time_str: str) -> Optional[datetime]:
+    """
+    Calcula a próxima ocorrência do horário HH:MM especificado.
+    Se o horário já tiver passado hoje, agenda para o dia seguinte (rollover de meia-noite).
+    Retorna None se a string ou formato forem inválidos.
+    """
+    if not time_str or not isinstance(time_str, str):
+        return None
+    time_str = time_str.strip()
+    match = re.match(r"^(\d{1,2}):(\d{2})$", time_str)
+    if not match:
+        return None
+    try:
+        hours = int(match.group(1))
+        minutes = int(match.group(2))
+        if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+            return None
+        now = datetime.now()
+        target = now.replace(hour=hours, minute=minutes, second=0, microsecond=0)
+        if target <= now:
+            target += timedelta(days=1)
+        return target
+    except Exception:
+        return None
+
+
+_session_concluded = threading.Event()
+
+
+def send_session_conclusion(
+    session_data: Optional[Dict[str, Any]],
+    screenshot_b64: Optional[str],
+    actions_done: int,
+    remaining: int,
+    duration_seconds: int,
+    goal_action: str,
+    notify_discord: bool,
+):
+    """
+    Comunica a conclusão da sessão à API e envia resumo para o Discord.
+    Protegido por Event atómico para garantir no máximo um envio por execução.
+    """
+    if _session_concluded.is_set():
+        return
+    _session_concluded.set()
+
+    api_url = (session_data or {}).get("api_url", "")
+    session_id = (session_data or {}).get("session_id", "")
+    access_token = (session_data or {}).get("access_token", "")
+
+    if api_url and session_id and access_token:
+        try:
+            conclude_url = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/concluir"
+            payload = {
+                "screenshot_b64": screenshot_b64 if notify_discord else None,
+                "actions_done": actions_done,
+                "remaining": remaining,
+                "duration_seconds": duration_seconds,
+                "exit_action": goal_action,
+                "notify_discord": notify_discord,
+            }
+            req = urllib.request.Request(
+                conclude_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {access_token}",
+                    "User-Agent": "VaiVarrerBot/2.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                res_code = resp.getcode()
+                log.info("[GOAL] Conclusao comunicada com sucesso a API (HTTP %d).", res_code)
+                print("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.", flush=True)
+        except Exception as e:
+            log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
+            print(f"[GOAL_ERROR] Falha ao comunicar conclusao a API: {e}", flush=True)
+    else:
+        log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
+
+
 def execute_system_exit_action(action: str):
     """
     Executa a ação de saída configurada pelo utilizador com máxima fiabilidade e sem ruído.
+    Garante execução completa na thread principal, sem interferência de listeners de teclas.
     """
+    global _target_game_window
+    if not action:
+        return
     log.info("[GOAL] Ação de saída solicitada: %s", action)
+    stop_inputs_event.set()
+    bot_active.clear()
+    is_sprinting.clear()
+    release_all_keys()
+
     if action == "close_game":
         try:
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/IM", "FiveM.exe"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/IM", "GTA5.exe"], capture_output=True)
+            log.info("[GOAL] A forçar encerramento dos processos do FiveM / GTA V...")
+            kill_game_processes(_target_game_window)
+            log.info("[GOAL] Processos do FiveM / GTA V encerrados com sucesso.")
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao terminar processos do jogo: %s", e)
     elif action == "f8_quit":
         try:
             log.info("[GOAL] A executar saída limpa via consola F8 do FiveM...")
             # 1. Garantir paragem de inputs e libertação total de teclas
-            stop_inputs_event.set()
-            bot_active.clear()
-            release_all_keys()
             time.sleep(0.3)
 
-            # 2. Trazer a janela do FiveM para primeiro plano se conhecida
-            global _target_game_window
-            if _target_game_window:
+            # 2. Localizar e trazer a janela do FiveM para primeiro plano se conhecida
+            if not _target_game_window or not win32gui.IsWindow(_target_game_window):
+                _target_game_window = find_game_window()
+            if _target_game_window and win32gui.IsWindow(_target_game_window):
                 force_foreground_window(_target_game_window)
-                time.sleep(0.3)
+                time.sleep(0.35)
 
             # 3. Pressionar F8 para abrir a consola CEF do FiveM
-            tap_key_robust(VK_F8, SCANCODE_F8, duration=0.08)
+            tap_key_vk_scan(VK_F8, SCANCODE_F8, duration=0.08)
 
-            # 4. Aguardar que a consola CEF do FiveM abra e ganhe foco no campo de texto (~0.75s)
-            time.sleep(0.75)
+            # 4. Aguardar que a consola CEF do FiveM abra e ganhe foco no campo de texto (~0.85s)
+            time.sleep(0.85)
 
-            # 5. Garantir que nenhuma tecla modificadora (Shift/Ctrl/Alt) ficou presa
-            release_all_keys()
-            time.sleep(0.05)
+            # 5. Limpar qualquer texto residual que possa estar no campo de input da consola
+            for _ in range(5):
+                tap_key_vk_scan(VK_BACK, SCANCODE_BACK, duration=0.03)
+                time.sleep(0.03)
 
             # 6. Digitar 'quit' com Virtual Keys e Scancodes sincronizados (sem conflitos)
             for vk, sc in (
@@ -896,43 +1231,52 @@ def execute_system_exit_action(action: str):
                 (VK_I, SCANCODE_I),
                 (VK_T, SCANCODE_T),
             ):
-                tap_key_robust(vk, sc, duration=0.05)
+                tap_key_vk_scan(vk, sc, duration=0.04)
                 time.sleep(0.06)
 
             # 7. Pausa para o CEF registar o texto completo no input antes do Enter
-            time.sleep(0.25)
+            time.sleep(0.2)
 
             # 8. Pressionar Enter robusto (VK_RETURN + SCANCODE_ENTER)
-            tap_key_robust(VK_RETURN, SCANCODE_ENTER, duration=0.08)
-            time.sleep(0.5)
+            tap_key_vk_scan(VK_RETURN, SCANCODE_ENTER, duration=0.06)
+            time.sleep(0.4)
             # Segundo toque no Enter de confirmação caso o primeiro tenha coincidido com transição de foco
-            tap_key_robust(VK_RETURN, SCANCODE_ENTER, duration=0.08)
+            tap_key_vk_scan(VK_RETURN, SCANCODE_ENTER, duration=0.06)
 
-            # 9. Aguardar encerramento natural do FiveM
-            time.sleep(2.5)
+            # 9. Aguardar encerramento natural do FiveM (até 4.0s)
+            closed = False
+            t_end = time.perf_counter() + 4.0
+            while time.perf_counter() < t_end:
+                if _target_game_window and not win32gui.IsWindow(_target_game_window):
+                    closed = True
+                    break
+                time.sleep(0.3)
 
             # 10. Fallback de segurança se o FiveM ainda permanecer aberto
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
-            subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
+            if not closed:
+                log.info("[GOAL] FiveM ainda em execução após F8 quit. A aplicar encerramento de segurança (taskkill)...")
+                kill_game_processes(_target_game_window)
+            else:
+                log.info("[GOAL] FiveM encerrado com sucesso via consola F8.")
         except Exception as e:
             log.error("[GOAL_ERROR] Falha no comando f8_quit: %s", e)
-            try:
-                subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq FiveM*"], capture_output=True)
-                subprocess.run(["taskkill", "/F", "/T", "/FI", "IMAGENAME eq GTA5*"], capture_output=True)
-            except Exception:
-                pass
+            kill_game_processes(_target_game_window)
     elif action == "shutdown_pc":
         try:
+            log.info("[GOAL] A agendar encerramento do computador...")
             subprocess.run(["shutdown", "/s", "/t", "10", "/c", "VaiVarrer: Meta atingida. O computador vai desligar."], capture_output=True)
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao agendar encerramento do PC: %s", e)
     elif action == "suspend_pc":
         try:
+            log.info("[GOAL] A colocar o computador em suspensão...")
+            time.sleep(0.5)
             ctypes.windll.PowrProf.SetSuspendState(0, 1, 0)
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao suspender PC: %s", e)
     elif action == "lock_windows":
         try:
+            log.info("[GOAL] A bloquear sessão do Windows...")
             ctypes.windll.user32.LockWorkStation()
         except Exception as e:
             log.error("[GOAL_ERROR] Falha ao bloquear sessão do Windows: %s", e)
@@ -1409,32 +1753,16 @@ def spam_e_key():
 
 
 def spam_space_key():
-    """
-    Bunny hop seguro anti-tropeço FiveM:
-    Pressiona Espaço (1.º Salto) -> Espera 0.7s -> Pressiona Espaço (2.º Salto) -> Espera 1.5s -> Repete.
-    """
+    """Salta apenas quando bot_active está ativo (TRACKING com alvo confirmado).
+    Implementação original simples: o gate bot_active garante que o personagem
+    nunca salta enquanto parado ou em sweep — só enquanto a correr para um alvo."""
     while not shutdown_event.is_set() and not stop_inputs_event.is_set():
         if bot_active.wait(timeout=0.1):
             if stop_inputs_event.is_set() or shutdown_event.is_set():
                 break
-            # 1.º Salto
-            tap_key(SCANCODE_SPACE, duration=0.03)
-
-            # Espera 0.7s entre o 1.º e o 2.º salto (tempo para aterrar e correr um passo)
-            t_end_1 = time.perf_counter() + BUNNY_HOP_DELAY_1
-            while time.perf_counter() < t_end_1 and bot_active.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
-                time.sleep(0.02)
-
-            if not bot_active.is_set() or shutdown_event.is_set() or stop_inputs_event.is_set():
-                continue
-
-            # 2.º Salto
-            tap_key(SCANCODE_SPACE, duration=0.03)
-
-            # Espera 1.5s obrigatório para reset ao contador de quedas do FiveM
-            t_end_2 = time.perf_counter() + BUNNY_HOP_DELAY_2
-            while time.perf_counter() < t_end_2 and bot_active.is_set() and not shutdown_event.is_set() and not stop_inputs_event.is_set():
-                time.sleep(0.03)
+            if not is_focus_paused.is_set():
+                tap_key(SCANCODE_SPACE, duration=0.03)
+            time.sleep(SPAM_SPACE_INTERVAL)
 
 
 def mouse_move_thread():
@@ -1447,10 +1775,15 @@ def mouse_move_thread():
                 continue
 
             if cmd.is_sweep:
+                # Descarta sweeps stale que ficaram na queue antes de entrar em TRACKING.
+                # Segunda linha de defesa (a primeira é o flush em control_thread).
+                if bot_active.is_set():
+                    continue
+
                 is_moving_camera.set()
                 t_sweep_start = time.perf_counter()
-                smooth_mouse_turn(cmd.delta_mickeys, steps=4, delay_per_step=SWEEP_STEP_DELAY)
-                time.sleep(0.015)
+                smooth_mouse_turn(cmd.delta_mickeys, steps=6, delay_per_step=SWEEP_STEP_DELAY)
+                time.sleep(0.04)   # Pausa pós-sweep para o jogo processar o movimento
                 is_moving_camera.clear()
                 dur_ms = int(round((time.perf_counter() - t_sweep_start) * 1000))
                 emit_event("SWEEP_END", {"duration_ms": dur_ms, "mickeys": cmd.delta_mickeys})
@@ -1488,6 +1821,7 @@ def capture_thread(region_func):
                     # Zero-copy view direta no buffer raw do MSS (534x mais rápido que np.array(img))
                     raw_view = np.frombuffer(img.raw, dtype=np.uint8).reshape((img.height, img.width, 4))
                     frame = cv2.cvtColor(raw_view, cv2.COLOR_BGRA2BGR)
+                    shared_ocr_state["latest_frame"] = frame
                     frame_counter += 1
 
                     ts = time.perf_counter()
@@ -1521,6 +1855,26 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     Reutiliza frames capturados pelo capture_thread (sem captura extra).
     Avalia em tempo real metas de colheita/varrimento e ações de saída configuradas.
     """
+    # Parâmetros de metas & saída configuradas pelo utilizador
+    user_settings = (session_data or {}).get("user_settings") or {}
+    goal_type = user_settings.get("goalType", "complete")
+    goal_value = int(user_settings.get("goalValue", 0) or 0)
+    goal_time_str = user_settings.get("goalTime") or user_settings.get("goal_time") or "02:00"
+    target_dt = compute_target_datetime(goal_time_str) if goal_type == "time" else None
+    goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+    if goal_action in ("close_game", "suspend_pc"):
+        goal_action = "f8_quit"
+    notify_discord = bool(user_settings.get("notifyDiscord", True))
+
+    if goal_type == "time" and target_dt is not None:
+        log.info(
+            "[INFO] Meta de horário ativada: Parar às %s (agendado para %s) | Ação: %s | Discord: %s",
+            goal_time_str,
+            target_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            goal_action,
+            notify_discord,
+        )
+
     ocr_engine = None
     try:
         from rapidocr_onnxruntime import RapidOCR
@@ -1530,18 +1884,9 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     except Exception as e:
         log.warning("[AVISO] OCR não disponível: %s", e)
 
-    if ocr_engine is None:
+    if ocr_engine is None and goal_type != "time":
+        log.warning("[AVISO] Motor OCR indisponível e meta não requer agendamento temporal. Thread de OCR terminada.")
         return
-
-    # Parâmetros de metas & saída configuradas pelo utilizador
-    user_settings = (session_data or {}).get("user_settings") or {}
-    goal_type = user_settings.get("goalType", "complete")
-    goal_value = int(user_settings.get("goalValue", 0) or 0)
-    goal_action = user_settings.get("goalAction", "close_game")
-    notify_discord = bool(user_settings.get("notifyDiscord", True))
-    api_url = (session_data or {}).get("api_url", "")
-    session_id = (session_data or {}).get("session_id", "")
-    access_token = (session_data or {}).get("access_token", "")
 
     initial_actions: Optional[int] = None
     saw_remaining_one = False
@@ -1555,45 +1900,63 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
     save_counter = 0
 
     # Criar pasta de debug em modo dev
-    if is_dev:
+    if is_dev and ocr_engine is not None:
         _script_dir = os.path.dirname(os.path.abspath(__file__))
         debug_dir = os.path.join(_script_dir, "ocr_debug")
         os.makedirs(debug_dir, exist_ok=True)
         print(f"[DEV] OCR debug frames a ser guardados em: {debug_dir}", flush=True)
 
     while not shutdown_event.is_set():
+        data = None
         try:
-            data: FrameData = ocr_frame_queue.get(timeout=1.0)
-            if data is None:
-                continue
+            data = ocr_frame_queue.get(timeout=1.0)
+        except queue.Empty:
+            data = None
+        except Exception as e:
+            log.error("[OCR_ERROR] %s", e)
+            shutdown_event.wait(2.0)
+            continue
 
-            # Pré-processar diretamente a partir do frame da janela (crop único e otimizado)
-            processed = preprocess_for_ocr(data.frame, ocr_cfg)
+        value: Optional[int] = None
+        full_text = ""
 
-            # Guardar imagens de debug (modo dev)
-            if is_dev:
-                save_counter += 1
-                ts_str = f"{save_counter:05d}"
-                cv2.imwrite(os.path.join(debug_dir, f"{ts_str}_processed.png"), processed)
+        if data is not None and ocr_engine is not None:
+            try:
+                # Pré-processar diretamente a partir do frame da janela (crop único e otimizado)
+                processed = preprocess_for_ocr(data.frame, ocr_cfg)
 
-            # Correr OCR sem classificador de orientação vertical (poupa CPU)
-            result, _ = ocr_engine(processed, use_cls=False)
-
-            if result:
-                full_text = " ".join(line[1] for line in result)
                 if is_dev:
-                    print(f"[DEV][OCR] raw text: {repr(full_text)}", flush=True)
-            else:
-                full_text = ""
-                if is_dev:
-                    print("[DEV][OCR] nenhum texto detetado", flush=True)
+                    save_counter += 1
+                    ts_str = f"{save_counter:05d}"
+                    cv2.imwrite(os.path.join(debug_dir, f"{ts_str}_processed.png"), processed)
 
-            value = extract_actions_number(full_text)
-            now_ocr = time.perf_counter()
+                result, _ = ocr_engine(processed, use_cls=False)
 
-            goal_triggered = False
-            goal_reason = ""
+                if result:
+                    full_text = " ".join(line[1] for line in result)
+                    if is_dev:
+                        print(f"[DEV][OCR] raw text: {repr(full_text)}", flush=True)
+                else:
+                    full_text = ""
+                    if is_dev:
+                        print("[DEV][OCR] nenhum texto detetado", flush=True)
 
+                value = extract_actions_number(full_text)
+            except Exception as e:
+                log.error("[OCR_ERROR] Erro durante o processamento do frame: %s", e)
+
+        now_ocr = time.perf_counter()
+        goal_triggered = False
+        goal_reason = ""
+
+        # 1. Meta temporal (independente de deteção de texto no jogo)
+        if goal_type == "time" and target_dt is not None:
+            if datetime.now() >= target_dt:
+                goal_triggered = True
+                goal_reason = f"Horário programado atingido ({goal_time_str})"
+
+        # 2. Atualização de progresso e metas baseadas em texto OCR
+        if not goal_triggered:
             if value is not None:
                 if initial_actions is None:
                     initial_actions = value
@@ -1602,7 +1965,6 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                 if shared_ocr_state["last_progress_time"] is None:
                     shared_ocr_state["last_progress_time"] = now_ocr
                 elif shared_ocr_state["last_actions"] is not None and value < shared_ocr_state["last_actions"]:
-                    # Houve progresso real (recolha com sucesso): reinicia o temporizador
                     shared_ocr_state["last_progress_time"] = now_ocr
 
                 shared_ocr_state["last_actions"] = value
@@ -1620,8 +1982,7 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     saw_remaining_one = True
                     frames_missing_after_one = 0
 
-                # Verificação de condições de metas
-                if goal_type in ("none", "disabled", "off"):
+                if goal_type in ("none", "disabled", "off", "time"):
                     pass
                 elif goal_type == "stop_at_one" and value <= 1:
                     goal_triggered = True
@@ -1642,105 +2003,98 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                         goal_triggered = True
                         goal_reason = f"Limite restante alcancado ({value} <= {goal_value})"
             else:
-                # Nenhum número detetado neste frame
                 if saw_remaining_one and goal_type == "complete":
                     frames_missing_after_one += 1
                     if frames_missing_after_one >= 2:
                         goal_triggered = True
                         goal_reason = "Servico finalizado com sucesso"
 
-            if goal_triggered:
-                if goal_type == "complete" and frames_missing_after_one >= 2:
-                    actions_done = initial_actions if initial_actions is not None else 1
-                    final_remaining = 0
-                else:
-                    actions_done = (initial_actions - value) if (initial_actions is not None and value is not None) else 0
-                    final_remaining = value if value is not None else 0
+        if goal_triggered:
+            if goal_type == "complete" and frames_missing_after_one >= 2:
+                actions_done = initial_actions if initial_actions is not None else 1
+                final_remaining = 0
+            elif goal_type == "time":
+                actions_done = (initial_actions - last_value) if (initial_actions is not None and last_value is not None) else 0
+                final_remaining = last_value if last_value is not None else 0
+            else:
+                actions_done = (initial_actions - value) if (initial_actions is not None and value is not None) else 0
+                final_remaining = value if value is not None else 0
 
-                log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
-                print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
+            log.info("[GOAL] Meta atingida: %s. A finalizar sessao com seguranca...", goal_reason)
+            print(f"[GOAL] Meta atingida: {goal_reason}", flush=True)
 
-                # 1. Travar IMEDIATAMENTE todas as threads de input e libertar todas as teclas
-                stop_inputs_event.set()
-                bot_active.clear()
-                release_all_keys()
+            # 1. Parar todos os inputs imediatamente
+            global _global_stop_reason, _goal_action_to_run
+            _global_stop_reason = f"GOAL_{goal_reason}"
+            _goal_action_to_run = goal_action
+            stop_inputs_event.set()
+            bot_active.clear()
+            is_sprinting.clear()
+            release_all_keys()
 
-                # 2. Codificar screenshot 1:1 nativo da janela se notificação Discord ativa
-                screenshot_b64 = None
-                if notify_discord and data is not None and getattr(data, "frame", None) is not None:
-                    try:
-                        success, buffer = cv2.imencode(".jpg", data.frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
-                        if success:
-                            screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
-                    except Exception as e:
-                        log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
+            while not move_queue.empty():
+                try:
+                    move_queue.get_nowait()
+                except Exception:
+                    break
 
-                # 3. Enviar conclusão para API / Discord com printscreen 1:1 ANTES de qualquer encerramento
-                if api_url and session_id and access_token:
-                    try:
-                        conclude_url = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/concluir"
-                        payload = {
-                            "screenshot_b64": screenshot_b64 if notify_discord else None,
-                            "actions_done": actions_done,
-                            "remaining": final_remaining,
-                            "duration_seconds": int(time.perf_counter() - session_start_time),
-                            "exit_action": goal_action,
-                            "notify_discord": notify_discord,
-                        }
-                        req = urllib.request.Request(
-                            conclude_url,
-                            data=json.dumps(payload).encode("utf-8"),
-                            headers={
-                                "Content-Type": "application/json",
-                                "Authorization": f"Bearer {access_token}",
-                                "User-Agent": "VaiVarrerBot/2.0",
-                            },
-                            method="POST",
-                        )
-                        with urllib.request.urlopen(req, timeout=15) as resp:
-                            res_code = resp.getcode()
-                            log.info("[GOAL] Conclusao comunicada com sucesso a API (HTTP %d).", res_code)
-                            print("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.", flush=True)
-                    except Exception as e:
-                        log.error("[GOAL_ERROR] Falha ao comunicar conclusao a API: %s", e)
-                        print(f"[GOAL_ERROR] Falha ao comunicar conclusao a API: {e}", flush=True)
-                else:
-                    log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
+            time.sleep(0.08)
+            release_all_keys()
 
-                # 4. Descarregar recursos pesados de memória/VRAM imediatamente
+            # 2. Codificar screenshot 1:1 nativo da janela se notificação Discord ativa
+            screenshot_b64 = None
+            frame_for_shot = data.frame if (data is not None and getattr(data, "frame", None) is not None) else shared_ocr_state.get("latest_frame")
+            if notify_discord and frame_for_shot is not None:
+                try:
+                    success, buffer = cv2.imencode(".jpg", frame_for_shot, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    if success:
+                        screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
+                except Exception as e:
+                    log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
+
+            # 3. Enviar conclusão para API / Discord com printscreen 1:1 ANTES de qualquer encerramento
+            send_session_conclusion(
+                session_data=session_data,
+                screenshot_b64=screenshot_b64,
+                actions_done=actions_done,
+                remaining=final_remaining,
+                duration_seconds=int(time.perf_counter() - session_start_time),
+                goal_action=goal_action,
+                notify_discord=notify_discord,
+            )
+
+            # 4. Descarregar recursos pesados de memória/VRAM imediatamente
+            if ocr_engine is not None:
                 del ocr_engine
                 ocr_engine = None
-                evict_resources_from_ram()
+            evict_resources_from_ram()
 
-                # 5. Emitir som triunfal de meta e executar ação de saída do SO configurada
-                notify_sound("goal", block=True)
-                time.sleep(0.1)
+            # 5. Emitir som triunfal de meta
+            notify_sound("goal", block=True)
+            time.sleep(0.1)
 
-                execute_system_exit_action(goal_action)
+            # 6. Despertar a thread principal para executar a ação de saída configurada
+            shutdown_event.set()
+            break
 
-                # 6. Definir razão global e disparar encerramento do processo principal
-                global _global_stop_reason
-                _global_stop_reason = f"GOAL_{goal_reason}"
-                shutdown_event.set()
-                break
+        # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio (apenas com OCR ativo)
+        if shared_ocr_state["last_progress_time"] is not None:
+            elapsed_without_progress = now_ocr - shared_ocr_state["last_progress_time"]
+            if elapsed_without_progress >= STUCK_TIMEOUT_SEC:
+                log.warning("[ANTI-STUCK] Inatividade de %.1fs sem progresso detetada pelo OCR! A solicitar manobra de evasão...", elapsed_without_progress)
+                unstick_requested.set()
+                shared_ocr_state["last_progress_time"] = now_ocr
 
-            # Watchdog Anti-Stuck: 60s sem redução de ações dispara sinal de desbloqueio
-            if shared_ocr_state["last_progress_time"] is not None:
-                elapsed_without_progress = now_ocr - shared_ocr_state["last_progress_time"]
-                if elapsed_without_progress >= STUCK_TIMEOUT_SEC:
-                    log.warning("[ANTI-STUCK] Inatividade de %.1fs sem progresso detetada pelo OCR! A solicitar manobra de evasão...", elapsed_without_progress)
-                    unstick_requested.set()
-                    # Atualiza last_progress_time para conceder nova janela de 60s após a manobra
-                    shared_ocr_state["last_progress_time"] = now_ocr
+        # Aguardar até à próxima verificação, encurtando o intervalo se o horário estiver próximo
+        sleep_duration = 3.5
+        if goal_type == "time" and target_dt is not None:
+            secs_until_target = (target_dt - datetime.now()).total_seconds()
+            if secs_until_target > 0:
+                sleep_duration = min(3.5, max(0.05, secs_until_target))
+            else:
+                sleep_duration = 0.05
 
-            # Dormir 3.5 segundos para libertar 100% da CPU e do GIL para o YOLO
-            time.sleep(3.5)
-
-        except queue.Empty:
-            continue
-        except Exception as e:
-            log.error("[OCR_ERROR] %s", e)
-            time.sleep(2.0)
+        shutdown_event.wait(sleep_duration)
 
 
 def inference_thread(model):
@@ -1755,10 +2109,13 @@ def inference_thread(model):
             if time.perf_counter() - data.timestamp > FRAME_STALE_SEC:
                 continue
 
-            # Passagem direta para o blobFromImage (redimensionamento único para 640x640, poupa 2.3ms de CPU por frame)
             orig_h, orig_w = data.frame.shape[:2]
+            scale = FRAME_SCALE
+            small_frame = cv2.resize(
+                data.frame, (0, 0), fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR
+            )
             raw_detections = model.predict_raw(
-                data.frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=1.0
+                small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
             )
 
             best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
@@ -1780,7 +2137,7 @@ def inference_thread(model):
             time.sleep(0.01)
 
 
-def control_thread(target_window: int = 0):
+def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] = None):
     state = "SEARCHING"
     search_step_index = 0
     clean_frames_count = 0
@@ -1791,17 +2148,23 @@ def control_thread(target_window: int = 0):
     is_paused_focus = False
     target: Optional[TargetInfo] = None
 
+    # Calibração com fallback seguro se não foi fornecida
+    px_per_mickey  = calib.pixels_per_mickey if calib else 0.10
+    mouse_360      = calib.mouse_360_counts  if calib else 6300
+
     def set_sprint(enable: bool):
         nonlocal sprinting_active
         if enable and not sprinting_active:
             send_keyboard(SCANCODE_W, is_release=False)
             send_keyboard(SCANCODE_LSHIFT, is_release=False)
             sprinting_active = True
+            is_sprinting.set()
             emit_event("SPRINT_START", {"yaw_deg": round(target.yaw_angle_deg, 1) if target else 0.0})
         elif not enable and sprinting_active:
             send_keyboard(SCANCODE_W, is_release=True)
             send_keyboard(SCANCODE_LSHIFT, is_release=True)
             sprinting_active = False
+            is_sprinting.clear()
             emit_event("SPRINT_END", {})
 
     while not shutdown_event.is_set() and not stop_inputs_event.is_set():
@@ -1810,7 +2173,6 @@ def control_thread(target_window: int = 0):
                 break
             now = time.perf_counter()
 
-            # ─── VERIFICAÇÃO DE FOCO (PAUSA NO ALT-TAB OBRIGATÓRIA) ───────────
             if target_window > 0:
                 if (now - last_focus_check_time) >= 0.10:
                     last_focus_check_time = now
@@ -1853,7 +2215,6 @@ def control_thread(target_window: int = 0):
                 time.sleep(0.08)
                 continue
 
-            # ─── VERIFICAÇÃO DE MANOBRA ANTI-STUCK (WATCHDOG OCR 60s) ────────
             if unstick_requested.is_set():
                 unstick_requested.clear()
                 log.info("[ANTI-STUCK] Inatividade de 60s detetada pelo OCR! A virar %+.0f° para descolar...", UNSTICK_TURN_DEG)
@@ -1897,9 +2258,21 @@ def control_thread(target_window: int = 0):
                 if state != "TRACKING":
                     state = "TRACKING"
                     search_step_index = 0
+
+                    # Flush de sweeps pendentes na queue — elimina flicks ao entrar em TRACKING
+                    flushed = 0
+                    while not move_queue.empty():
+                        try:
+                            move_queue.get_nowait()
+                            flushed += 1
+                        except queue.Empty:
+                            break
+                    if flushed:
+                        log.debug("[CTRL] %d sweep(s) stale descartados ao entrar em TRACKING", flushed)
+
                     emit_event("TARGET_LOCKED", {
                         "confidence": round(target.confidence, 3),
-                        "yaw_deg": round(target.yaw_angle_deg, 1),
+                        "yaw_deg":    round(target.yaw_angle_deg, 1),
                     })
                     log.info(
                         "[INFO] Alvo bloqueado (Conf: %.2f | Yaw: %+.1f°) - A iniciar aproximação...",
@@ -1909,8 +2282,8 @@ def control_thread(target_window: int = 0):
 
                 bot_active.set()
 
-                turn_mickeys = calculate_aimbot_turn(
-                    target.yaw_angle_deg, YAW_COUNTS_PER_DEGREE
+                turn_mickeys = calculate_aimbot_mickeys(
+                    target.target_x, res.frame_w, px_per_mickey
                 )
                 if turn_mickeys != 0:
                     try:
@@ -1927,21 +2300,19 @@ def control_thread(target_window: int = 0):
                         })
                         last_aim_log_time = now
 
-                # Gating de movimento com histerese:
-                # Se desvio <= SPRINT_CONE_DEG (12.0°), ativa corrida W + Shift.
-                # Só desativa se afastar para além de SPRINT_RELEASE_CONE_DEG (16.0°),
-                # eliminando paragens bruscas e hesitações contínuas quando o alvo está quase alinhado.
+                # Histerese no sprint: ativa dentro do cone, desativa só fora do cone alargado
                 if abs(target.yaw_angle_deg) <= SPRINT_CONE_DEG:
                     set_sprint(True)
                 elif abs(target.yaw_angle_deg) > SPRINT_RELEASE_CONE_DEG:
                     set_sprint(False)
 
             else:
+                # COASTING restaurado de v0.1.19: mantém sprint 0.35s após perder alvo
                 if state == "TRACKING":
                     state = "COASTING"
                     coast_start_time = now
                     emit_event("TARGET_LOST", {})
-                    log.info("[INFO] Ponto recolhido. A manter avanço temporário...")
+                    log.info("[INFO] Ponto recolhido. A manter avanço %.2fs...", COAST_DURATION)
 
                 if state == "COASTING":
                     if (now - coast_start_time) > COAST_DURATION:
@@ -1950,7 +2321,7 @@ def control_thread(target_window: int = 0):
                         bot_active.clear()
                         clean_frames_count = 0
                         search_step_index = 0
-                        log.info("[INFO] A iniciar varrimento 360° contínuo...")
+                        log.info("[INFO] A iniciar varrimento 360°...")
 
                 if state == "SEARCHING":
                     if is_moving_camera.is_set():
@@ -1960,13 +2331,13 @@ def control_thread(target_window: int = 0):
 
                     if clean_frames_count >= SCAN_CONFIRMATION_FRAMES:
                         step_angle_deg = SEARCH_PATTERN_STEPS[search_step_index]
-                        step_mickeys = int(round(step_angle_deg * YAW_COUNTS_PER_DEGREE))
+                        step_mickeys   = int(round((step_angle_deg / 360.0) * mouse_360))
 
                         emit_event("SWEEP_START", {
-                            "step": search_step_index + 1,
+                            "step":        search_step_index + 1,
                             "total_steps": len(SEARCH_PATTERN_STEPS),
-                            "angle_deg": step_angle_deg,
-                            "mickeys": step_mickeys,
+                            "angle_deg":   step_angle_deg,
+                            "mickeys":     step_mickeys,
                         })
 
                         log.info(
@@ -1988,11 +2359,14 @@ def control_thread(target_window: int = 0):
                         search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
                         clean_frames_count = 0
 
-                        # Se completou os 4 quadrantes (360° completos) e não encontrou alvos:
-                        # Avança ligeiramente para cobrir nova área de terreno
+                        # Pausa entre sweeps consecutivos — deixa o jogo processar o movimento
+                        time.sleep(INTER_SWEEP_PAUSE)
+
                         if search_step_index == 0:
                             log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área...")
                             emit_event("SWEEP_RELOCATE", {})
+                            # Avança sem ativar bot_active/is_sprinting — garante que spam_space_key
+                            # não dispara um salto enquanto apenas a reposicionar (sem alvo confirmado)
                             send_keyboard(SCANCODE_W, is_release=False)
                             time.sleep(RELOCATE_STEP_SEC)
                             send_keyboard(SCANCODE_W, is_release=True)
@@ -2006,8 +2380,8 @@ def control_thread(target_window: int = 0):
 
     set_sprint(False)
     bot_active.clear()
+    is_sprinting.clear()
     release_all_keys()
-
 
 
 _SOUND_CACHE: Dict[str, bytes] = {}
@@ -2128,14 +2502,23 @@ def notify_sound(event_type: str, block: bool = False):
         threading.Thread(target=_play_internal, daemon=True, name=f"notify_sound_{event_type}").start()
 
 
+RESERVED_EMERGENCY_KEYS = {
+    "W", "A", "S", "D", "E", "SPACE", "SHIFT", "LSHIFT", "RSHIFT",
+    "CONTROL", "CTRL", "ALT", "TAB", "ENTER", "RETURN", "ESCAPE", "ESC", "F8"
+}
+
+
 def parse_virtual_key(key_str: str) -> Tuple[int, str]:
     """Converte nome de tecla legível para código de tecla virtual (VK_*) do Windows."""
     if not key_str:
         return 0x51, "Q"
     clean = str(key_str).strip().upper()
+    if clean in RESERVED_EMERGENCY_KEYS:
+        log.warning("[AVISO] Tecla de emergência '%s' é reservada para operação do bot. A usar 'Q'.", clean)
+        return 0x51, "Q"
     if clean.startswith("F") and clean[1:].isdigit():
         fn_num = int(clean[1:])
-        if 1 <= fn_num <= 12:
+        if 1 <= fn_num <= 12 and fn_num != 8:
             return 0x70 + (fn_num - 1), clean
     if len(clean) == 1:
         code = ord(clean)
@@ -2156,8 +2539,19 @@ def parse_virtual_key(key_str: str) -> Tuple[int, str]:
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
 
 def main():
+    global _active_model, _target_game_window, _global_stop_reason, _goal_action_to_run, _is_clean_shutdown
     set_dpi_awareness()
     set_high_res_timer()
+
+    # Ceder prioridade ao jogo — o bot nunca deve competir com o GTA V pelo CPU
+    try:
+        BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+        ctypes.windll.kernel32.SetPriorityClass(
+            ctypes.windll.kernel32.GetCurrentProcess(),
+            BELOW_NORMAL_PRIORITY_CLASS,
+        )
+    except Exception:
+        pass
 
     parser = argparse.ArgumentParser(description="VaiVarrer Bot - Produção")
     parser.add_argument("--dev", action="store_true", help="Ativar modo de desenvolvimento local")
@@ -2244,24 +2638,39 @@ def main():
 
     user_settings = session_data.get("user_settings") or {}
 
-    # 1. Configurar Sensibilidade da Câmara
-    cam_sens = user_settings.get("cameraSensitivity", "normal")
-    sens_map = {"slow": 0.7, "normal": 1.0, "fast": 1.35}
-    sens_factor = sens_map.get(cam_sens, 1.0)
-    global YAW_COUNTS_PER_DEGREE, UNSTICK_TURN_MICKEYS
-    YAW_COUNTS_PER_DEGREE = round(7.0 * sens_factor, 3)
-    UNSTICK_TURN_MICKEYS = int(round(UNSTICK_TURN_DEG * YAW_COUNTS_PER_DEGREE))
-    log.info("[INFO] Sensibilidade da câmara: %s (%.2fx | %.1f counts/deg)", cam_sens, sens_factor, YAW_COUNTS_PER_DEGREE)
-
-    # 2. Configurar Tecla de Paragem
+    # Tecla de paragem
     emergency_key = user_settings.get("emergencyKey", "Q")
     vk_stop, stop_key_name = parse_virtual_key(emergency_key)
     log.info("[INFO] Tecla de paragem de emergência: %s", stop_key_name)
 
+    # Calibração de rato — antes de iniciar as threads
+    print("[LOADING] A calibrar sensibilidade do rato...", flush=True)
+    calib: Optional[CalibrationResult] = None
+    try:
+        with mss.mss() as _sct_calib:
+            _region_calib = get_region()
+            calib = detect_calibration(session_data, _sct_calib, _region_calib)
+
+        # cameraSensitivity mapeia para o ganho do P-controller (AIMBOT_GAIN).
+        # slow/normal/fast controla quão rápido o bot "cola" no alvo — não o hard cap.
+        # MAX_AIM_STEP fica sempre em 120 (protecção anti-flick, não aggressividade).
+        cam_sens  = user_settings.get("cameraSensitivity", "normal")
+        gain_map  = {"slow": 0.25, "normal": 0.40, "fast": 0.60}
+        global AIMBOT_GAIN, UNSTICK_TURN_MICKEYS
+        AIMBOT_GAIN = gain_map.get(cam_sens, 0.40)
+        UNSTICK_TURN_MICKEYS = int(round((UNSTICK_TURN_DEG / 360.0) * calib.mouse_360_counts))
+        log.info(
+            "[INFO] Sensibilidade: %s | AIMBOT_GAIN=%.2f | UNSTICK=%d mickeys | px/mickey=%.4f",
+            cam_sens, AIMBOT_GAIN, UNSTICK_TURN_MICKEYS, calib.pixels_per_mickey,
+        )
+    except Exception as e:
+        log.error("[CALIB] Falha na calibração, a usar defaults: %s", e)
+
+
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
-        threading.Thread(target=control_thread, args=(target_window,), daemon=True, name="control"),
+        threading.Thread(target=control_thread, args=(target_window, calib), daemon=True, name="control"),
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),
@@ -2309,11 +2718,62 @@ def main():
     print("[SUCESSO] Agente ativo e a monitorizar", flush=True)
     notify_sound("start")
 
-    global _global_stop_reason
     _global_stop_reason = "SHUTDOWN"
+    goal_type = user_settings.get("goalType", "complete")
+    goal_time_str = user_settings.get("goalTime") or user_settings.get("goal_time") or "02:00"
+    target_dt = compute_target_datetime(goal_time_str) if goal_type == "time" else None
+    goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+    if goal_action in ("close_game", "suspend_pc"):
+        goal_action = "f8_quit"
+    notify_discord = bool(user_settings.get("notifyDiscord", True))
+    main_session_start = time.perf_counter()
+
     try:
         user32 = ctypes.windll.user32
         while not shutdown_event.is_set():
+            # A tecla de paragem não deve ser processada se os inputs foram interrompidos ou se a meta foi alcançada
+            if stop_inputs_event.is_set() or _global_stop_reason.startswith("GOAL_"):
+                time.sleep(0.05)
+                continue
+
+            # Fallback de segurança para meta de horário caso o watchdog da thread de OCR não tenha disparado
+            if goal_type == "time" and target_dt is not None and datetime.now() >= target_dt:
+                log.info("[GOAL] Horário limite atingido no watchdog da thread principal (%s).", goal_time_str)
+                _global_stop_reason = f"GOAL_Horário programado atingido ({goal_time_str})"
+                _goal_action_to_run = goal_action
+                stop_inputs_event.set()
+                bot_active.clear()
+                is_sprinting.clear()
+                release_all_keys()
+
+                if not _session_concluded.is_set():
+                    screenshot_b64 = None
+                    last_f = shared_ocr_state.get("latest_frame")
+                    if notify_discord and last_f is not None:
+                        try:
+                            ok, buf = cv2.imencode(".jpg", last_f, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                            if ok:
+                                screenshot_b64 = base64.b64encode(buf).decode("utf-8")
+                        except Exception as e:
+                            log.error("[GOAL_ERROR] Falha ao codificar printscreen: %s", e)
+                    init_a = shared_ocr_state.get("initial_actions")
+                    last_a = shared_ocr_state.get("last_actions")
+                    done_a = (init_a - last_a) if (init_a is not None and last_a is not None and init_a >= last_a) else 0
+                    rem_a = last_a if last_a is not None else 0
+                    send_session_conclusion(
+                        session_data=session_data,
+                        screenshot_b64=screenshot_b64,
+                        actions_done=done_a,
+                        remaining=rem_a,
+                        duration_seconds=int(time.perf_counter() - main_session_start),
+                        goal_action=goal_action,
+                        notify_discord=notify_discord,
+                    )
+
+                notify_sound("goal")
+                shutdown_event.set()
+                break
+
             # A tecla de paragem configurada (ex: Q) NÃO deve funcionar quando o bot está pausado (Alt-Tab)
             # ou quando a janela do FiveM não é a janela em foco ativo no Windows.
             if not is_focus_paused.is_set():
@@ -2328,27 +2788,39 @@ def main():
                     notify_sound("stop")
                     log.info("[INFO] Tecla %s premida no jogo - a encerrar bot...", stop_key_name)
                     _global_stop_reason = f"USER_KEY_{stop_key_name}"
+                    _goal_action_to_run = None
                     shutdown_event.set()
                     break
             time.sleep(0.05)
     except KeyboardInterrupt:
         _global_stop_reason = "KEYBOARD_INTERRUPT"
+        _goal_action_to_run = None
         shutdown_event.set()
     finally:
-        if not _global_stop_reason.startswith("USER_KEY_") and not _global_stop_reason.startswith("GOAL_"):
-            notify_sound("stop")
-        global _is_clean_shutdown
-        _is_clean_shutdown = True
-        actions_done = 0
-        init_act = shared_ocr_state.get("initial_actions")
-        last_act = shared_ocr_state.get("last_actions")
-        if init_act is not None and last_act is not None and init_act >= last_act:
-            actions_done = max(0, int(init_act - last_act))
-        emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
-        stop_inputs_event.set()
-        bot_active.clear()
-        release_all_keys()
-        log.info("[INFO] Agente terminado e todas as teclas libertadas.")
+        try:
+            if not _global_stop_reason.startswith("USER_KEY_") and not _global_stop_reason.startswith("GOAL_"):
+                notify_sound("stop")
+            _is_clean_shutdown = True
+            actions_done = 0
+            init_act = shared_ocr_state.get("initial_actions")
+            last_act = shared_ocr_state.get("last_actions")
+            if init_act is not None and last_act is not None and init_act >= last_act:
+                actions_done = max(0, int(init_act - last_act))
+            emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
+            stop_inputs_event.set()
+            bot_active.clear()
+            is_sprinting.clear()
+            release_all_keys()
+            log.info("[INFO] Agente terminado e todas as teclas libertadas.")
+
+            # Execução segura da ação de saída configurada (na thread principal, imune a interferências de teclas)
+            if _goal_action_to_run:
+                try:
+                    execute_system_exit_action(_goal_action_to_run)
+                except Exception as e:
+                    log.error("[GOAL_ERROR] Falha ao executar ação de encerramento '%s': %s", _goal_action_to_run, e)
+        except Exception as e:
+            log.error("[FATAL_SHUTDOWN_ERROR] Erro no encerramento: %s", e)
     sys.exit(0)
 
 
