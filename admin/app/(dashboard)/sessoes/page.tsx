@@ -96,8 +96,12 @@ export default function SessoesPage() {
   async function handleStopSession(id: string) {
     try {
       setStoppingId(id);
-      await apiPost(`/admin/sessoes/${id}/parar`);
-      toast.success("Comando de paragem enviado.");
+      const res: any = await apiPost(`/admin/sessoes/${id}/parar`);
+      if (res?.dispatched_realtime) {
+        toast.success("Sessão interrompida instantaneamente no cliente!");
+      } else {
+        toast.success("Comando de paragem enviado com sucesso.");
+      }
       loadSessoes();
     } catch (err: any) {
       toast.error(err.message || "Erro ao parar sessão");

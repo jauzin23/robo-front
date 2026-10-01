@@ -45,10 +45,13 @@ type Service struct {
 	ctx    context.Context
 	config *config.Service
 
-	mu             sync.Mutex
-	cmd            *exec.Cmd
-	jobObject      *JobObject
-	stoppingByUser bool
+	mu              sync.Mutex
+	cmd             *exec.Cmd
+	jobObject       *JobObject
+	stoppingByUser  bool
+	stoppedByAdmin  bool
+	adminStopReason string
+	commandStopChan chan struct{}
 
 	sessionId   string
 	apiURL      string
@@ -152,9 +155,13 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		return fmt.Errorf("bot já está a correr")
 	}
 	s.stoppingByUser = false
+	s.stoppedByAdmin = false
+	s.adminStopReason = ""
 	s.sessionId = sessionId
 	s.apiURL = apiURL
 	s.accessToken = accessToken
+	stopChan := make(chan struct{})
+	s.commandStopChan = stopChan
 	s.mu.Unlock()
 
 	s.logMu.Lock()
@@ -264,6 +271,10 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	}
 	s.mu.Unlock()
 
+	if sessionId != "" && apiURL != "" && accessToken != "" {
+		go s.listenSessionCommands(sessionId, apiURL, accessToken, stopChan)
+	}
+
 	s.emit("bot:log", "[LOADING] Processo do motor iniciado. A carregar componentes...")
 
 	go func() {
@@ -294,13 +305,39 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 
 		s.mu.Lock()
 		s.cmd = nil
+		if s.commandStopChan != nil {
+			close(s.commandStopChan)
+			s.commandStopChan = nil
+		}
+		wasStoppedByAdmin := s.stoppedByAdmin
+		adminReason := s.adminStopReason
 		wasStoppedByUser := s.stoppingByUser
 		s.stoppingByUser = false
+		s.stoppedByAdmin = false
+		s.adminStopReason = ""
 		onExit := s.OnExit
 		curSessionId := s.sessionId
 		curApiURL := s.apiURL
 		curAccessToken := s.accessToken
 		s.mu.Unlock()
+
+		if wasStoppedByAdmin {
+			reason := adminReason
+			if reason == "" {
+				reason = "Sessão interrompida remotamente pelo Administrador."
+			}
+			if onExit != nil {
+				onExit()
+			}
+			s.emit("bot:exit", map[string]any{
+				"ok":               false,
+				"code":             0,
+				"stopped_by_admin": true,
+				"reason":           reason,
+				"error":            reason,
+			})
+			return
+		}
 
 		if wasStoppedByUser {
 			go s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
@@ -327,6 +364,21 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			copy(stderrCopy, s.stderrLines)
 			s.logMu.Unlock()
 			stderrTail := strings.Join(stderrCopy, "\n")
+
+			// Se o encerramento foi forçado por paragem administrativa (detetada no log/stderr)
+			if strings.Contains(stderrTail, "[ADMIN_STOP]") || strings.Contains(stderrTail, "remotamente pelo Administrador") {
+				if onExit != nil {
+					onExit()
+				}
+				s.emit("bot:exit", map[string]any{
+					"ok":               false,
+					"code":             0,
+					"stopped_by_admin": true,
+					"reason":           "Sessão interrompida remotamente pelo Administrador.",
+					"error":            "Sessão interrompida remotamente pelo Administrador.",
+				})
+				return
+			}
 
 			friendlyMsg := humanReadableBotError(exitCode, stderrTail, err.Error())
 
@@ -408,6 +460,10 @@ func (s *Service) fetchModelPayload(apiURL, accessToken, serverId, hwid string) 
 // If the process survives, it falls back to TerminateProcess via Win32.
 func (s *Service) Stop() error {
 	s.mu.Lock()
+	if s.commandStopChan != nil {
+		close(s.commandStopChan)
+		s.commandStopChan = nil
+	}
 	if s.cmd == nil || s.cmd.Process == nil {
 		s.mu.Unlock()
 		clearBotLock()
@@ -464,6 +520,160 @@ func (s *Service) Stop() error {
 	return nil
 }
 
+// StopByAdmin encerra a execução do bot imediatamente por ordem remota administrativa.
+// Liberta teclas do Windows/FiveM e sinaliza o encerramento sem marcar como falha de licença.
+func (s *Service) StopByAdmin(reason string) error {
+	s.mu.Lock()
+	if s.commandStopChan != nil {
+		close(s.commandStopChan)
+		s.commandStopChan = nil
+	}
+	if s.cmd == nil || s.cmd.Process == nil {
+		s.mu.Unlock()
+		clearBotLock()
+		return nil
+	}
+	s.stoppedByAdmin = true
+	s.adminStopReason = reason
+	cmd := s.cmd
+	pid := cmd.Process.Pid
+	s.mu.Unlock()
+
+	s.emit("bot:log", "[AVISO] Ordem administrativa recebida: a parar motor de automação...")
+	ReleaseHeldKeys()
+
+	if pid > 0 {
+		killCmd := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid))
+		killCmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: 0x08000000,
+		}
+		_ = killCmd.Run()
+	}
+
+	_ = cmd.Process.Kill()
+
+	done := make(chan struct{}, 1)
+	go func() {
+		proc, err := os.FindProcess(pid)
+		if err != nil || proc == nil {
+			done <- struct{}{}
+			return
+		}
+		for {
+			if err := proc.Signal(syscall.Signal(0)); err != nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		done <- struct{}{}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		if pid > 0 {
+			forceTerminatePID(pid)
+		}
+	}
+
+	ReleaseHeldKeys()
+	clearBotLock()
+	return nil
+}
+
+// listenSessionCommands mantém uma ligação HTTP streaming (SSE) com a API para receber
+// comandos instantâneos (< 100ms), como ordem de paragem pelo administrador.
+func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, stopChan chan struct{}) {
+	if sessionId == "" || apiURL == "" || accessToken == "" {
+		return
+	}
+	endpoint := fmt.Sprintf("%s/cliente/sessoes/%s/commands", strings.TrimRight(apiURL, "/"), sessionId)
+
+	for {
+		select {
+		case <-stopChan:
+			return
+		default:
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			select {
+			case <-stopChan:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+
+		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+		if err != nil {
+			cancel()
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set("User-Agent", "VaiVarrerSupervisor/2.0")
+
+		resp, err := botHTTPClient.Do(req)
+		if err != nil {
+			cancel()
+			select {
+			case <-stopChan:
+				return
+			case <-time.After(2 * time.Second):
+				continue
+			}
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			_ = resp.Body.Close()
+			cancel()
+			select {
+			case <-stopChan:
+				return
+			case <-time.After(3 * time.Second):
+				continue
+			}
+		}
+
+		reader := bufio.NewReader(resp.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				break
+			}
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "data:") {
+				dataPayload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+				var cmdMap map[string]any
+				if err := json.Unmarshal([]byte(dataPayload), &cmdMap); err == nil {
+					cmdType, _ := cmdMap["type"].(string)
+					if cmdType == "ADMIN_STOP" || cmdType == "STOP" {
+						reason, _ := cmdMap["reason"].(string)
+						if reason == "" {
+							reason = "Sessão interrompida remotamente pelo Administrador."
+						}
+						_ = resp.Body.Close()
+						cancel()
+						_ = s.StopByAdmin(reason)
+						return
+					}
+				}
+			}
+		}
+
+		_ = resp.Body.Close()
+		cancel()
+
+		select {
+		case <-stopChan:
+			return
+		case <-time.After(1 * time.Second):
+		}
+	}
+}
+
 func (s *Service) IsRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -515,6 +725,9 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 }
 
 func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
+	if strings.Contains(stderrTail, "[ADMIN_STOP]") || strings.Contains(stderrTail, "remotamente pelo Administrador") {
+		return "Sessão interrompida remotamente pelo Administrador."
+	}
 	if exitCode == 10 || strings.Contains(stderrTail, "[SCREEN_ERROR]") || strings.Contains(stderrTail, "Windowed=1") || strings.Contains(stderrTail, "Windowed=2") {
 		return "O FiveM precisa de estar em modo 'Ecrã Inteiro' (Exclusive Fullscreen)."
 	}

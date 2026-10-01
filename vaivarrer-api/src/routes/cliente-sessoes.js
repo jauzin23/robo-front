@@ -4,6 +4,7 @@ import { requireActiveLicense } from "../middleware/requireLicense.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { sendSessionCompletionDM } from "../bot/index.js";
 import { logger } from "../lib/logger.js";
+import { sessionEventsBus } from "../lib/sessionEventsBus.js";
 
 function parseUuid(val, label = "id") {
   if (typeof val !== "string" || !/^[0-9a-f-]{36}$/.test(val))
@@ -143,6 +144,52 @@ export function clienteSessoesRoutes({ db }) {
     return res.json({ success: true });
   });
 
+  // GET /cliente/sessoes/:id/commands - Canal SSE em tempo real para comandos instantâneos do servidor (ex: ADMIN_STOP)
+  router.get("/:id/commands", async (req, res) => {
+    let sessionId;
+    try {
+      sessionId = parseUuid(req.params.id, "id");
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    try {
+      const sessao = await db.query(
+        `SELECT id, id_utilizador, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
+        [sessionId],
+      );
+      if (sessao.rowCount === 0) {
+        return res.status(404).json({ error: "sessao_nao_encontrada" });
+      }
+      if (sessao.rows[0].id_utilizador !== req.auth.sub) {
+        return res.status(403).json({ error: "proibido" });
+      }
+
+      // Configuração de cabeçalhos SSE
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+
+      // Se a sessão já estava terminada por ordem administrativa ou fechada
+      if (sessao.rows[0].fim_em) {
+        const stopEv = await db.query(
+          `SELECT tipo, meta FROM session_events WHERE session_id = $1 AND tipo = 'ADMIN_STOP' LIMIT 1`,
+          [sessionId],
+        );
+        const reason = stopEv.rowCount > 0 ? "ADMIN_STOP" : "SESSION_CLOSED";
+        res.write(`data: ${JSON.stringify({ type: "ADMIN_STOP", reason, ts: new Date().toISOString() })}\n\n`);
+        return res.end();
+      }
+
+      sessionEventsBus.registerSessionStream(sessionId, res, req.auth.sub);
+    } catch (err) {
+      console.error("Erro no stream de comandos:", err);
+      return res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   // POST /cliente/sessoes/:id/events - Registo em tempo real de eventos da sessão
   router.post("/:id/events", rateLimiters.sessaoEvents, async (req, res) => {
     let sessionId;
@@ -159,7 +206,7 @@ export function clienteSessoesRoutes({ db }) {
 
     try {
       const sessao = await db.query(
-        `SELECT id, id_utilizador, servidor, janela_processo FROM sessoes WHERE id = $1 LIMIT 1`,
+        `SELECT id, id_utilizador, servidor, janela_processo, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
         [sessionId],
       );
       if (sessao.rowCount === 0) {
@@ -167,6 +214,27 @@ export function clienteSessoesRoutes({ db }) {
       }
       if (sessao.rows[0].id_utilizador !== req.auth.sub) {
         return res.status(403).json({ error: "proibido" });
+      }
+
+      const tipoUpper = tipo.trim().toUpperCase();
+
+      // Nível 2 de Defesa: Se a sessão já foi finalizada ou parada pelo Administrador
+      if (sessao.rows[0].fim_em !== null) {
+        const isExitEvent = tipoUpper === "BOT_STOP" || tipoUpper === "SESSION_STOP" || tipoUpper === "BOT_CRASH";
+
+        // Se for evento de saída limpo ou crash, permitimos gravar no histórico
+        if (!isExitEvent) {
+          const stopCheck = await db.query(
+            `SELECT 1 FROM session_events WHERE session_id = $1 AND tipo = 'ADMIN_STOP' LIMIT 1`,
+            [sessionId],
+          );
+          const isStop = stopCheck.rowCount > 0;
+          return res.status(410).json({
+            error: "session_stopped",
+            stop_reason: isStop ? "ADMIN_STOP" : "SESSION_CLOSED",
+            message: isStop ? "Sessão interrompida remotamente pelo Administrador." : "Sessão já se encontra concluída.",
+          });
+        }
       }
 
       const eventDate = ts ? new Date(ts) : new Date();
