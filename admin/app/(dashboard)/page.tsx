@@ -42,6 +42,15 @@ interface RecentSessao {
   tem_erro?: boolean;
   acoes_recolhidas?: number | null;
   acoes_restantes?: number | null;
+  configuracao?: {
+    goalType?: string;
+    goalValue?: number;
+    goalTime?: string;
+    goalAction?: string;
+    emergencyKey?: string;
+    notifyDiscord?: boolean;
+    cameraSensitivity?: string;
+  } | null;
 }
 
 interface ServidorSummary {
@@ -147,6 +156,43 @@ export default function DashboardPage() {
     const hrs = Math.floor(mins / 60);
     if (hrs > 0) return `${hrs}h ${mins % 60}m`;
     return `${mins}m ${segundos % 60}s`;
+  }
+
+  function formatGoalSummary(config?: any): string {
+    if (!config || !config.goalType) return "";
+    let goal = "";
+    switch (config.goalType) {
+      case "complete":
+        goal = "Tudo";
+        break;
+      case "stop_at_one":
+        goal = "Parar no 1";
+        break;
+      case "count":
+        goal = `${config.goalValue ?? 0} cócós`;
+        break;
+      case "remaining":
+        goal = `Restar ${config.goalValue ?? 0}`;
+        break;
+      case "time":
+        goal = config.goalTime || "--:--";
+        break;
+      case "none":
+        goal = "Sem meta";
+        break;
+      default:
+        goal = config.goalType;
+    }
+    const action = config.goalAction === "f8_quit"
+      ? "F8"
+      : config.goalAction === "shutdown_pc"
+      ? "Desligar"
+      : config.goalAction === "lock_windows"
+      ? "Bloquear"
+      : config.goalAction === "stop_agent"
+      ? "Parar"
+      : "F8";
+    return `${goal} (${action})`;
   }
 
   return (
@@ -269,8 +315,16 @@ export default function DashboardPage() {
                           >
                             {s.nome_utilizador}
                           </Link>
-                          <div className="text-xs text-muted-foreground font-mono truncate">
-                            {s.servidor || "Servidor Padrão"}
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-mono truncate">
+                            <span>{s.servidor || "Servidor Padrão"}</span>
+                            {s.configuracao?.goalType && (
+                              <>
+                                <span>•</span>
+                                <span className="text-foreground font-medium">
+                                  {formatGoalSummary(s.configuracao)}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>

@@ -50,9 +50,10 @@ type Service struct {
 	jobObject       *JobObject
 	stdin           io.WriteCloser
 	stdinMu         sync.Mutex
-	stoppingByUser  bool
-	stoppedByAdmin  bool
-	adminStopReason string
+	stoppingByUser   bool
+	stoppedByUserKey bool
+	stoppedByAdmin   bool
+	adminStopReason  string
 	commandStopChan chan struct{}
 
 	sessionId   string
@@ -157,6 +158,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		return fmt.Errorf("bot já está a correr")
 	}
 	s.stoppingByUser = false
+	s.stoppedByUserKey = false
 	s.stoppedByAdmin = false
 	s.adminStopReason = ""
 	s.sessionId = sessionId
@@ -326,8 +328,10 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		}
 		wasStoppedByAdmin := s.stoppedByAdmin
 		adminReason := s.adminStopReason
-		wasStoppedByUser := s.stoppingByUser
+		wasStoppedByUser := s.stoppingByUser || s.stoppedByUserKey
+		wasStoppedByUserKey := s.stoppedByUserKey
 		s.stoppingByUser = false
+		s.stoppedByUserKey = false
 		s.stoppedByAdmin = false
 		s.adminStopReason = ""
 		onExit := s.OnExit
@@ -335,6 +339,15 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		curApiURL := s.apiURL
 		curAccessToken := s.accessToken
 		s.mu.Unlock()
+
+		s.logMu.Lock()
+		stderrCopy := make([]string, len(s.stderrLines))
+		copy(stderrCopy, s.stderrLines)
+		logsCopy := make([]string, len(s.combinedLogs))
+		copy(logsCopy, s.combinedLogs)
+		s.logMu.Unlock()
+		stderrTail := strings.Join(stderrCopy, "\n")
+		logsTail := strings.Join(logsCopy, "\n")
 
 		if wasStoppedByAdmin {
 			reason := adminReason
@@ -354,8 +367,21 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			return
 		}
 
-		if wasStoppedByUser {
-			go s.reportStopToAPI("USER_STOP_BUTTON", curSessionId, curApiURL, curAccessToken)
+		isUserKeyStop := wasStoppedByUserKey ||
+			strings.Contains(logsTail, "STOPPED_BY_USER_KEY") ||
+			strings.Contains(logsTail, "premida no jogo - a encerrar bot") ||
+			strings.Contains(logsTail, "Agente terminado e todas as teclas libertadas") ||
+			strings.Contains(logsTail, "USER_KEY_") ||
+			strings.Contains(logsTail, "STOPPED_CLEANLY") ||
+			strings.Contains(stderrTail, "STOPPED_BY_USER_KEY") ||
+			strings.Contains(stderrTail, "USER_KEY_")
+
+		if wasStoppedByUser || isUserKeyStop {
+			stopType := "USER_STOP_BUTTON"
+			if isUserKeyStop {
+				stopType = "USER_KEY_STOP"
+			}
+			go s.reportStopToAPI(stopType, curSessionId, curApiURL, curAccessToken)
 			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
 			if onExit != nil {
 				onExit()
@@ -747,6 +773,13 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 				s.emit("bot:pause", map[string]any{"paused": true})
 			} else if strings.Contains(line, "[STATUS] RESUMED") {
 				s.emit("bot:pause", map[string]any{"paused": false})
+			} else if strings.Contains(line, "[STATUS] STOPPED_BY_USER_KEY") ||
+				strings.Contains(line, "premida no jogo - a encerrar bot") ||
+				strings.Contains(line, "[STATUS] STOPPED_CLEANLY") {
+				s.mu.Lock()
+				s.stoppingByUser = true
+				s.stoppedByUserKey = true
+				s.mu.Unlock()
 			}
 		}
 
@@ -772,6 +805,9 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
 	if strings.Contains(stderrTail, "[ADMIN_STOP]") || strings.Contains(stderrTail, "remotamente pelo Administrador") {
 		return "Sessão interrompida remotamente pelo Administrador."
+	}
+	if strings.Contains(stderrTail, "STOPPED_BY_USER_KEY") || strings.Contains(stderrTail, "USER_KEY_") {
+		return "Sessão finalizada pelo utilizador."
 	}
 	if exitCode == 10 || strings.Contains(stderrTail, "[SCREEN_ERROR]") || strings.Contains(stderrTail, "Windowed=1") || strings.Contains(stderrTail, "Windowed=2") {
 		return "O FiveM precisa de estar em modo 'Ecrã Inteiro' (Exclusive Fullscreen)."

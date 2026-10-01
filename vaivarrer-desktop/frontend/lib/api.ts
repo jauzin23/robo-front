@@ -336,6 +336,7 @@ export async function clienteSessaoIniciar(input: {
   hwid: string;
   janela_processo?: string;
   servidor?: string;
+  configuracao?: Record<string, any> | null;
 }) {
   const r = await withClientAuth("/cliente/sessoes/iniciar", {
     method: "POST",

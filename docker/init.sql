@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS sessoes (
   hwid            TEXT,
   servidor        TEXT,
   janela_processo TEXT,
+  configuracao    JSONB,
   inicio_em       TIMESTAMPTZ NOT NULL DEFAULT now(),
   fim_em          TIMESTAMPTZ
 );

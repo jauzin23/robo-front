@@ -56,6 +56,16 @@ import {
   type ScreenshotData,
 } from "@/components/session-screenshot-dialog";
 
+export interface SessionConfig {
+  goalType?: string;
+  goalValue?: number;
+  goalTime?: string;
+  goalAction?: string;
+  emergencyKey?: string;
+  notifyDiscord?: boolean;
+  cameraSensitivity?: string;
+}
+
 interface Sessao {
   id: string;
   nome_utilizador: string;
@@ -70,6 +80,7 @@ interface Sessao {
   tem_erro?: boolean;
   acoes_recolhidas?: number | null;
   acoes_restantes?: number | null;
+  configuracao?: SessionConfig | null;
 }
 
 export default function SessoesPage() {
@@ -214,6 +225,41 @@ export default function SessoesPage() {
     return `${mins}m ${segundos % 60}s`;
   }
 
+  function formatGoalText(config?: SessionConfig | null): string {
+    if (!config || !config.goalType) return "Padrão";
+    switch (config.goalType) {
+      case "complete":
+        return "Concluir tudo";
+      case "stop_at_one":
+        return "Parar no 1";
+      case "count":
+        return `Meta: ${config.goalValue ?? 0}`;
+      case "remaining":
+        return `Restar: ${config.goalValue ?? 0}`;
+      case "time":
+        return `Hora: ${config.goalTime || "--:--"}`;
+      case "none":
+        return "Sem meta";
+      default:
+        return config.goalType;
+    }
+  }
+
+  function formatActionText(action?: string): string {
+    switch (action) {
+      case "f8_quit":
+        return "F8 Quit";
+      case "shutdown_pc":
+        return "Desligar PC";
+      case "lock_windows":
+        return "Bloquear Windows";
+      case "stop_agent":
+        return "Parar Agente";
+      default:
+        return action ? action : "F8 Quit";
+    }
+  }
+
   // TanStack Table columns
   const columns = React.useMemo<ColumnDef<Sessao>[]>(
     () => [
@@ -292,6 +338,38 @@ export default function SessoesPage() {
             </span>
           </div>
         ),
+      },
+      {
+        accessorKey: "configuracao",
+        header: "Meta e Ação",
+        cell: ({ row }) => {
+          const cfg = row.original.configuracao;
+          const goalStr = formatGoalText(cfg);
+          const actionStr = formatActionText(cfg?.goalAction);
+          return (
+            <div className="flex flex-col gap-1 text-xs">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Badge
+                  variant="outline"
+                  className="font-medium text-[11px] px-1.5 py-0 border-border bg-muted/40 text-foreground"
+                >
+                  {goalStr}
+                </Badge>
+                <Badge
+                  variant="secondary"
+                  className="font-medium text-[11px] px-1.5 py-0 text-muted-foreground"
+                >
+                  {actionStr}
+                </Badge>
+              </div>
+              {cfg?.emergencyKey && (
+                <span className="text-[10px] text-muted-foreground font-mono">
+                  Emergência: {cfg.emergencyKey}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "acoes_recolhidas",

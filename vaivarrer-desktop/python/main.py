@@ -2904,32 +2904,55 @@ def main():
 
                 if is_foreground_game and bool(user32.GetAsyncKeyState(vk_stop) & 0x8000):
                     notify_sound("stop")
+                    print(f"[STATUS] STOPPED_BY_USER_KEY: {stop_key_name}", flush=True)
                     log.info("[INFO] Tecla %s premida no jogo - a encerrar bot...", stop_key_name)
                     _global_stop_reason = f"USER_KEY_{stop_key_name}"
                     _goal_action_to_run = None
+                    stop_inputs_event.set()
+                    bot_active.clear()
+                    is_sprinting.clear()
+                    release_all_keys()
                     shutdown_event.set()
                     break
             time.sleep(0.05)
     except KeyboardInterrupt:
         _global_stop_reason = "KEYBOARD_INTERRUPT"
         _goal_action_to_run = None
+        stop_inputs_event.set()
+        bot_active.clear()
+        is_sprinting.clear()
+        release_all_keys()
         shutdown_event.set()
     finally:
         try:
+            # 1. Paragem imediata e incondicional de inputs e libertação de teclas
+            stop_inputs_event.set()
+            shutdown_event.set()
+            bot_active.clear()
+            is_sprinting.clear()
+            release_all_keys()
+
             if not _global_stop_reason.startswith("USER_KEY_") and not _global_stop_reason.startswith("GOAL_"):
                 notify_sound("stop")
             _is_clean_shutdown = True
+
+            # 2. Junção rápida das threads ativas para drenagem limpa (evita crash do interpretador)
+            for t in threads:
+                if t.is_alive() and t is not threading.current_thread():
+                    try:
+                        t.join(timeout=0.15)
+                    except Exception:
+                        pass
+
+            # 3. Telemetria de encerramento
             actions_done = 0
             init_act = shared_ocr_state.get("initial_actions")
             last_act = shared_ocr_state.get("last_actions")
             if init_act is not None and last_act is not None and init_act >= last_act:
                 actions_done = max(0, int(init_act - last_act))
-            emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=2.0)
-            stop_inputs_event.set()
-            bot_active.clear()
-            is_sprinting.clear()
-            release_all_keys()
+            emit_event_sync("BOT_STOP", {"reason": _global_stop_reason, "actions_done": actions_done}, timeout=1.5)
             log.info("[INFO] Agente terminado e todas as teclas libertadas.")
+            print("[STATUS] STOPPED_CLEANLY", flush=True)
 
             # Execução segura da ação de saída configurada (na thread principal, imune a interferências de teclas)
             if _goal_action_to_run:
@@ -2939,7 +2962,20 @@ def main():
                     log.error("[GOAL_ERROR] Falha ao executar ação de encerramento '%s': %s", _goal_action_to_run, e)
         except Exception as e:
             log.error("[FATAL_SHUTDOWN_ERROR] Erro no encerramento: %s", e)
-    sys.exit(0)
+        finally:
+            reset_high_res_timer()
+            if sys.stdout:
+                try:
+                    sys.stdout.flush()
+                except Exception:
+                    pass
+            if sys.stderr:
+                try:
+                    sys.stderr.flush()
+                except Exception:
+                    pass
+            # os._exit(0) invoca ExitProcess(0) do Windows imediatamente sem desmontagem destrutiva de DLLs nativas
+            os._exit(0)
 
 
 if __name__ == "__main__":

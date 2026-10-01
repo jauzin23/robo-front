@@ -25,7 +25,7 @@ export function clienteSessoesRoutes({ db }) {
     try {
       const [rowsRes, countRes] = await Promise.all([
         db.query(
-          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao,
                   gs.logo_url AS servidor_logo_url,
                   COALESCE(
                     NULLIF(s.janela_processo, 'Desconhecida'),
@@ -80,6 +80,9 @@ export function clienteSessoesRoutes({ db }) {
     const userId = req.auth.sub;
     const janelaProcesso = req.body?.janela_processo?.trim() || "FiveM";
     const servidor = req.body?.servidor || "N/A";
+    const configuracao = req.body?.configuracao && typeof req.body.configuracao === "object"
+      ? JSON.stringify(req.body.configuracao)
+      : null;
     
     const client = await db.connect();
     try {
@@ -89,8 +92,8 @@ export function clienteSessoesRoutes({ db }) {
         [userId],
       );
       const r = await client.query(
-        `INSERT INTO sessoes (id_utilizador, hwid, janela_processo, servidor) VALUES ($1, $2, $3, $4) RETURNING id, inicio_em`,
-        [userId, hwid, janelaProcesso, servidor],
+        `INSERT INTO sessoes (id_utilizador, hwid, janela_processo, servidor, configuracao) VALUES ($1, $2, $3, $4, $5) RETURNING id, inicio_em`,
+        [userId, hwid, janelaProcesso, servidor, configuracao],
       );
       await client.query("COMMIT");
       return res.json(r.rows[0]);

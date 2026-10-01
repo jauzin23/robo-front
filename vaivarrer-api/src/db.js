@@ -39,6 +39,7 @@ export function createPool(databaseUrl) {
       CREATE INDEX IF NOT EXISTS idx_incidentes_seguranca_ts ON incidentes_seguranca (ts DESC);
       CREATE INDEX IF NOT EXISTS idx_sessoes_user_inicio ON sessoes (id_utilizador, inicio_em DESC);
       CREATE INDEX IF NOT EXISTS idx_sessoes_fim_em ON sessoes (fim_em);
+      ALTER TABLE sessoes ADD COLUMN IF NOT EXISTS configuracao JSONB;
     `)
     .catch((err) => {
       logger.warn({ err }, "Aviso ao verificar/criar tabela session_events e indices");

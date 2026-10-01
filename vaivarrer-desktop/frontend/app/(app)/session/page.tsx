@@ -294,10 +294,23 @@ export default function SessionPage() {
       const hwid = await getDesktopInstallationId();
       let sessionId = "";
       try {
+        const configuracao = activeSettings
+          ? {
+              goalType: activeSettings.goalType,
+              goalValue: activeSettings.goalValue,
+              goalTime: activeSettings.goalTime,
+              goalAction: activeSettings.goalAction,
+              emergencyKey: activeSettings.emergencyKey,
+              notifyDiscord: activeSettings.notifyDiscord,
+              cameraSensitivity: activeSettings.cameraSensitivity,
+            }
+          : null;
+
         const sessaoResp = await clienteSessaoIniciar({
           hwid,
           servidor: selectedServer?.name,
           janela_processo: targetWindowTitle || "FiveM",
+          configuracao,
         });
         if (sessaoResp?.id) {
           sessionId = sessaoResp.id;
@@ -536,10 +549,18 @@ export default function SessionPage() {
         setIsPaused(false);
         const payload = ev?.data !== undefined ? ev.data : ev;
         const code = payload?.code;
-        const isClean = payload?.ok || payload?.stopped_by_user || code === 0;
         const isStoppedByAdmin =
           !!payload?.stopped_by_admin ||
           String(payload?.reason || payload?.error || "").includes("Administrador");
+        const isClean =
+          !isStoppedByAdmin &&
+          (payload?.ok ||
+            payload?.stopped_by_user ||
+            code === 0 ||
+            String(payload?.reason || "").includes("USER_KEY") ||
+            String(payload?.reason || "").includes("STOPPED_BY_USER_KEY") ||
+            String(payload?.error || "").includes("USER_KEY") ||
+            String(payload?.error || "").includes("utilizador"));
 
         botRunningRef.current = false;
         let currentElapsed = accumulatedElapsedRef.current;
@@ -565,6 +586,7 @@ export default function SessionPage() {
             window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
           }
         } else if (isClean) {
+          playStopChime();
           setSessionState("stopped");
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));

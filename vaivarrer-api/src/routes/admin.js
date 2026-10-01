@@ -1120,7 +1120,7 @@ export function adminRoutes({ db }) {
     try {
       const [rowsRes, countRes] = await Promise.all([
         db.query(
-          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao,
                   COALESCE(
                     NULLIF(s.janela_processo, 'Desconhecida'),
                     (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
@@ -1411,7 +1411,7 @@ export function adminRoutes({ db }) {
       ).catch(() => {});
 
       const s = await db.query(
-        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor,
+        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao,
                 COALESCE(
                   NULLIF(s.janela_processo, 'Desconhecida'),
                   (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),

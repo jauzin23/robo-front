@@ -55,6 +55,16 @@ import {
 
 // Interfaces
 
+export interface SessionConfig {
+  goalType?: string;
+  goalValue?: number;
+  goalTime?: string;
+  goalAction?: string;
+  emergencyKey?: string;
+  notifyDiscord?: boolean;
+  cameraSensitivity?: string;
+}
+
 interface SessaoInfo {
   id: string;
   inicio_em: string;
@@ -68,6 +78,7 @@ interface SessaoInfo {
   estado: "ativa" | "concluida";
   acoes_recolhidas?: number | null;
   acoes_restantes?: number | null;
+  configuracao?: SessionConfig | null;
 }
 
 interface SessionEvent {
@@ -160,6 +171,41 @@ function formatIsoFull(isoStr: string): string {
     return `${d.toLocaleDateString("pt-PT")} ${d.toLocaleTimeString("pt-PT")}`;
   } catch {
     return isoStr;
+  }
+}
+
+function formatGoalText(config?: SessionConfig | null): string {
+  if (!config || !config.goalType) return "Padrão";
+  switch (config.goalType) {
+    case "complete":
+      return "Concluir tudo";
+    case "stop_at_one":
+      return "Parar no 1 restante";
+    case "count":
+      return `Recolher ${config.goalValue ?? 0}`;
+    case "remaining":
+      return `Restar ${config.goalValue ?? 0}`;
+    case "time":
+      return `Até às ${config.goalTime || "--:--"}`;
+    case "none":
+      return "Sem meta definida";
+    default:
+      return config.goalType;
+  }
+}
+
+function formatActionText(action?: string): string {
+  switch (action) {
+    case "f8_quit":
+      return "F8 Quit (Fechar FiveM)";
+    case "shutdown_pc":
+      return "Desligar PC";
+    case "lock_windows":
+      return "Bloquear Windows";
+    case "stop_agent":
+      return "Parar Agente";
+    default:
+      return action ? action : "F8 Quit";
   }
 }
 
@@ -1032,6 +1078,55 @@ export default function SessaoDetalhePage() {
           </Button>
         </div>
       )}
+
+      {/* Configuração da Sessão (Condição, Ação e Parâmetros) */}
+      <div className="rounded-xl border border-border bg-card p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
+          <div className="flex items-center gap-2">
+            <CrosshairIcon className="size-4 text-primary" />
+            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Configuração da Sessão
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap text-xs">
+            <span className="text-muted-foreground">Meta:</span>
+            <Badge variant="outline" className="font-semibold text-xs border-border bg-muted/40 text-foreground">
+              {formatGoalText(sessao?.configuracao)}
+            </Badge>
+            <span className="text-muted-foreground ml-1">Ação:</span>
+            <Badge variant="secondary" className="font-semibold text-xs text-muted-foreground">
+              {formatActionText(sessao?.configuracao?.goalAction)}
+            </Badge>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 text-xs">
+          <div>
+            <span className="text-[11px] text-muted-foreground block">Condição de Paragem</span>
+            <span className="font-medium text-foreground">
+              {formatGoalText(sessao?.configuracao)}
+            </span>
+          </div>
+          <div>
+            <span className="text-[11px] text-muted-foreground block">Ação Programada</span>
+            <span className="font-medium text-foreground">
+              {formatActionText(sessao?.configuracao?.goalAction)}
+            </span>
+          </div>
+          <div>
+            <span className="text-[11px] text-muted-foreground block">Tecla de Emergência</span>
+            <span className="font-mono font-medium text-foreground">
+              {sessao?.configuracao?.emergencyKey || "Q"}
+            </span>
+          </div>
+          <div>
+            <span className="text-[11px] text-muted-foreground block">Notificação Discord</span>
+            <span className="font-medium text-foreground">
+              {sessao?.configuracao?.notifyDiscord !== false ? "Ativa" : "Desativada"}
+            </span>
+          </div>
+        </div>
+      </div>
 
       {/* 2. KPI Cards da Sessão */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
