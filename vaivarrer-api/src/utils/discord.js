@@ -35,7 +35,7 @@ export async function sendAdminAlert(title, description, fields = []) {
     const embed = new EmbedBuilder()
       .setTitle(title)
       .setDescription(description)
-      .setColor(0xff0000) // Red for alerts
+      .setColor(0xff0000)
       .setTimestamp();
 
     if (fields.length > 0) {

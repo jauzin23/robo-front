@@ -170,7 +170,7 @@ export async function sendSessionCompletionDM(discordId, {
   const durSec = (durationSec || 0) % 60;
   const durStr = `${durMin}m ${durSec}s`;
 
-  const title = isStuckOrError ? "⚠️ Sessão Interrompida (Inatividade / Bloqueado)" : "Sessão Concluída";
+  const title = isStuckOrError ? "Sessão Interrompida (Inatividade / Bloqueado)" : "Sessão Concluída";
   const desc = isStuckOrError
     ? `A sessão no servidor **${servidor || "FiveM"}** foi interrompida: ${reason || "Possivelmente fora da área de jogo ou sem alvos visíveis."}`
     : `A sessão no servidor **${servidor || "FiveM"}** foi terminada por meta atingida.`;

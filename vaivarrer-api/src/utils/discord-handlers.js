@@ -10,7 +10,7 @@ export function setupDiscordHandlers(client, { db }) {
     const hasRole = adminRoleId && interaction.member.roles.cache.has(adminRoleId);
 
     if (!isOwner && !hasRole) {
-      return interaction.reply({ content: "❌ Não tens permissão para usar este comando.", ephemeral: true });
+      return interaction.reply({ content: "Não tens permissão para usar este comando.", ephemeral: true });
     }
 
     const { commandName, options } = interaction;
@@ -20,7 +20,7 @@ export function setupDiscordHandlers(client, { db }) {
         const key = options.getString("key");
         const r = await db.query("SELECT * FROM usuarios WHERE chave = $1", [key]);
         
-        if (r.rows.length === 0) return interaction.reply("❌ Licença não encontrada.");
+        if (r.rows.length === 0) return interaction.reply("Licença não encontrada.");
         
         const user = r.rows[0];
         const embed = new EmbedBuilder()
@@ -41,18 +41,18 @@ export function setupDiscordHandlers(client, { db }) {
         const key = options.getString("key");
         const r = await db.query("UPDATE usuarios SET hwid = NULL WHERE chave = $1 RETURNING nome_utilizador", [key]);
         
-        if (r.rows.length === 0) return interaction.reply("❌ Licença não encontrada.");
+        if (r.rows.length === 0) return interaction.reply("Licença não encontrada.");
         
-        return interaction.reply(`✅ HWID resetado para o utilizador **${r.rows[0].nome_utilizador}**.`);
+        return interaction.reply(`HWID resetado para o utilizador **${r.rows[0].nome_utilizador}**.`);
       }
 
       if (commandName === "revoke") {
         const key = options.getString("key");
         const r = await db.query("DELETE FROM usuarios WHERE chave = $1 RETURNING nome_utilizador", [key]);
         
-        if (r.rows.length === 0) return interaction.reply("❌ Licença não encontrada.");
+        if (r.rows.length === 0) return interaction.reply("Licença não encontrada.");
         
-        return interaction.reply(`💀 Licença de **${r.rows[0].nome_utilizador}** foi revogada e o utilizador foi apagado.`);
+        return interaction.reply(`Licença de **${r.rows[0].nome_utilizador}** foi revogada e o utilizador foi apagado.`);
       }
 
       if (commandName === "stats") {
@@ -71,7 +71,7 @@ export function setupDiscordHandlers(client, { db }) {
       }
     } catch (err) {
       console.error("[DISCORD] Interaction error:", err);
-      return interaction.reply("❌ Ocorreu um erro ao processar o comando.");
+      return interaction.reply("Ocorreu um erro ao processar o comando.");
     }
   });
 }
