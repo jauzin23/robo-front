@@ -49,7 +49,15 @@ import {
   AlertTriangleIcon,
   SquareIcon,
   CameraIcon,
+  ChevronDownIcon,
+  ZapIcon,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import {
   SessionScreenshotDialog,
@@ -109,12 +117,16 @@ export default function SessoesPage() {
     return () => clearTimeout(timer);
   }, [globalFilter]);
 
-  async function handleStopSession(id: string) {
+  async function handleStopSession(id: string, executeAction = false) {
     try {
       setStoppingId(id);
-      const res: any = await apiPost(`/admin/sessoes/${id}/parar`);
+      const res: any = await apiPost(`/admin/sessoes/${id}/parar`, { execute_action: executeAction });
       if (res?.dispatched_realtime) {
-        toast.success("Sessão interrompida instantaneamente no cliente!");
+        toast.success(
+          executeAction
+            ? "Sessão interrompida e ação final executada no cliente!"
+            : "Sessão interrompida instantaneamente no cliente!"
+        );
       } else {
         toast.success("Comando de paragem enviado com sucesso.");
       }
@@ -154,7 +166,12 @@ export default function SessoesPage() {
       }
     } catch (err: any) {
       toast.dismiss("screenshot-req");
-      toast.error(err.message || "Erro ao obter captura de ecrã");
+      const msg = err.message || "";
+      if (msg.includes("desconect") || msg.includes("disconnect")) {
+        toast.error("Cliente offline: o bot fechou ou perdeu a ligação em tempo real.");
+      } else {
+        toast.error(msg || "Erro ao obter captura de ecrã");
+      }
     } finally {
       setTakingScreenshotId(null);
     }
@@ -449,17 +466,42 @@ export default function SessoesPage() {
                   <span>{takingScreenshotId === row.original.id ? "A capturar..." : "Print"}</span>
                 </Button>
 
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="h-7 gap-1 text-xs rounded-lg font-medium px-2 shadow-xs cursor-pointer"
-                  isDisabled={stoppingId === row.original.id}
-                  onPress={() => handleStopSession(row.original.id)}
-                  title="Parar sessão remotamente"
-                >
-                  <SquareIcon className="size-2.5 fill-current" />
-                  <span>{stoppingId === row.original.id ? "A parar..." : "Parar"}</span>
-                </Button>
+                <DropdownMenuTrigger>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="h-7 gap-1 text-xs rounded-lg font-medium px-2 shadow-xs cursor-pointer"
+                    isDisabled={stoppingId === row.original.id}
+                    title="Parar sessão remotamente"
+                  >
+                    <SquareIcon className="size-2.5 fill-current" />
+                    <span>{stoppingId === row.original.id ? "A parar..." : "Parar"}</span>
+                    <ChevronDownIcon className="size-2.5 opacity-70 ml-0.5" />
+                  </Button>
+                  <DropdownMenu className="w-60" placement="bottom end">
+                    <DropdownMenuItem onAction={() => handleStopSession(row.original.id, false)} className="cursor-pointer">
+                      <SquareIcon className="size-3 text-muted-foreground mr-2 fill-current" />
+                      <div>
+                        <div className="font-semibold text-xs">Parar Apenas Agente</div>
+                        <div className="text-[10px] text-muted-foreground">Termina o bot; mantém o jogo aberto</div>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onAction={() => handleStopSession(row.original.id, true)} variant="destructive" className="cursor-pointer">
+                      <ZapIcon className="size-3 mr-2" />
+                      <div>
+                        <div className="font-semibold text-xs">Parar e Executar Ação Final</div>
+                        <div className="text-[10px] opacity-80">
+                          {row.original.configuracao?.goalAction === "shutdown_pc"
+                            ? "Para o bot e desliga o PC"
+                            : row.original.configuracao?.goalAction === "lock_windows"
+                            ? "Para o bot e bloqueia o Windows"
+                            : "Para o bot e fecha o FiveM"}
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                  </DropdownMenu>
+                </DropdownMenuTrigger>
               </>
             )}
             <Link href={`/sessoes/${row.original.id}`}>

@@ -39,6 +39,10 @@ var (
 		Timeout:   5 * time.Second,
 		Transport: botHTTPTransport,
 	}
+	sseHTTPClient = &http.Client{
+		Timeout:   0,
+		Transport: botHTTPTransport,
+	}
 )
 
 type Service struct {
@@ -663,7 +667,7 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 		req.Header.Set("Accept", "text/event-stream")
 		req.Header.Set("User-Agent", "VaiVarrerSupervisor/2.0")
 
-		resp, err := botHTTPClient.Do(req)
+		resp, err := sseHTTPClient.Do(req)
 		if err != nil {
 			cancel()
 			select {
@@ -701,6 +705,15 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 						reason, _ := cmdMap["reason"].(string)
 						if reason == "" {
 							reason = "Sessão interrompida remotamente pelo Administrador."
+						}
+						executeAction, _ := cmdMap["execute_action"].(bool)
+						if executeAction {
+							_ = s.sendCommandToBot(map[string]any{
+								"cmd":            "ADMIN_STOP",
+								"reason":         reason,
+								"execute_action": true,
+							})
+							time.Sleep(1500 * time.Millisecond)
 						}
 						_ = resp.Body.Close()
 						cancel()

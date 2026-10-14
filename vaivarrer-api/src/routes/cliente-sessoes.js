@@ -366,7 +366,16 @@ export function clienteSessoesRoutes({ db }) {
       return res.status(400).json({ error: err.message });
     }
 
-    const { screenshot_b64, actions_done, remaining, duration_seconds, exit_action, notify_discord } = req.body || {};
+    const {
+      screenshot_b64,
+      actions_done,
+      remaining,
+      duration_seconds,
+      exit_action,
+      notify_discord,
+      status,
+      reason,
+    } = req.body || {};
 
     try {
       const sess = await db.query(
@@ -394,8 +403,10 @@ export function clienteSessoesRoutes({ db }) {
           discordId: discordId ? `${discordId.slice(0, 4)}***` : null,
           hasScreenshot: Boolean(screenshot_b64),
           actionsDone: actions_done,
+          status,
+          reason,
         },
-        "Pedido de conclusão de sessão por meta recebido",
+        "Pedido de conclusão de sessão recebido",
       );
 
       await db.query(
@@ -403,17 +414,20 @@ export function clienteSessoesRoutes({ db }) {
         [sessionId],
       );
 
+      const eventType = status === "preso" ? "BOT_STOP" : "GOAL_REACHED";
       await db.query(
         `INSERT INTO session_events (session_id, tipo, meta, ts)
          VALUES ($1, $2, $3, now())`,
         [
           sessionId,
-          "GOAL_REACHED",
+          eventType,
           JSON.stringify({
             actions_done: actions_done || 0,
             remaining: remaining ?? 0,
             exit_action: exit_action || "Paragem do Agente",
             duration_seconds: duration_seconds || 0,
+            status: status || "concluida",
+            reason: reason || (status === "preso" ? "Interrompido por inatividade / sem alvos visíveis" : "Meta alcançada"),
           }),
         ],
       ).catch((err) => console.warn("Aviso ao registar evento de meta:", err));
@@ -437,6 +451,8 @@ export function clienteSessoesRoutes({ db }) {
           durationSec: duration_seconds || 0,
           imageBuffer,
           userName: userRow.nome_utilizador,
+          status,
+          reason,
         });
       } else {
         logger.info({ sessionId }, "Notificação Discord ignorada porque notify_discord está falso");

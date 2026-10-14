@@ -156,26 +156,34 @@ export async function sendSessionCompletionDM(discordId, {
   durationSec,
   imageBuffer,
   userName,
+  status = "concluida",
+  reason = "",
 }) {
   if (!botClient) {
     logger.warn({ discordId }, "Bot Discord não inicializado ao tentar enviar conclusão de sessão");
     return false;
   }
 
+  const isStuckOrError = status === "preso" || status === "erro" || Boolean(reason && status !== "concluida");
   const cleanDiscordId = discordId ? String(discordId).trim() : null;
   const durMin = Math.floor((durationSec || 0) / 60);
   const durSec = (durationSec || 0) % 60;
   const durStr = `${durMin}m ${durSec}s`;
 
+  const title = isStuckOrError ? "⚠️ Sessão Interrompida (Inatividade / Bloqueado)" : "Sessão Concluída";
+  const desc = isStuckOrError
+    ? `A sessão no servidor **${servidor || "FiveM"}** foi interrompida: ${reason || "Possivelmente fora da área de jogo ou sem alvos visíveis."}`
+    : `A sessão no servidor **${servidor || "FiveM"}** foi terminada por meta atingida.`;
+
   const embed = new EmbedBuilder()
-    .setTitle("Sessão Concluída")
-    .setDescription(`A sessão no servidor **${servidor || "FiveM"}** foi terminada por meta atingida.`)
+    .setTitle(title)
+    .setDescription(desc)
     .addFields(
       { name: "Ações Realizadas", value: String(actionsDone ?? 0), inline: true },
       { name: "Ações Restantes", value: String(remaining ?? 0), inline: true },
       { name: "Duração Total", value: durStr, inline: true },
     )
-    .setColor(0x2b2d31)
+    .setColor(isStuckOrError ? 0xffa500 : 0x2b2d31)
     .setTimestamp();
 
   if (imageBuffer && imageBuffer.length > 0) {

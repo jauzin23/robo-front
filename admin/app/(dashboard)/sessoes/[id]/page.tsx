@@ -14,6 +14,12 @@ import {
   TimelineIndicator,
 } from "@/components/ui/timeline";
 import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import {
   ArrowLeftIcon,
   RotateCwIcon,
   Share2Icon,
@@ -343,8 +349,21 @@ export default function SessaoDetalhePage() {
   const [sessao, setSessao] = React.useState<SessaoInfo | null>(null);
   const [events, setEvents] = React.useState<SessionEvent[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
+
+  // Paginação e controlo de performance
+  const [totalEvents, setTotalEvents] = React.useState(0);
+  const [hasMoreEvents, setHasMoreEvents] = React.useState(false);
+  const PAGE_LIMIT = 300;
+
+  // Janela de renderização para poupar memória e evitar congelamento do browser
+  const [timelineVisibleCount, setTimelineVisibleCount] = React.useState(150);
+  const [tableVisibleCount, setTableVisibleCount] = React.useState(150);
+
+  // Deteção de bot preso
+  const [stuckInfo, setStuckInfo] = React.useState<{ stuck: boolean; consecutive_relocates: number; stuck_since?: string } | null>(null);
 
   // Filtros de visualização
   const [filterType, setFilterType] = React.useState<"todos" | "acoes" | "sweeps" | "alvos" | "erros">("todos");
@@ -358,28 +377,56 @@ export default function SessaoDetalhePage() {
   const [inspectEvent, setInspectEvent] = React.useState<SessionEvent | ChronoItem | null>(null);
   const [selectedErrorEvent, setSelectedErrorEvent] = React.useState<SessionEvent | null>(null);
 
-  // Carregamento de Dados
+  // Carregamento progressivo de dados
   const loadData = React.useCallback(
-    async (showToast = false) => {
+    async (showToast = false, append = false) => {
       if (!sessionId) return;
       try {
-        setLoading(true);
-        const res = await apiGet(`/admin/sessoes/${sessionId}/events`);
+        if (!append) {
+          setLoading(true);
+        } else {
+          setLoadingMore(true);
+        }
+        const offset = append ? events.length : 0;
+        const res = await apiGet(`/admin/sessoes/${sessionId}/events?limit=${PAGE_LIMIT}&offset=${offset}`);
         setSessao(res.sessao);
-        setEvents(res.events || []);
+        if (append) {
+          setEvents((prev) => [...prev, ...(res.events || [])]);
+        } else {
+          setEvents(res.events || []);
+          setTimelineVisibleCount(150);
+          setTableVisibleCount(150);
+        }
+        setTotalEvents(res.total ?? (res.events || []).length);
+        setHasMoreEvents(Boolean(res.has_more));
         if (showToast) toast.success("Telemetria da sessão atualizada.");
       } catch (err: any) {
         toast.error(err.message || "Erro ao carregar telemetria da sessão");
       } finally {
         setLoading(false);
+        setLoadingMore(false);
       }
     },
-    [sessionId],
+    [sessionId, events.length],
   );
 
   React.useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Monitorização em tempo real de estado preso (polling 15s quando ativa)
+  React.useEffect(() => {
+    if (!sessionId || sessao?.estado !== "ativa") return;
+    const checkStuck = async () => {
+      try {
+        const res = await apiGet(`/admin/sessoes/${sessionId}/stuck-check`);
+        setStuckInfo(res);
+      } catch (_) {}
+    };
+    checkStuck();
+    const interval = setInterval(checkStuck, 15_000);
+    return () => clearInterval(interval);
+  }, [sessionId, sessao?.estado]);
 
   const handleCopyLink = () => {
     if (typeof window === "undefined") return;
@@ -389,13 +436,17 @@ export default function SessaoDetalhePage() {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handleStopSession = async () => {
+  const handleStopSession = async (executeAction = false) => {
     if (!sessionId) return;
     try {
       setStopping(true);
-      const res: any = await apiPost(`/admin/sessoes/${sessionId}/parar`);
+      const res: any = await apiPost(`/admin/sessoes/${sessionId}/parar`, { execute_action: executeAction });
       if (res?.dispatched_realtime) {
-        toast.success("Sessão interrompida instantaneamente no cliente!");
+        toast.success(
+          executeAction
+            ? "Sessão interrompida e ordem de ação final enviada ao cliente!"
+            : "Sessão interrompida instantaneamente no cliente!"
+        );
       } else {
         toast.success("Comando de paragem enviado com sucesso!");
       }
@@ -434,7 +485,12 @@ export default function SessaoDetalhePage() {
       }
     } catch (err: any) {
       toast.dismiss("screenshot-req");
-      toast.error(err.message || "Erro ao obter captura de ecrã");
+      const msg = err.message || "";
+      if (msg.includes("desconect") || msg.includes("disconnect")) {
+        toast.error("Cliente offline: o bot fechou ou perdeu a ligação em tempo real.");
+      } else {
+        toast.error(msg || "Erro ao obter captura de ecrã");
+      }
     } finally {
       setTakingScreenshot(false);
     }
@@ -996,16 +1052,41 @@ export default function SessaoDetalhePage() {
                 <span>{takingScreenshot ? "A capturar..." : "Capturar Ecrã"}</span>
               </Button>
 
-              <Button
-                variant="destructive"
-                size="sm"
-                isDisabled={stopping || takingScreenshot}
-                onPress={handleStopSession}
-                className="gap-1.5 text-xs rounded-lg font-medium shadow-xs cursor-pointer"
-              >
-                <SquareIcon className="size-3.5 fill-current" />
-                <span>{stopping ? "A parar..." : "Parar Sessão"}</span>
-              </Button>
+              <DropdownMenuTrigger>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  isDisabled={stopping || takingScreenshot}
+                  className="gap-1.5 text-xs rounded-lg font-medium shadow-xs cursor-pointer"
+                >
+                  <SquareIcon className="size-3.5 fill-current" />
+                  <span>{stopping ? "A parar..." : "Parar Sessão"}</span>
+                  <ChevronDownIcon className="size-3 opacity-70 ml-0.5" />
+                </Button>
+                <DropdownMenu className="w-64" placement="bottom end">
+                  <DropdownMenuItem onAction={() => handleStopSession(false)} className="cursor-pointer">
+                    <SquareIcon className="size-3.5 text-muted-foreground mr-2 fill-current" />
+                    <div>
+                      <div className="font-semibold text-xs">Parar Apenas o Agente</div>
+                      <div className="text-[10px] text-muted-foreground">Termina o bot; mantém o jogo aberto</div>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onAction={() => handleStopSession(true)} variant="destructive" className="cursor-pointer">
+                    <ZapIcon className="size-3.5 mr-2" />
+                    <div>
+                      <div className="font-semibold text-xs">Parar e Executar Ação Final</div>
+                      <div className="text-[10px] opacity-80">
+                        {sessao?.configuracao?.goalAction === "shutdown_pc"
+                          ? "Para o bot e desliga o PC"
+                          : sessao?.configuracao?.goalAction === "lock_windows"
+                          ? "Para o bot e bloqueia o Windows"
+                          : "Para o bot e fecha o FiveM (F8 Quit)"}
+                      </div>
+                    </div>
+                  </DropdownMenuItem>
+                </DropdownMenu>
+              </DropdownMenuTrigger>
             </>
           )}
 
@@ -1039,6 +1120,40 @@ export default function SessaoDetalhePage() {
           </Button>
         </div>
       </div>
+
+      {/* Alerta de bot preso em varrimento continuo */}
+      {stuckInfo?.stuck && sessao?.estado === "ativa" && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in-0 duration-200">
+          <div className="flex items-start gap-3">
+            <AlertTriangleIcon className="size-5 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-foreground">
+                  Bot Preso / Fora da Área ({stuckInfo.consecutive_relocates} rotações 360° sem alvos)
+                </h3>
+                <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400 bg-amber-500/15 text-[10px] font-bold">
+                  Anti-Stuck
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1 font-mono">
+                O bot está em varrimento sucessivo sem encontrar alvos. O jogador pode ter saído da zona ou terminado as tarefas.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="destructive"
+              size="sm"
+              isDisabled={stopping}
+              onPress={() => handleStopSession(true)}
+              className="gap-1.5 text-xs font-semibold cursor-pointer shadow-xs"
+            >
+              <SquareIcon className="size-3.5 fill-current" />
+              Parar e Executar Ação Final
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Aviso de Erro / Crash */}
       {(stats.crashesCount > 0 || stats.errorsCount > 0) && (
@@ -1293,7 +1408,7 @@ export default function SessaoDetalhePage() {
           </div>
         ) : (
           <Timeline orientation="vertical" className="max-w-3xl">
-            {filteredChronoItems.map((item, idx) => {
+            {filteredChronoItems.slice(0, timelineVisibleCount).map((item, idx) => {
               const isSweep = item.kind === "SWEEP_GROUP";
               const isSessionStart = item.tipo === "SESSION_START";
               const isBotStart = item.tipo === "BOT_START";
@@ -1581,6 +1696,55 @@ export default function SessaoDetalhePage() {
             })}
           </Timeline>
         )}
+
+        {filteredChronoItems.length > timelineVisibleCount && (
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 border-t mt-4">
+            <p className="text-xs text-muted-foreground font-mono">
+              A exibir {timelineVisibleCount} de {filteredChronoItems.length} eventos agrupados carregados.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onPress={() => setTimelineVisibleCount((prev) => prev + 150)}
+                className="text-xs cursor-pointer"
+              >
+                Mostrar mais 150
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onPress={() => setTimelineVisibleCount(filteredChronoItems.length)}
+                className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Mostrar todos ({filteredChronoItems.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {hasMoreEvents && (
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t mt-4 bg-muted/10 p-3 rounded-lg border">
+            <div>
+              <p className="text-xs font-semibold text-foreground">
+                Existem mais eventos na base de dados ({totalEvents - events.length} não descarregados)
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                O carregamento em blocos protege a memória RAM e previne lentidão no navegador.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              isDisabled={loadingMore}
+              onPress={() => loadData(false, true)}
+              className="gap-2 text-xs font-medium cursor-pointer shrink-0"
+            >
+              <RotateCwIcon className={`size-3.5 ${loadingMore ? "animate-spin text-primary" : ""}`} />
+              <span>{loadingMore ? "A carregar telemetria..." : `Descarregar mais ${PAGE_LIMIT} eventos`}</span>
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* 5. Tabela de Logs / Registo Cronológico de Telemetria */}
@@ -1646,7 +1810,7 @@ export default function SessaoDetalhePage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredChronoItems.map((row) => {
+                  filteredChronoItems.slice(0, tableVisibleCount).map((row) => {
                     const isSweep = row.kind === "SWEEP_GROUP";
                     const isCrash = row.tipo.includes("CRASH");
                     const isError = row.tipo.includes("ERROR");
@@ -1774,7 +1938,7 @@ export default function SessaoDetalhePage() {
                     </td>
                   </tr>
                 ) : (
-                  events.map((ev, i) => {
+                  events.slice(0, tableVisibleCount).map((ev, i) => {
                     const evMs = new Date(ev.ts).getTime();
                     const startMs = sessao ? new Date(sessao.inicio_em).getTime() : evMs;
                     const relSec = Math.max(0, (evMs - startMs) / 1000);
@@ -1820,6 +1984,33 @@ export default function SessaoDetalhePage() {
             </tbody>
           </table>
         </div>
+
+        {((tableGroupedMode && filteredChronoItems.length > tableVisibleCount) ||
+          (!tableGroupedMode && events.length > tableVisibleCount)) && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t text-xs text-muted-foreground">
+            <span className="font-mono">
+              A exibir {tableVisibleCount} de {tableGroupedMode ? filteredChronoItems.length : events.length} registos carregados.
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="xs"
+                onPress={() => setTableVisibleCount((prev) => prev + 150)}
+                className="cursor-pointer"
+              >
+                Mostrar mais 150 registos
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                onPress={() => setTableVisibleCount(tableGroupedMode ? filteredChronoItems.length : events.length)}
+                className="cursor-pointer"
+              >
+                Mostrar todos ({tableGroupedMode ? filteredChronoItems.length : events.length})
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* MODAL DE INSPEÇÃO JSON (Clean & Crisp) */}

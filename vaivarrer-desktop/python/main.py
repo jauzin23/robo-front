@@ -1134,6 +1134,8 @@ def send_session_conclusion(
     duration_seconds: int,
     goal_action: str,
     notify_discord: bool,
+    status: str = "concluida",
+    reason: str = "",
 ):
     """
     Comunica a conclusão da sessão à API e envia resumo para o Discord.
@@ -1157,6 +1159,8 @@ def send_session_conclusion(
                 "duration_seconds": duration_seconds,
                 "exit_action": goal_action,
                 "notify_discord": notify_discord,
+                "status": status,
+                "reason": reason,
             }
             req = urllib.request.Request(
                 conclude_url,
@@ -1263,6 +1267,20 @@ def start_stdin_command_listener(session_data: Optional[Dict[str, Any]] = None):
                             daemon=True,
                             name="screenshot_worker",
                         ).start()
+                elif cmd_type == "ADMIN_STOP":
+                    execute_action = bool(cmd_obj.get("execute_action", False))
+                    reason = cmd_obj.get("reason", "Interrompido remotamente pelo Administrador")
+                    log.info("[ADMIN_STOP] Ordem recebida via stdin (execute_action=%s): %s", execute_action, reason)
+                    stop_inputs_event.set()
+                    bot_active.clear()
+                    is_sprinting.clear()
+                    release_all_keys()
+                    if execute_action:
+                        user_settings = (session_data or {}).get("user_settings") or {}
+                        goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+                        execute_system_exit_action(goal_action)
+                    shutdown_event.set()
+                    break
             except Exception as e:
                 log.warning("[COMMAND_ERROR] Erro ao ler comando do stdin: %s", e)
 
@@ -2253,11 +2271,12 @@ def inference_thread(model):
             time.sleep(0.01)
 
 
-def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] = None):
+def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] = None, session_data: Optional[Dict[str, Any]] = None):
     state = "SEARCHING"
     search_step_index = 0
     clean_frames_count = 0
     coast_start_time = 0.0
+    control_start_time = time.perf_counter()
     relocate_count = 0
     MAX_RELOCATIONS = 30  # 30 × ~26s por ciclo completo ≈ ~13 min máximo sem encontrar alvo
     sprinting_active = False
@@ -2497,9 +2516,22 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                             if relocate_count >= MAX_RELOCATIONS:
                                 log.warning(
                                     "[ANTI-LOOP] %d reposicionamentos consecutivos sem alvo. "
-                                    "Jogador provavelmente fora da zona de jogo. A parar o agente.",
+                                    "Jogador provavelmente fora da zona de jogo. A parar o agente e executar acao final...",
                                     relocate_count,
                                 )
+                                global _global_stop_reason
+                                _global_stop_reason = "TIMEOUT_MAX_RELOCATIONS"
+                                stop_inputs_event.set()
+                                bot_active.clear()
+                                is_sprinting.clear()
+                                release_all_keys()
+
+                                while not move_queue.empty():
+                                    try:
+                                        move_queue.get_nowait()
+                                    except Exception:
+                                        break
+
                                 emit_event_sync("TIMEOUT", {
                                     "reason": "max_relocations_exceeded",
                                     "relocations": relocate_count,
@@ -2508,12 +2540,45 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                                         "O jogador pode estar fora da área de jogo."
                                     ),
                                 })
-                                global _global_stop_reason
-                                _global_stop_reason = "TIMEOUT_MAX_RELOCATIONS"
-                                stop_inputs_event.set()
-                                bot_active.clear()
-                                is_sprinting.clear()
-                                release_all_keys()
+
+                                # Capturar screenshot para envio no resumo e Discord
+                                screenshot_b64 = None
+                                frame_for_shot = shared_ocr_state.get("latest_frame")
+                                user_settings = (session_data or {}).get("user_settings") or {}
+                                notify_discord = bool(user_settings.get("notifyDiscord", True))
+                                goal_action = user_settings.get("goalAction") or user_settings.get("goal_action") or "f8_quit"
+                                if goal_action in ("close_game", "suspend_pc"):
+                                    goal_action = "f8_quit"
+
+                                if frame_for_shot is not None:
+                                    try:
+                                        success, buffer = cv2.imencode(".jpg", frame_for_shot, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                                        if success:
+                                            screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
+                                    except Exception as e:
+                                        log.error("[STUCK_ERROR] Falha ao codificar printscreen: %s", e)
+
+                                initial_act = shared_ocr_state.get("initial_actions")
+                                last_act = shared_ocr_state.get("last_actions")
+                                actions_done = 0
+                                if initial_act is not None and last_act is not None:
+                                    actions_done = max(0, initial_act - last_act)
+                                rem_val = last_act if last_act is not None else 0
+
+                                send_session_conclusion(
+                                    session_data=session_data,
+                                    screenshot_b64=screenshot_b64,
+                                    actions_done=actions_done,
+                                    remaining=rem_val,
+                                    duration_seconds=int(time.perf_counter() - control_start_time),
+                                    goal_action=goal_action,
+                                    notify_discord=notify_discord,
+                                    status="preso",
+                                    reason=f"Interrompido por inatividade / sem alvos visíveis após {relocate_count} rotações.",
+                                )
+
+                                evict_resources_from_ram()
+                                execute_system_exit_action(goal_action)
                                 shutdown_event.set()
                                 break
 
@@ -2824,7 +2889,7 @@ def main():
     threads = [
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
-        threading.Thread(target=control_thread, args=(target_window, calib), daemon=True, name="control"),
+        threading.Thread(target=control_thread, args=(target_window, calib, session_data), daemon=True, name="control"),
         threading.Thread(target=mouse_move_thread, daemon=True, name="mouse"),
         threading.Thread(target=spam_e_key, daemon=True, name="spam_e"),
         threading.Thread(target=spam_space_key, daemon=True, name="spam_space"),

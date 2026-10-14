@@ -1251,9 +1251,10 @@ export function adminRoutes({ db }) {
   // POST /admin/sessoes/:id/parar - Parar sessão ativa imediatamente a partir do Admin
   router.post("/sessoes/:id/parar", async (req, res) => {
     const { id } = req.params;
+    const execute_action = Boolean(req.body?.execute_action);
     try {
       const sessaoRes = await db.query(
-        `SELECT id, id_utilizador, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
+        `SELECT id, id_utilizador, fim_em, configuracao FROM sessoes WHERE id = $1 LIMIT 1`,
         [id],
       );
       if (sessaoRes.rowCount === 0) {
@@ -1266,14 +1267,19 @@ export function adminRoutes({ db }) {
         [agora, id],
       );
 
+      const reason = execute_action
+        ? "Sessão interrompida remotamente pelo Administrador (com execução de ação final)"
+        : "Sessão interrompida remotamente pelo Administrador";
+
       await db.query(
         `INSERT INTO session_events (session_id, tipo, meta, ts)
          VALUES ($1, 'ADMIN_STOP', $2, $3)`,
         [
           id,
           JSON.stringify({
-            reason: "Sessão interrompida remotamente pelo Administrador",
+            reason,
             stopped_by: "admin-web",
+            execute_action,
             timestamp: agora.toISOString(),
           }),
           agora,
@@ -1284,19 +1290,28 @@ export function adminRoutes({ db }) {
         await db.query(
           `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
            VALUES ($1, 'admin-web', 'PARAR_SESSAO', $2)`,
-          [sessaoRes.rows[0].id_utilizador, JSON.stringify({ session_id: id })],
+          [sessaoRes.rows[0].id_utilizador, JSON.stringify({ session_id: id, execute_action })],
         );
       } catch (_) {}
 
       // Notificar imediatamente o cliente conectado via SSE (< 10ms)
       const dispatched = sessionEventsBus.dispatchSessionCommand(id, {
         type: "ADMIN_STOP",
-        reason: "Sessão interrompida remotamente pelo Administrador",
+        reason,
+        execute_action,
         stopped_by: "admin-web",
         timestamp: agora.toISOString(),
       });
 
-      return res.json({ ok: true, id, dispatched_realtime: dispatched, message: "Sessão parada com sucesso" });
+      return res.json({
+        ok: true,
+        id,
+        execute_action,
+        dispatched_realtime: dispatched,
+        message: execute_action
+          ? "Sessão parada e comando de ação final enviado ao cliente com sucesso"
+          : "Sessão parada com sucesso",
+      });
     } catch (err) {
       console.error("Erro ao parar sessão pelo admin:", err);
       return res.status(500).json({ error: "Erro interno ao parar sessão" });
@@ -1358,8 +1373,12 @@ export function adminRoutes({ db }) {
     } catch (err) {
       console.error("Erro ao solicitar screenshot pelo admin:", err);
       const isTimeout = err?.message?.includes("Timeout") || err?.message?.includes("tempo");
-      return res.status(isTimeout ? 504 : 500).json({
-        error: err.message || "Erro ao obter captura de ecrã",
+      const isDisconnect = err?.message?.includes("desconect") || err?.message?.includes("disconnect");
+      const statusCode = isTimeout ? 504 : isDisconnect ? 503 : 500;
+      return res.status(statusCode).json({
+        error: isDisconnect
+          ? "O cliente desconectou-se ou o bot foi fechado antes de responder."
+          : (err.message || "Erro ao obter captura de ecrã"),
       });
     }
   });
@@ -1395,6 +1414,9 @@ export function adminRoutes({ db }) {
   // GET /admin/sessoes/:id/events - Obter timeline e telemetria de eventos da sessão
   router.get("/sessoes/:id/events", async (req, res) => {
     const { id } = req.params;
+    const limit = req.query.limit ? Math.min(Math.max(parseInt(req.query.limit, 10) || 300, 1), 1000) : null;
+    const offset = req.query.offset ? Math.max(parseInt(req.query.offset, 10) || 0, 0) : 0;
+
     try {
       // Auto-fechar se estiver órfã ou contiver evento de erro fatal/crash/stop
       await db.query(
@@ -1458,22 +1480,73 @@ export function adminRoutes({ db }) {
         return res.status(404).json({ error: "Sessão não encontrada" });
       }
 
-      const ev = await db.query(
-        `SELECT id, session_id, tipo, ts, meta
-         FROM session_events
-         WHERE session_id = $1
-         ORDER BY ts ASC`,
-        [id],
-      );
+      let evQuery = `SELECT id, session_id, tipo, ts, meta FROM session_events WHERE session_id = $1 ORDER BY ts ASC`;
+      const queryParams = [id];
+
+      if (limit !== null) {
+        evQuery += ` LIMIT $2 OFFSET $3`;
+        queryParams.push(limit, offset);
+      }
+
+      const ev = await db.query(evQuery, queryParams);
+
+      let totalEvents = ev.rowCount;
+      let hasMore = false;
+
+      if (limit !== null) {
+        const countRes = await db.query(
+          `SELECT COUNT(*)::int AS total FROM session_events WHERE session_id = $1`,
+          [id],
+        );
+        totalEvents = countRes.rows[0]?.total || 0;
+        hasMore = offset + ev.rowCount < totalEvents;
+      }
 
       return res.json({
         sessao: s.rows[0],
         events: ev.rows,
-        total: ev.rowCount,
+        total: totalEvents,
+        has_more: hasMore,
       });
     } catch (err) {
       console.error("Erro ao obter eventos da sessao:", err);
       return res.status(500).json({ error: "Erro interno ao carregar eventos da sessão" });
+    }
+  });
+
+  // GET /admin/sessoes/:id/stuck-check - Deteção de bot preso em rotações contínuas
+  router.get("/sessoes/:id/stuck-check", async (req, res) => {
+    const { id } = req.params;
+    try {
+      const r = await db.query(
+        `SELECT tipo, ts, meta FROM session_events
+         WHERE session_id = $1
+         ORDER BY ts DESC
+         LIMIT 60`,
+        [id],
+      );
+
+      let consecutiveRelocates = 0;
+      let firstRelocateTs = null;
+
+      for (const ev of r.rows) {
+        if (ev.tipo === "SWEEP_RELOCATE") {
+          consecutiveRelocates++;
+          firstRelocateTs = ev.ts;
+        } else if (ev.tipo === "TARGET_LOCKED") {
+          break;
+        }
+      }
+
+      const stuck = consecutiveRelocates >= 10;
+      return res.json({
+        stuck,
+        consecutive_relocates: consecutiveRelocates,
+        stuck_since: firstRelocateTs,
+      });
+    } catch (err) {
+      console.error("Erro ao verificar estado preso da sessão:", err);
+      return res.status(500).json({ error: "Erro ao verificar estado" });
     }
   });
 
