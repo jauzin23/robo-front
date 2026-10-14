@@ -2258,6 +2258,8 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
     search_step_index = 0
     clean_frames_count = 0
     coast_start_time = 0.0
+    relocate_count = 0
+    MAX_RELOCATIONS = 30  # 30 × ~26s por ciclo completo ≈ ~13 min máximo sem encontrar alvo
     sprinting_active = False
     last_aim_log_time = 0.0
     last_focus_check_time = 0.0
@@ -2374,6 +2376,7 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                 if state != "TRACKING":
                     state = "TRACKING"
                     search_step_index = 0
+                    relocate_count = 0  # Alvo encontrado — reset do contador de reposicionamento
 
                     # Flush de sweeps pendentes na queue — elimina flicks ao entrar em TRACKING
                     flushed = 0
@@ -2479,8 +2482,41 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                         time.sleep(INTER_SWEEP_PAUSE)
 
                         if search_step_index == 0:
-                            log.info("[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área...")
-                            emit_event("SWEEP_RELOCATE", {})
+                            relocate_count += 1
+                            log.info(
+                                "[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área... (tentativa %d/%d)",
+                                relocate_count, MAX_RELOCATIONS,
+                            )
+                            emit_event("SWEEP_RELOCATE", {"count": relocate_count, "max": MAX_RELOCATIONS})
+
+                            # ── Guarda anti-loop infinito ──────────────────────────────────────────
+                            # Se o bot fez MAX_RELOCATIONS 360° completos sem encontrar nenhum alvo,
+                            # significa que o utilizador saiu da área de jogo (fora do jail/mapa)
+                            # ou o modelo não consegue detetar os objetos nesta localização.
+                            # Parar imediatamente para evitar ban por movimento suspeito contínuo.
+                            if relocate_count >= MAX_RELOCATIONS:
+                                log.warning(
+                                    "[ANTI-LOOP] %d reposicionamentos consecutivos sem alvo. "
+                                    "Jogador provavelmente fora da zona de jogo. A parar o agente.",
+                                    relocate_count,
+                                )
+                                emit_event_sync("TIMEOUT", {
+                                    "reason": "max_relocations_exceeded",
+                                    "relocations": relocate_count,
+                                    "friendly_error": (
+                                        f"Bot parado após {relocate_count} rotações 360° sem encontrar alvos. "
+                                        "O jogador pode estar fora da área de jogo."
+                                    ),
+                                })
+                                global _global_stop_reason
+                                _global_stop_reason = "TIMEOUT_MAX_RELOCATIONS"
+                                stop_inputs_event.set()
+                                bot_active.clear()
+                                is_sprinting.clear()
+                                release_all_keys()
+                                shutdown_event.set()
+                                break
+
                             # Avança sem ativar bot_active/is_sprinting — garante que spam_space_key
                             # não dispara um salto enquanto apenas a reposicionar (sem alvo confirmado)
                             send_keyboard(SCANCODE_W, is_release=False)
