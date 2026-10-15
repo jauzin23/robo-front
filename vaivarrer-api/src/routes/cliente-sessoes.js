@@ -309,9 +309,14 @@ export function clienteSessoesRoutes({ db }) {
       return res.status(400).json({ error: err.message });
     }
 
-    const { requestId, screenshot_b64, width, height } = req.body || {};
+    const { requestId, screenshot_b64, width, height, error: clientError } = req.body || {};
     if (!requestId || typeof requestId !== "string") {
       return res.status(400).json({ error: "requestId é obrigatório" });
+    }
+
+    if (clientError) {
+      sessionEventsBus.resolveScreenshotRequest(requestId, { error: String(clientError) });
+      return res.json({ ok: false, delivered: true, error: clientError });
     }
 
     if (!screenshot_b64 || typeof screenshot_b64 !== "string") {

@@ -722,10 +722,12 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 					} else if cmdType == "TAKE_SCREENSHOT" {
 						reqId, _ := cmdMap["requestId"].(string)
 						if reqId != "" {
-							_ = s.sendCommandToBot(map[string]any{
+							if err := s.sendCommandToBot(map[string]any{
 								"cmd":       "TAKE_SCREENSHOT",
 								"requestId": reqId,
-							})
+							}); err != nil {
+								s.emit("bot:error", fmt.Sprintf("[SCREENSHOT] Falha ao encaminhar pedido ao bot: %v", err))
+							}
 						}
 					}
 				}

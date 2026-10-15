@@ -1341,7 +1341,7 @@ export function adminRoutes({ db }) {
       }
 
       const requestId = randomUUID();
-      const screenshotPromise = sessionEventsBus.registerScreenshotRequest(requestId, id, 10000);
+      const screenshotPromise = sessionEventsBus.registerScreenshotRequest(requestId, id, 25000);
 
       const dispatched = sessionEventsBus.dispatchSessionCommand(id, {
         type: "TAKE_SCREENSHOT",
@@ -1378,6 +1378,8 @@ export function adminRoutes({ db }) {
       return res.status(statusCode).json({
         error: isDisconnect
           ? "O cliente desconectou-se ou o bot foi fechado antes de responder."
+          : isTimeout
+          ? "Tempo limite excedido: O bot do cliente demorou mais de 25s a responder. Verifique se o bot está ativo e se a rede tem ligação estável."
           : (err.message || "Erro ao obter captura de ecrã"),
       });
     }

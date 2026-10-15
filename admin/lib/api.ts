@@ -53,12 +53,23 @@ export function setManualApiUrl(url: string | null) {
   }
 }
 
+async function extractErrorMessage(res: Response): Promise<string> {
+  const errText = await res.text();
+  if (!errText) return `Erro HTTP ${res.status}`;
+  try {
+    const parsed = JSON.parse(errText);
+    if (parsed.error && typeof parsed.error === "string") return parsed.error;
+    if (parsed.message && typeof parsed.message === "string") return parsed.message;
+  } catch {}
+  return errText;
+}
+
 export async function apiGet(path: string) {
   const baseUrl = getApiUrl();
   const res = await fetch(`${baseUrl}${path}`, { cache: "no-store" });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `Erro HTTP ${res.status}`);
+    const errorMsg = await extractErrorMessage(res);
+    throw new Error(errorMsg);
   }
   return res.json();
 }
@@ -71,8 +82,8 @@ export async function apiPost(path: string, body?: unknown) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `Erro HTTP ${res.status}`);
+    const errorMsg = await extractErrorMessage(res);
+    throw new Error(errorMsg);
   }
   return res.json();
 }
@@ -81,8 +92,8 @@ export async function apiDelete(path: string) {
   const baseUrl = getApiUrl();
   const res = await fetch(`${baseUrl}${path}`, { method: "DELETE" });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `Erro HTTP ${res.status}`);
+    const errorMsg = await extractErrorMessage(res);
+    throw new Error(errorMsg);
   }
   return res.json();
 }
@@ -95,8 +106,8 @@ export async function apiPatch(path: string, body?: unknown) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `Erro HTTP ${res.status}`);
+    const errorMsg = await extractErrorMessage(res);
+    throw new Error(errorMsg);
   }
   return res.json();
 }

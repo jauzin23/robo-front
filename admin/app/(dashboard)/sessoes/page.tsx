@@ -167,7 +167,9 @@ export default function SessoesPage() {
     } catch (err: any) {
       toast.dismiss("screenshot-req");
       const msg = err.message || "";
-      if (msg.includes("desconect") || msg.includes("disconnect")) {
+      if (msg.includes("504") || msg.toLowerCase().includes("timeout") || msg.toLowerCase().includes("tempo limite")) {
+        toast.error("Tempo limite excedido: o bot do cliente demorou a responder ao pedido.");
+      } else if (msg.includes("desconect") || msg.includes("disconnect")) {
         toast.error("Cliente offline: o bot fechou ou perdeu a ligação em tempo real.");
       } else {
         toast.error(msg || "Erro ao obter captura de ecrã");

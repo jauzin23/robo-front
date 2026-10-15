@@ -92,6 +92,9 @@ class SessionEventsBus extends EventEmitter {
         ts: new Date().toISOString(),
       });
       entry.res.write(`data: ${payload}\n\n`);
+      if (typeof entry.res.flush === "function") {
+        entry.res.flush();
+      }
 
       // Se for uma paragem administrativa, fechar o stream após a entrega
       if (command.type === "ADMIN_STOP" || command.type === "STOP") {
@@ -123,11 +126,11 @@ class SessionEventsBus extends EventEmitter {
    * @param {number} [timeoutMs]
    * @returns {Promise<object>}
    */
-  registerScreenshotRequest(requestId, sessionId, timeoutMs = 10000) {
+  registerScreenshotRequest(requestId, sessionId, timeoutMs = 25000) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingScreenshotRequests.delete(requestId);
-        reject(new Error("Timeout: O cliente demorou mais de 10s a responder"));
+        reject(new Error("Timeout: O cliente demorou mais de 25s a responder"));
       }, timeoutMs);
 
       this.pendingScreenshotRequests.set(requestId, {
@@ -152,6 +155,11 @@ class SessionEventsBus extends EventEmitter {
 
     clearTimeout(entry.timer);
     this.pendingScreenshotRequests.delete(requestId);
+
+    if (data?.error) {
+      entry.reject(new Error(data.error));
+      return true;
+    }
 
     const durationMs = Date.now() - entry.startTs;
     entry.resolve({ ...data, duration_ms: durationMs });
