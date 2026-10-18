@@ -168,11 +168,15 @@ export function clienteSessoesRoutes({ db }) {
         return res.status(403).json({ error: "proibido" });
       }
 
-      // Configuração de cabeçalhos SSE
+      // Configuração de cabeçalhos SSE com bypass estrito de buffering Cloudflare/Proxies
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
       res.setHeader("X-Accel-Buffering", "no");
+      res.setHeader("Content-Encoding", "none");
+      if (res.socket && typeof res.socket.setNoDelay === "function") {
+        res.socket.setNoDelay(true);
+      }
       res.flushHeaders?.();
 
       // Se a sessão já estava terminada por ordem administrativa ou fechada

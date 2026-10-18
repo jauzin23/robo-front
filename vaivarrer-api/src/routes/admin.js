@@ -1340,6 +1340,13 @@ export function adminRoutes({ db }) {
         });
       }
 
+      // Cancelar qualquer pedido anterior pendente para esta sessão para evitar concorrência/timeouts fantasmas
+      for (const [existingReqId, existingReq] of sessionEventsBus.pendingScreenshotRequests.entries()) {
+        if (existingReq.sessionId === id) {
+          sessionEventsBus.cancelScreenshotRequest(existingReqId, "Substituído por novo pedido");
+        }
+      }
+
       const requestId = randomUUID();
       const screenshotPromise = sessionEventsBus.registerScreenshotRequest(requestId, id, 25000);
 
@@ -1350,6 +1357,7 @@ export function adminRoutes({ db }) {
       });
 
       if (!dispatched) {
+        sessionEventsBus.cancelScreenshotRequest(requestId, "Falha ao despachar comando para o cliente");
         return res.status(400).json({ error: "Falha ao despachar comando para o cliente" });
       }
 

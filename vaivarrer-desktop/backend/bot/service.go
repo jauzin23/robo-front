@@ -32,7 +32,7 @@ var (
 		IdleConnTimeout:     90 * time.Second,
 	}
 	botHTTPClient = &http.Client{
-		Timeout:   60 * time.Second,
+		Timeout:   180 * time.Second,
 		Transport: botHTTPTransport,
 	}
 	fastHTTPClient = &http.Client{
@@ -722,6 +722,7 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 					} else if cmdType == "TAKE_SCREENSHOT" {
 						reqId, _ := cmdMap["requestId"].(string)
 						if reqId != "" {
+							s.emit("bot:log", "[SCREENSHOT] Ordem remota de captura recebida do painel admin")
 							if err := s.sendCommandToBot(map[string]any{
 								"cmd":       "TAKE_SCREENSHOT",
 								"requestId": reqId,

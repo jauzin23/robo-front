@@ -1216,7 +1216,9 @@ def handle_take_screenshot(request_id: str, session_data: Optional[Dict[str, Any
     Captura e codifica em JPEG otimizado o frame atual em memoria e despacha para a API.
     Reutiliza o frame em memoria do capture_thread com resolucao controlada para upload rapido.
     """
+    t_start = time.time()
     try:
+        log.info("[SCREENSHOT] Pedido %s recebido, a processar captura...", request_id[:8])
         frame = shared_ocr_state.get("latest_frame")
         if frame is None:
             with mss.mss() as sct:
@@ -1236,8 +1238,8 @@ def handle_take_screenshot(request_id: str, session_data: Optional[Dict[str, Any
         else:
             frame_to_encode = frame
 
-        # Qualidade 65 mantem legibilidade total no admin e reduz o payload base64 em ~85%
-        success, buffer = cv2.imencode(".jpg", frame_to_encode, [cv2.IMWRITE_JPEG_QUALITY, 65])
+        # Qualidade 60 mantem legibilidade total no admin e reduz o payload base64 para ~80-120KB
+        success, buffer = cv2.imencode(".jpg", frame_to_encode, [cv2.IMWRITE_JPEG_QUALITY, 60])
         if not success:
             log.error("[SCREENSHOT_ERROR] Falha na compressao JPEG do frame")
             _notify_screenshot_error(request_id, "Falha na compressao JPEG do frame", session_data)
@@ -1272,8 +1274,21 @@ def handle_take_screenshot(request_id: str, session_data: Optional[Dict[str, Any
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=20.0) as resp:
-            log.info("[SCREENSHOT] Captura de ecra enviada com sucesso (HTTP %d)", resp.getcode())
+
+        sent = False
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(req, timeout=12.0) as resp:
+                    dur = time.time() - t_start
+                    log.info("[SCREENSHOT] Captura enviada com sucesso em %.2fs (HTTP %d)", dur, resp.getcode())
+                    sent = True
+                    break
+            except Exception as send_err:
+                if attempt == 0:
+                    log.warning("[SCREENSHOT] Tentativa 1 falhou: %s - a tentar novamente...", send_err)
+                    time.sleep(0.5)
+                else:
+                    raise send_err
     except Exception as e:
         log.error("[SCREENSHOT_ERROR] Falha ao processar ou enviar captura de ecra: %s", e)
         _notify_screenshot_error(request_id, f"Falha no cliente: {e}", session_data)

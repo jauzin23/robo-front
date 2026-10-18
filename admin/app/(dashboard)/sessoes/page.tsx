@@ -144,6 +144,7 @@ export default function SessoesPage() {
   const [selectedScreenshotSessionId, setSelectedScreenshotSessionId] = React.useState<string>("");
 
   async function handleTakeScreenshot(id: string, windowTitle?: string) {
+    if (takingScreenshotId) return;
     try {
       setTakingScreenshotId(id);
       setSelectedScreenshotSessionId(id);

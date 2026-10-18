@@ -19,9 +19,11 @@ class SessionEventsBus extends EventEmitter {
     // Se já existia um stream para esta sessão, encerrar o anterior de forma limpa
     this.unregisterSessionStream(sessionId);
 
-    // Enviar evento inicial de confirmação de ligação
+    // Enviar evento inicial de confirmação de ligação com padding para desativar buffer Cloudflare
     try {
-      res.write(`data: ${JSON.stringify({ type: "CONNECTED", sessionId, ts: new Date().toISOString() })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: "CONNECTED", sessionId, ts: new Date().toISOString() })}\n\n: ${" ".repeat(2048)}\n\n`);
+      if (typeof res.flush === "function") res.flush();
+      if (res.socket && typeof res.socket.uncork === "function") res.socket.uncork();
     } catch (_) {}
 
     // Manter a ligação viva com PING a cada 15 segundos (previne timeouts de proxies/firewalls/Nginx)
@@ -91,9 +93,12 @@ class SessionEventsBus extends EventEmitter {
         ...command,
         ts: new Date().toISOString(),
       });
-      entry.res.write(`data: ${payload}\n\n`);
+      entry.res.write(`data: ${payload}\n\n: ${" ".repeat(2048)}\n\n`);
       if (typeof entry.res.flush === "function") {
         entry.res.flush();
+      }
+      if (entry.res.socket && typeof entry.res.socket.uncork === "function") {
+        entry.res.socket.uncork();
       }
 
       // Se for uma paragem administrativa, fechar o stream após a entrega
@@ -163,6 +168,22 @@ class SessionEventsBus extends EventEmitter {
 
     const durationMs = Date.now() - entry.startTs;
     entry.resolve({ ...data, duration_ms: durationMs });
+    return true;
+  }
+
+  /**
+   * Cancela explicitamente um pedido de screenshot pendente.
+   * @param {string} requestId
+   * @param {string} [reason]
+   * @returns {boolean}
+   */
+  cancelScreenshotRequest(requestId, reason = "Pedido cancelado") {
+    const entry = this.pendingScreenshotRequests.get(requestId);
+    if (!entry) return false;
+
+    clearTimeout(entry.timer);
+    this.pendingScreenshotRequests.delete(requestId);
+    entry.reject(new Error(reason));
     return true;
   }
 }
