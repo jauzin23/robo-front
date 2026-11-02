@@ -62,6 +62,90 @@ export function adminRoutes({ db }) {
   const router = Router();
 
   // ══════════════════════════════════════════════════════════════════════════
+  // DASHBOARD & ESTATÍSTICAS UNIFICADAS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  // GET /admin/stats/dashboard - Resumo global unificado do painel de administração
+  router.get("/stats/dashboard", async (req, res) => {
+    void autoCloseStaleSessions();
+
+    try {
+      const [licRes, srvRes, sessRes, cocosRes] = await Promise.all([
+        db.query(`
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE chave_tipo = 'vitalicio' OR (chave_expira_em IS NOT NULL AND chave_expira_em > now()))::int AS ativas
+          FROM usuarios
+        `),
+        db.query(`
+          SELECT
+            (SELECT COUNT(*)::int FROM gta_servers) AS servidores_total,
+            (SELECT COUNT(*)::int FROM server_bots) AS modelos_total
+        `),
+        db.query(`
+          SELECT
+            COUNT(s.id)::int AS sessoes_total,
+            COUNT(s.id) FILTER (
+              WHERE s.fim_em IS NULL 
+              AND NOT EXISTS (
+                SELECT 1 FROM session_events se
+                WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
+              )
+              AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
+            )::int AS sessoes_ativas,
+            COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int), 0)::int AS tempo_total_segundos
+          FROM sessoes s
+        `),
+        db.query(`
+          WITH sessoes_com_cocos AS (
+            SELECT
+              s.id,
+              s.inicio_em,
+              COALESCE(
+                (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
+                (
+                  SELECT GREATEST(
+                    0,
+                    (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
+                    -
+                    (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
+                  )
+                ),
+                0
+              ) AS cocos
+            FROM sessoes s
+          )
+          SELECT
+            COALESCE(SUM(cocos), 0)::int AS cocos_totais,
+            COALESCE(SUM(cocos) FILTER (WHERE inicio_em >= now() - INTERVAL '7 days'), 0)::int AS cocos_semana,
+            COALESCE(ROUND(AVG(cocos), 1), 0)::float AS media_cocos_per_sessao
+          FROM sessoes_com_cocos
+        `),
+      ]);
+
+      const lic = licRes.rows[0] || { total: 0, ativas: 0 };
+      const srv = srvRes.rows[0] || { servidores_total: 0, modelos_total: 0 };
+      const sess = sessRes.rows[0] || { sessoes_total: 0, sessoes_ativas: 0, tempo_total_segundos: 0 };
+      const cocos = cocosRes.rows[0] || { cocos_totais: 0, cocos_semana: 0, media_cocos_per_sessao: 0 };
+
+      return res.json({
+        licencasTotal: lic.total ?? 0,
+        licencasAtivas: lic.ativas ?? 0,
+        sessoesAtivas: sess.sessoes_ativas ?? 0,
+        servidoresTotal: srv.servidores_total ?? 0,
+        modelosTotal: srv.modelos_total ?? 0,
+        cocosTotais: cocos.cocos_totais ?? 0,
+        cocosSemana: cocos.cocos_semana ?? 0,
+        mediaCocosPerSessao: Number(cocos.media_cocos_per_sessao ?? 0),
+        tempoTotalSegundos: sess.tempo_total_segundos ?? 0,
+      });
+    } catch (err) {
+      console.error("Erro ao obter estatísticas unificadas do painel:", err);
+      return res.status(500).json({ error: "Erro interno ao carregar estatísticas do painel" });
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
   // ══════════════════════════════════════════════════════════════════════════
   // LICENÇAS & UTILIZADORES
   // ══════════════════════════════════════════════════════════════════════════
