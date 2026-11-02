@@ -1,14 +1,15 @@
 # syntax=docker/dockerfile:1
 
 # =============================================================
-# STAGE 1: Build Admin Next.js
+# STAGE 1: Build Admin (Vite + React)
 # =============================================================
 FROM node:22-alpine AS admin-builder
 
 WORKDIR /build/admin
 
 ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ARG VITE_API_URL=${NEXT_PUBLIC_API_URL}
+ENV VITE_API_URL=${VITE_API_URL}
 
 COPY admin/package*.json ./
 RUN npm install
@@ -30,9 +31,8 @@ COPY vaivarrer-api/ ./api/
 
 # ---- Admin ----
 COPY admin/package*.json ./admin/
-RUN cd admin && npm install --omit=dev
-COPY --from=admin-builder /build/admin/.next ./admin/.next
-COPY --from=admin-builder /build/admin/public ./admin/public
+COPY admin/server.js ./admin/server.js
+COPY --from=admin-builder /build/admin/build ./admin/build
 
 # ---- Entrypoint ----
 COPY docker/entrypoint.sh /entrypoint.sh

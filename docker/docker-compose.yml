@@ -26,6 +26,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${API_BASE_URL:-https://vaivarrer.jauzin23.com}
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
     restart: unless-stopped
     env_file:
       - .env
@@ -43,7 +44,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

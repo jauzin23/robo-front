@@ -1,0 +1,7 @@
+*.local
+*.tsbuildinfo
+build
+coverage
+dev-dist
+dist
+node_modules

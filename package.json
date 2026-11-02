@@ -12,7 +12,15 @@
     "dev:desktop": "cd vaivarrer-desktop && wails3 dev",
     "dev:frontend": "cd vaivarrer-desktop/frontend && npm run dev",
     "dev:api": "cd vaivarrer-api && npm run dev",
-    "clean": "node scripts/clean.js"
+    "admin:dev": "npm run dev --prefix admin",
+    "admin:build": "npm run build --prefix admin",
+    "admin:test": "npm run test --prefix admin",
+    "admin:check": "npm run check --prefix admin",
+    "admin-v2:dev": "npm run dev --prefix admin",
+    "admin-v2:build": "npm run build --prefix admin",
+    "clean": "node scripts/clean.js",
+    "admin-v2:test": "npm run test --prefix admin",
+    "admin-v2:check": "npm run check --prefix admin"
   },
   "keywords": [
     "vaivarrer",
