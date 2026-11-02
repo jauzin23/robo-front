@@ -6,3 +6,4 @@ export * from "./PageControl";
 export * from "./EmptyState";
 export * from "./ApiUrlBanner";
 export * from "./ResourceCard";
+export * from "./ConfirmModal";

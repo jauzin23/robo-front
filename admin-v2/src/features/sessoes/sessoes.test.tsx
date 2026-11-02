@@ -366,7 +366,7 @@ describe("SessaoActions Component", () => {
       await screen.findByTestId("modal-delete-sess-1"),
     ).toBeInTheDocument();
 
-    const confirmBtn = screen.getByTestId("btn-confirm-delete-sess-1");
+    const confirmBtn = await screen.findByTestId("btn-confirm-delete-sess-1");
     await user.click(confirmBtn);
 
     expect(deleteSpy).toHaveBeenCalledWith("sess-1");

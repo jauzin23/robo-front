@@ -17,6 +17,7 @@ import {
   ApiUrlBanner,
   ResourceCard,
   FormModal,
+  ConfirmModal,
 } from "./index";
 
 function TestWrapper({ children }: { children: ReactNode }) {
@@ -449,6 +450,61 @@ describe("Shared UI Components", () => {
         screen.getByRole("button", { name: "Criar novo servidor" }),
       ).toBeInTheDocument();
       expect(screen.getByText("+")).toBeInTheDocument();
+    });
+  });
+
+  describe("ConfirmModal", () => {
+    it("renders confirm modal with title, description and triggers onConfirm", async () => {
+      const onConfirm = vi.fn();
+      const onClose = vi.fn();
+      const user = userEvent.setup();
+
+      render(
+        <TestWrapper>
+          <ConfirmModal
+            opened
+            title="Tens a certeza?"
+            description="Esta operação não pode ser revertida."
+            confirmLabel="Sim, eliminar"
+            cancelLabel="Não, voltar"
+            onConfirm={onConfirm}
+            onClose={onClose}
+          />
+        </TestWrapper>,
+      );
+
+      expect(screen.getByText("Tens a certeza?")).toBeInTheDocument();
+      expect(
+        screen.getByText("Esta operação não pode ser revertida."),
+      ).toBeInTheDocument();
+
+      const cancelBtn = screen.getByRole("button", { name: "Não, voltar" });
+      await user.click(cancelBtn);
+      expect(onClose).toHaveBeenCalledTimes(1);
+
+      const confirmBtn = screen.getByRole("button", { name: "Sim, eliminar" });
+      await user.click(confirmBtn);
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it("disables buttons when loading", () => {
+      render(
+        <TestWrapper>
+          <ConfirmModal
+            opened
+            title="A carregar"
+            description="Processando..."
+            loading
+            onConfirm={() => {}}
+            onClose={() => {}}
+          />
+        </TestWrapper>,
+      );
+
+      expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+      // Confirm button is in loading state
+      const confirmBtn = screen.getByRole("button", { name: "Confirmar" });
+      expect(confirmBtn).toHaveAttribute("data-loading", "true");
     });
   });
 });

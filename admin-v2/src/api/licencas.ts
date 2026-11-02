@@ -95,6 +95,8 @@ export interface UpdateLicencaData {
   expira_em?: string | null;
   bloqueado?: boolean;
   discord_id?: string | null;
+  hwid?: string | null;
+  role?: string;
 }
 
 export interface RenewLicencaData {

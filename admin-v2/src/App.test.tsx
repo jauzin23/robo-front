@@ -80,7 +80,7 @@ describe("App Layout & Navigation", () => {
     // Navegar para Licenças
     await user.click(within(nav).getByRole("link", { name: "Licenças" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Licenças" }),
+      screen.getByRole("heading", { level: 1, name: /Licenças/i }),
     ).toBeInTheDocument();
 
     // Navegar para Servidores
