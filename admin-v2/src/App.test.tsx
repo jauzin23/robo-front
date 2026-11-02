@@ -61,11 +61,9 @@ describe("App Layout & Navigation", () => {
     renderApp("/");
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Dashboard" }),
+      screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("Visão geral do sistema e métricas principais."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Sessões Ativas")).toBeInTheDocument();
   });
 
   it("navigates to different pages when clicking sidebar links", async () => {
@@ -115,7 +113,7 @@ describe("App Layout & Navigation", () => {
     // Voltar ao Dashboard
     await user.click(within(nav).getByRole("link", { name: "Dashboard" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Dashboard" }),
+      screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
     ).toBeInTheDocument();
   });
 
