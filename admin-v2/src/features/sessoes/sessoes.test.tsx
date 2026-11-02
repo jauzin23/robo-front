@@ -137,7 +137,9 @@ describe("exportCsv Utility", () => {
     window.URL.createObjectURL = createObjectURLMock;
     window.URL.revokeObjectURL = revokeObjectURLMock;
 
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
 
     const data = [{ id: "1", val: "teste" }];
     const columns = [{ id: "val", header: "Valor" }];
@@ -166,9 +168,15 @@ describe("Sessoes Helpers", () => {
     expect(formatGoalText(null)).toBe("Padrão");
     expect(formatGoalText({ goalType: "complete" })).toBe("Concluir tudo");
     expect(formatGoalText({ goalType: "stop_at_one" })).toBe("Parar no 1");
-    expect(formatGoalText({ goalType: "count", goalValue: 25 })).toBe("Meta: 25");
-    expect(formatGoalText({ goalType: "remaining", goalValue: 10 })).toBe("Restar: 10");
-    expect(formatGoalText({ goalType: "time", goalTime: "12:00" })).toBe("Hora: 12:00");
+    expect(formatGoalText({ goalType: "count", goalValue: 25 })).toBe(
+      "Meta: 25",
+    );
+    expect(formatGoalText({ goalType: "remaining", goalValue: 10 })).toBe(
+      "Restar: 10",
+    );
+    expect(formatGoalText({ goalType: "time", goalTime: "12:00" })).toBe(
+      "Hora: 12:00",
+    );
     expect(formatGoalText({ goalType: "none" })).toBe("Sem meta");
 
     expect(formatActionText("f8_quit")).toBe("F8 Quit");
@@ -195,7 +203,8 @@ describe("Sessoes Helpers", () => {
 
 describe("ScreenshotModal Component", () => {
   const sampleData: ScreenshotData = {
-    screenshot_b64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    screenshot_b64:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
     width: 1920,
     height: 1080,
     duration_ms: 142,
@@ -225,7 +234,9 @@ describe("ScreenshotModal Component", () => {
 
   it("triggers image download on button click", async () => {
     const user = userEvent.setup();
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
 
     renderWithProviders(
       <ScreenshotModal
@@ -290,13 +301,15 @@ describe("SessaoActions Component", () => {
 
   it("triggers screenshot API and opens modal on success", async () => {
     const user = userEvent.setup();
-    const screenshotSpy = vi.spyOn(apiModule, "screenshotSessao").mockResolvedValue({
-      ok: true,
-      screenshot_b64: "base64-fake-data",
-      width: 1920,
-      height: 1080,
-      duration_ms: 120,
-    });
+    const screenshotSpy = vi
+      .spyOn(apiModule, "screenshotSessao")
+      .mockResolvedValue({
+        ok: true,
+        screenshot_b64: "base64-fake-data",
+        width: 1920,
+        height: 1080,
+        duration_ms: 120,
+      });
 
     renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
 
@@ -320,14 +333,18 @@ describe("SessaoActions Component", () => {
     await user.click(stopBtn);
 
     // Option 1: Parar Apenas Agente (execute_action: false)
-    const stopAgentOption = await screen.findByTestId("menu-item-stop-agent-sess-1");
+    const stopAgentOption = await screen.findByTestId(
+      "menu-item-stop-agent-sess-1",
+    );
     expect(stopAgentOption).toBeInTheDocument();
     await user.click(stopAgentOption);
     expect(stopSpy).toHaveBeenCalledWith("sess-1", false);
 
     // Reopen menu for Option 2: Parar e Executar Ação Final (execute_action: true)
     await user.click(stopBtn);
-    const stopActionOption = await screen.findByTestId("menu-item-stop-action-sess-1");
+    const stopActionOption = await screen.findByTestId(
+      "menu-item-stop-action-sess-1",
+    );
     expect(stopActionOption).toBeInTheDocument();
     await user.click(stopActionOption);
     expect(stopSpy).toHaveBeenCalledWith("sess-1", true);
@@ -345,7 +362,9 @@ describe("SessaoActions Component", () => {
     const deleteBtn = screen.getByTestId("btn-delete-sess-1");
     await user.click(deleteBtn);
 
-    expect(await screen.findByTestId("modal-delete-sess-1")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("modal-delete-sess-1"),
+    ).toBeInTheDocument();
 
     const confirmBtn = screen.getByTestId("btn-confirm-delete-sess-1");
     await user.click(confirmBtn);
@@ -370,7 +389,9 @@ describe("SessoesTable Component", () => {
     expect(screen.getByText("user-001")).toBeInTheDocument();
     expect(screen.getByText("PortugalCity")).toBeInTheDocument();
     expect(screen.getByText("2m 05s")).toBeInTheDocument();
-    expect(screen.getByTestId("badge-status-sess-1")).toHaveTextContent("Em Execução");
+    expect(screen.getByTestId("badge-status-sess-1")).toHaveTextContent(
+      "Em Execução",
+    );
 
     // Check prominent cocos badge
     const cocosBadge1 = screen.getByTestId("badge-cocos-sess-1");
@@ -378,10 +399,14 @@ describe("SessoesTable Component", () => {
     expect(screen.getByText("15 restante(s)")).toBeInTheDocument();
 
     expect(screen.getByText("RoboMaster")).toBeInTheDocument();
-    expect(screen.getByTestId("badge-status-sess-2")).toHaveTextContent("Concluída");
+    expect(screen.getByTestId("badge-status-sess-2")).toHaveTextContent(
+      "Concluída",
+    );
 
     expect(screen.getByText("CrashUser")).toBeInTheDocument();
-    expect(screen.getByTestId("badge-status-sess-3")).toHaveTextContent("Falhada");
+    expect(screen.getByTestId("badge-status-sess-3")).toHaveTextContent(
+      "Falhada",
+    );
   });
 
   it("allows toggling column visibility via Menu", async () => {
@@ -390,7 +415,9 @@ describe("SessoesTable Component", () => {
 
     expect(await screen.findByText("GamerPT")).toBeInTheDocument();
     // Initially "Servidor" header is visible
-    expect(screen.getByRole("columnheader", { name: "Servidor" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Servidor" }),
+    ).toBeInTheDocument();
 
     // Open Columns menu
     const toggleColsBtn = screen.getByTestId("btn-toggle-columns");
@@ -401,11 +428,15 @@ describe("SessoesTable Component", () => {
     await user.click(servidorItem);
 
     // "Servidor" column header should now be removed from active columns
-    expect(screen.queryByRole("columnheader", { name: "Servidor" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "Servidor" }),
+    ).not.toBeInTheDocument();
 
     // Click again to restore
     await user.click(servidorItem);
-    expect(screen.getByRole("columnheader", { name: "Servidor" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Servidor" }),
+    ).toBeInTheDocument();
   });
 
   it("filters sessions when switching between 'Todas as Sessões' and 'Apenas Ativas'", async () => {
@@ -431,10 +462,12 @@ describe("SessoesTable Component", () => {
 
   it("opens modal and triggers clearSessoesConcluidas on confirmation", async () => {
     const user = userEvent.setup();
-    const clearSpy = vi.spyOn(apiModule, "clearSessoesConcluidas").mockResolvedValue({
-      ok: true,
-      deleted: 2,
-    });
+    const clearSpy = vi
+      .spyOn(apiModule, "clearSessoesConcluidas")
+      .mockResolvedValue({
+        ok: true,
+        deleted: 2,
+      });
 
     renderWithProviders(<SessoesTable />);
     expect(await screen.findByText("GamerPT")).toBeInTheDocument();
@@ -442,9 +475,11 @@ describe("SessoesTable Component", () => {
     const clearBtn = screen.getByTestId("btn-limpar-concluidas");
     await user.click(clearBtn);
 
-    expect(await screen.findByTestId("modal-clear-concluidas")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("modal-clear-concluidas"),
+    ).toBeInTheDocument();
 
-    const confirmBtn = screen.getByTestId("btn-confirm-clear");
+    const confirmBtn = await screen.findByTestId("btn-confirm-clear");
     await user.click(confirmBtn);
 
     expect(clearSpy).toHaveBeenCalled();

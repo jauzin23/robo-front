@@ -30,6 +30,7 @@ import {
   Definicoes,
   Licencas,
   Servidores,
+  SessaoDetail,
   Sessoes,
 } from "./pages";
 import icon from "./assets/icon.svg";
@@ -155,6 +156,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/sessoes" element={<Sessoes />} />
+          <Route path="/sessoes/:id" element={<SessaoDetail />} />
           <Route path="/licencas" element={<Licencas />} />
           <Route path="/servidores" element={<Servidores />} />
           <Route path="/analytics" element={<Analytics />} />

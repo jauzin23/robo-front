@@ -192,7 +192,9 @@ export function SessaoActions({
                   color="danger"
                   variant="light"
                   leftSection={<FontAwesomeIcon icon={faStop} />}
-                  rightSection={<FontAwesomeIcon icon={faChevronDown} size="xs" />}
+                  rightSection={
+                    <FontAwesomeIcon icon={faChevronDown} size="xs" />
+                  }
                   loading={stopMutation.isPending}
                   title="Parar sessão remotamente"
                   data-testid={`btn-stop-${sessao.id}`}

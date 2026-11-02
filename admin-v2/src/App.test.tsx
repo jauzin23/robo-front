@@ -127,4 +127,11 @@ describe("App Layout & Navigation", () => {
     await user.click(burger);
     expect(burger).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("renders the SessaoDetail page for route /sessoes/:id", async () => {
+    renderApp("/sessoes/sess-123");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Sessão/i }),
+    ).toBeInTheDocument();
+  });
 });

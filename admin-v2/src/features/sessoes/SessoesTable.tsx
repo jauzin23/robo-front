@@ -96,20 +96,35 @@ export function getSessionStatusBadge(sessao: Sessao) {
     sessao.estado === "falhada"
   ) {
     return (
-      <Badge color="danger" variant="light" size="sm" data-testid={`badge-status-${sessao.id}`}>
+      <Badge
+        color="danger"
+        variant="light"
+        size="sm"
+        data-testid={`badge-status-${sessao.id}`}
+      >
         Falhada
       </Badge>
     );
   }
   if (sessao.estado === "ativa") {
     return (
-      <Badge color="brand" variant="light" size="sm" data-testid={`badge-status-${sessao.id}`}>
+      <Badge
+        color="brand"
+        variant="light"
+        size="sm"
+        data-testid={`badge-status-${sessao.id}`}
+      >
         Em Execução
       </Badge>
     );
   }
   return (
-    <Badge color="secondary" variant="light" size="sm" data-testid={`badge-status-${sessao.id}`}>
+    <Badge
+      color="secondary"
+      variant="light"
+      size="sm"
+      data-testid={`badge-status-${sessao.id}`}
+    >
       Concluída
     </Badge>
   );
@@ -486,7 +501,10 @@ export function SessoesTable({ initialAtivasOnly = false }: SessoesTableProps) {
       <Stack gap="md">
         {/* Controls Toolbar */}
         <Group justify="space-between" align="center" wrap="wrap" gap="md">
-          <Group gap="sm" style={{ flex: 1, minWidth: "260px", maxWidth: "480px" }}>
+          <Group
+            gap="sm"
+            style={{ flex: 1, minWidth: "260px", maxWidth: "480px" }}
+          >
             <TextInput
               placeholder="Pesquisar por utilizador, servidor ou HWID..."
               leftSection={<FontAwesomeIcon icon={faSearch} />}

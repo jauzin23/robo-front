@@ -28,7 +28,12 @@ export function escapeCsvValue(value: unknown): string {
   }
 
   // If contains delimiter, quote, or newlines, quote the field and double internal quotes
-  if (str.includes(",") || str.includes('"') || str.includes("\n") || str.includes("\r")) {
+  if (
+    str.includes(",") ||
+    str.includes('"') ||
+    str.includes("\n") ||
+    str.includes("\r")
+  ) {
     return `"${str.replace(/"/g, '""')}"`;
   }
 
@@ -43,13 +48,13 @@ export function generateCsvContent<T = any>(
   visibleColumns: CsvColumn<T>[],
 ): string {
   const BOM = "\uFEFF";
-  const headerRow = visibleColumns.map((col) => escapeCsvValue(col.header)).join(",");
+  const headerRow = visibleColumns
+    .map((col) => escapeCsvValue(col.header))
+    .join(",");
   const rows = data.map((item) =>
     visibleColumns
       .map((col) => {
-        const val = col.getValue
-          ? col.getValue(item)
-          : (item as any)[col.id];
+        const val = col.getValue ? col.getValue(item) : (item as any)[col.id];
         return escapeCsvValue(val);
       })
       .join(","),
