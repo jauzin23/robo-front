@@ -319,7 +319,10 @@ export function LicencasTable({
           <Button
             size="xs"
             variant="light"
-            onClick={() => onViewDetails(lic)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewDetails(lic);
+            }}
             aria-label={`Detalhes ${lic.nome_utilizador}`}
             data-testid={`btn-detalhes-${lic.id}`}
           >
@@ -329,7 +332,10 @@ export function LicencasTable({
             size="xs"
             variant="light"
             color="brand"
-            onClick={() => onRenew(lic)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRenew(lic);
+            }}
             aria-label={`Renovar ${lic.nome_utilizador}`}
             data-testid={`btn-renovar-${lic.id}`}
           >
@@ -341,6 +347,7 @@ export function LicencasTable({
                 size="sm"
                 variant="subtle"
                 color="gray"
+                onClick={(e) => e.stopPropagation()}
                 aria-label={`Mais Ações ${lic.nome_utilizador}`}
                 data-testid={`btn-more-${lic.id}`}
               >
