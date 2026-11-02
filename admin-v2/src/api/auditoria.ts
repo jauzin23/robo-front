@@ -43,3 +43,5 @@ export async function listAuditoria(params?: {
     total: typeof raw.total === "number" ? raw.total : (raw.rows || []).length,
   };
 }
+
+export const listAuditoriaLogs = listAuditoria;

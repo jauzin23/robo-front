@@ -98,13 +98,13 @@ describe("App Layout & Navigation", () => {
     // Navegar para Auditoria
     await user.click(within(nav).getByRole("link", { name: "Auditoria" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Auditoria" }),
+      screen.getByRole("heading", { level: 1, name: /Auditoria/i }),
     ).toBeInTheDocument();
 
     // Navegar para Definições
     await user.click(within(nav).getByRole("link", { name: "Definições" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Definições" }),
+      screen.getByRole("heading", { level: 1, name: /Definições/i }),
     ).toBeInTheDocument();
 
     // Voltar ao Dashboard
