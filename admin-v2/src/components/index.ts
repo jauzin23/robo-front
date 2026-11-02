@@ -1,5 +1,6 @@
 export * from "./DataTable";
 export * from "./Page";
+export * from "./PageHeader";
 export * from "./FormModal";
 export * from "./Section";
 export * from "./PageControl";

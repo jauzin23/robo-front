@@ -8,6 +8,8 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
+import { Notifications } from "@mantine/notifications";
+import { Toaster } from "sonner";
 import { useMediaQuery } from "@mantine/hooks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -89,82 +91,86 @@ export default function App() {
   const mobile = useMediaQuery("(max-width: 47.99em)");
 
   return (
-    <AppShell
-      navbar={{
-        width: 232,
-        breakpoint: "sm",
-        collapsed: { mobile: !navigationOpen },
-      }}
-      header={{ height: 64 }}
-      padding={0}
-    >
-      <AppShell.Header className="gateway-header">
-        <Group h="100%" justify="space-between" wrap="nowrap">
-          <Group gap="xs" wrap="nowrap">
-            <Burger
-              opened={navigationOpen}
-              onClick={() => setNavigationOpen(!navigationOpen)}
-              hiddenFrom="sm"
-              size="sm"
-              aria-label="Toggle navigation"
-              aria-expanded={navigationOpen}
-              aria-controls="main-navigation"
-            />
-            <Group className="gateway-brand" gap="xs">
-              <img src={icon} alt="" width={28} height={28} />
-              <Text fw={700}>VaiVarrer Admin</Text>
-            </Group>
-          </Group>
-
-          <ApiStatusIndicator />
-        </Group>
-      </AppShell.Header>
-
-      <AppShell.Navbar
-        id="main-navigation"
-        aria-label="Navegação principal"
-        p="xs"
-        className="gateway-sidebar"
-        inert={mobile && !navigationOpen ? true : undefined}
+    <>
+      <Notifications position="top-right" />
+      <Toaster richColors position="top-right" theme="dark" closeButton />
+      <AppShell
+        navbar={{
+          width: 232,
+          breakpoint: "sm",
+          collapsed: { mobile: !navigationOpen },
+        }}
+        header={{ height: 64 }}
+        padding={0}
       >
-        <AppShell.Section grow>
-          <Stack gap={0}>
-            {navLinks.map(([path, label, navIcon]) => (
-              <NavLink
-                key={path}
-                to={path}
-                end={path === "/"}
-                className="gateway-nav-link"
-                onClick={() => setNavigationOpen(false)}
-              >
-                <FontAwesomeIcon icon={navIcon} />
-                <span>{label}</span>
-              </NavLink>
-            ))}
-          </Stack>
-        </AppShell.Section>
-        <Divider />
-        <Group mt="xs" px="xs" justify="space-between">
-          <Text size="xs" c="dimmed">
-            VaiVarrer Admin v2
-          </Text>
-        </Group>
-      </AppShell.Navbar>
+        <AppShell.Header className="gateway-header">
+          <Group h="100%" justify="space-between" wrap="nowrap">
+            <Group gap="xs" wrap="nowrap">
+              <Burger
+                opened={navigationOpen}
+                onClick={() => setNavigationOpen(!navigationOpen)}
+                hiddenFrom="sm"
+                size="sm"
+                aria-label="Toggle navigation"
+                aria-expanded={navigationOpen}
+                aria-controls="main-navigation"
+              />
+              <Group className="gateway-brand" gap="xs">
+                <img src={icon} alt="" width={28} height={28} />
+                <Text fw={700}>VaiVarrer Admin</Text>
+              </Group>
+            </Group>
 
-      <AppShell.Main>
-        <ApiUrlBanner />
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/sessoes" element={<Sessoes />} />
-          <Route path="/sessoes/:id" element={<SessaoDetail />} />
-          <Route path="/licencas" element={<Licencas />} />
-          <Route path="/servidores" element={<Servidores />} />
-          <Route path="/analytics" element={<Analytics />} />
-          <Route path="/auditoria" element={<Auditoria />} />
-          <Route path="/definicoes" element={<Definicoes />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </AppShell.Main>
-    </AppShell>
+            <ApiStatusIndicator />
+          </Group>
+        </AppShell.Header>
+
+        <AppShell.Navbar
+          id="main-navigation"
+          aria-label="Navegação principal"
+          p="xs"
+          className="gateway-sidebar"
+          inert={mobile && !navigationOpen ? true : undefined}
+        >
+          <AppShell.Section grow>
+            <Stack gap={0}>
+              {navLinks.map(([path, label, navIcon]) => (
+                <NavLink
+                  key={path}
+                  to={path}
+                  end={path === "/"}
+                  className="gateway-nav-link"
+                  onClick={() => setNavigationOpen(false)}
+                >
+                  <FontAwesomeIcon icon={navIcon} />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </Stack>
+          </AppShell.Section>
+          <Divider />
+          <Group mt="xs" px="xs" justify="space-between">
+            <Text size="xs" c="dimmed">
+              VaiVarrer Admin v2
+            </Text>
+          </Group>
+        </AppShell.Navbar>
+
+        <AppShell.Main>
+          <ApiUrlBanner />
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/sessoes" element={<Sessoes />} />
+            <Route path="/sessoes/:id" element={<SessaoDetail />} />
+            <Route path="/licencas" element={<Licencas />} />
+            <Route path="/servidores" element={<Servidores />} />
+            <Route path="/analytics" element={<Analytics />} />
+            <Route path="/auditoria" element={<Auditoria />} />
+            <Route path="/definicoes" element={<Definicoes />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AppShell.Main>
+      </AppShell>
+    </>
   );
 }

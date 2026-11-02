@@ -1,30 +1,37 @@
 import type { ReactNode } from "react";
-import { Container, Group, Title } from "@mantine/core";
+import { Container } from "@mantine/core";
+import { PageHeader } from "./PageHeader";
 
 export interface PageProps {
-  title: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  breadcrumb?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
+  className?: string;
 }
 
-export function Page({ title, actions, children }: PageProps) {
+export function Page({
+  title,
+  subtitle,
+  breadcrumb,
+  actions,
+  children,
+  className,
+}: PageProps) {
   return (
     <>
-      <div className="page-heading">
-        {actions ? (
-          <Group justify="space-between" align="center" wrap="wrap" gap="md">
-            <Title order={1} size="h3">
-              {title}
-            </Title>
-            <Group gap="xs">{actions}</Group>
-          </Group>
-        ) : (
-          <Title order={1} size="h3">
-            {title}
-          </Title>
-        )}
-      </div>
-      <Container size="xl" mx={0} className="page-content">
+      <PageHeader
+        title={title}
+        subtitle={subtitle}
+        breadcrumb={breadcrumb}
+        actions={actions}
+      />
+      <Container
+        size="xl"
+        mx={0}
+        className={`page-content ${className ?? ""}`.trim()}
+      >
         {children}
       </Container>
     </>

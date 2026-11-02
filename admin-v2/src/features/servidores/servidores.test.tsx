@@ -6,12 +6,7 @@ import { MemoryRouter } from "react-router";
 import { ThemeProvider } from "../../theme";
 import * as apiModule from "../../api";
 import type { Modelo, Servidor } from "../../api";
-import {
-  bumpSemver,
-  formatBytes,
-  isValidSemver,
-  slugify,
-} from "./utils";
+import { bumpSemver, formatBytes, isValidSemver, slugify } from "./utils";
 import { CreateServidorModal } from "./CreateServidorModal";
 import { EditServidorModal } from "./EditServidorModal";
 import { ModeloUploadModal } from "./ModeloUploadModal";
@@ -190,19 +185,22 @@ describe("Servidores Feature & Components", () => {
           opened={true}
           onClose={onClose}
           onCreated={onCreated}
-        />
+        />,
       );
 
       const submitBtn = screen.getByTestId("btn-submit-create-servidor");
       await user.click(submitBtn);
 
-      expect(screen.getByTestId("alert-create-servidor-error")).toHaveTextContent(
-        /o nome do servidor é obrigatório/i,
-      );
+      expect(
+        screen.getByTestId("alert-create-servidor-error"),
+      ).toHaveTextContent(/o nome do servidor é obrigatório/i);
       expect(createSpy).not.toHaveBeenCalled();
 
       // Fill in valid details
-      await user.type(screen.getByTestId("input-servidor-name"), "Porto Roleplay");
+      await user.type(
+        screen.getByTestId("input-servidor-name"),
+        "Porto Roleplay",
+      );
       await user.click(submitBtn);
 
       await waitFor(() => {
@@ -239,7 +237,7 @@ describe("Servidores Feature & Components", () => {
           onClose={onClose}
           servidor={mockServidores[0]}
           onUpdated={onUpdated}
-        />
+        />,
       );
 
       const nameInput = screen.getByTestId("input-edit-servidor-name");
@@ -276,7 +274,7 @@ describe("Servidores Feature & Components", () => {
           onEditServidor={vi.fn()}
           onDeleteServidor={vi.fn()}
           onDeleteModel={vi.fn()}
-        />
+        />,
       );
 
       expect(screen.getByTestId("servidor-name")).toHaveTextContent(
@@ -294,12 +292,12 @@ describe("Servidores Feature & Components", () => {
       expect(screen.getByTestId("modelo-item-mod-2")).toBeInTheDocument();
 
       // Check version badges
-      expect(screen.getByTestId("modelo-version-badge-mod-1")).toHaveTextContent(
-        "v1.0.0",
-      );
-      expect(screen.getByTestId("modelo-version-badge-mod-2")).toHaveTextContent(
-        "v1.1.0 (Atual)",
-      );
+      expect(
+        screen.getByTestId("modelo-version-badge-mod-1"),
+      ).toHaveTextContent("v1.0.0");
+      expect(
+        screen.getByTestId("modelo-version-badge-mod-2"),
+      ).toHaveTextContent("v1.1.0 (Atual)");
 
       expect(screen.getByText("fearless-v1.0.0.onnx")).toBeInTheDocument();
       expect(screen.getByText("25.0 MB")).toBeInTheDocument();
@@ -314,7 +312,7 @@ describe("Servidores Feature & Components", () => {
           onEditServidor={vi.fn()}
           onDeleteServidor={vi.fn()}
           onDeleteModel={vi.fn()}
-        />
+        />,
       );
 
       expect(screen.getByTestId("empty-modelos-msg")).toHaveTextContent(
@@ -338,7 +336,7 @@ describe("Servidores Feature & Components", () => {
           onEditServidor={vi.fn()}
           onDeleteServidor={vi.fn()}
           onDeleteModel={vi.fn()}
-        />
+        />,
       );
 
       const copyBtn = screen.getByTestId("btn-copy-servidor-id");
@@ -359,7 +357,7 @@ describe("Servidores Feature & Components", () => {
           onDeleteServidor={vi.fn()}
           onDeleteModel={vi.fn()}
           onToggleAtivo={onToggleAtivo}
-        />
+        />,
       );
 
       const switchEl = screen.getByTestId("switch-toggle-ativo");
@@ -383,7 +381,7 @@ describe("Servidores Feature & Components", () => {
           onEditServidor={onEditServidor}
           onDeleteServidor={onDeleteServidor}
           onDeleteModel={onDeleteModel}
-        />
+        />,
       );
 
       await user.click(screen.getByTestId("btn-card-upload-model"));
@@ -415,7 +413,7 @@ describe("Servidores Feature & Components", () => {
           onEditServidor={vi.fn()}
           onDeleteServidor={vi.fn()}
           onDeleteModel={vi.fn()}
-        />
+        />,
       );
 
       const downloadBtn = screen.getByTestId("btn-download-model-mod-2");
@@ -439,7 +437,7 @@ describe("Servidores Feature & Components", () => {
           opened={true}
           onClose={vi.fn()}
           servidor={mockServidores[0]}
-        />
+        />,
       );
 
       // Latest model was 1.1.0, so next patch is 1.1.1
@@ -464,7 +462,7 @@ describe("Servidores Feature & Components", () => {
           opened={true}
           onClose={vi.fn()}
           servidor={mockServidores[0]}
-        />
+        />,
       );
 
       const versionInput = screen.getByTestId("input-modelo-version");
@@ -478,7 +476,9 @@ describe("Servidores Feature & Components", () => {
       const file = new File(["fake binary data"], "model.onnx", {
         type: "application/octet-stream",
       });
-      const fileInput = document.getElementById("input-modelo-file-hidden") as HTMLInputElement;
+      const fileInput = document.getElementById(
+        "input-modelo-file-hidden",
+      ) as HTMLInputElement;
       await user.upload(fileInput, file);
 
       await user.click(submitBtn);
@@ -502,13 +502,15 @@ describe("Servidores Feature & Components", () => {
           opened={true}
           onClose={vi.fn()}
           servidor={mockServidores[0]}
-        />
+        />,
       );
 
       const invalidFile = new File(["dummy text"], "image.png", {
         type: "image/png",
       });
-      const fileInput = document.getElementById("input-modelo-file-hidden") as HTMLInputElement;
+      const fileInput = document.getElementById(
+        "input-modelo-file-hidden",
+      ) as HTMLInputElement;
       fireEvent.change(fileInput, { target: { files: [invalidFile] } });
 
       expect(screen.getByTestId("alert-upload-error")).toHaveTextContent(
@@ -544,13 +546,15 @@ describe("Servidores Feature & Components", () => {
           onClose={onClose}
           servidor={mockServidores[0]}
           onUploaded={onUploaded}
-        />
+        />,
       );
 
       const file = new File(["dummy weights"], "weights.pt", {
         type: "application/octet-stream",
       });
-      const fileInput = document.getElementById("input-modelo-file-hidden") as HTMLInputElement;
+      const fileInput = document.getElementById(
+        "input-modelo-file-hidden",
+      ) as HTMLInputElement;
       await user.upload(fileInput, file);
 
       const submitBtn = screen.getByTestId("btn-submit-upload-modelo");
@@ -588,9 +592,15 @@ describe("Servidores Feature & Components", () => {
       ).toBeInTheDocument();
 
       await waitFor(() => {
-        expect(screen.getByTestId("stat-total-servidores")).toHaveTextContent("3");
-        expect(screen.getByTestId("stat-servidores-ativos")).toHaveTextContent("2");
-        expect(screen.getByTestId("stat-servidores-inativos")).toHaveTextContent("1");
+        expect(screen.getByTestId("stat-total-servidores")).toHaveTextContent(
+          "3",
+        );
+        expect(screen.getByTestId("stat-servidores-ativos")).toHaveTextContent(
+          "2",
+        );
+        expect(
+          screen.getByTestId("stat-servidores-inativos"),
+        ).toHaveTextContent("1");
         expect(screen.getByTestId("stat-total-modelos")).toHaveTextContent("3");
       });
 

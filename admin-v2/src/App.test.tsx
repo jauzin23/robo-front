@@ -1,8 +1,10 @@
+import { act } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ThemeProvider } from "./theme";
 import App from "./App";
 
@@ -128,10 +130,110 @@ describe("App Layout & Navigation", () => {
     expect(burger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("renders the SessaoDetail page for route /sessoes/:id", async () => {
-    renderApp("/sessoes/sess-123");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: /Sessão/i }),
-    ).toBeInTheDocument();
+  describe("Direct Route Rendering (all 8 routes & fallback)", () => {
+    it("renders route / (Dashboard)", () => {
+      renderApp("/");
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /sessoes", () => {
+      renderApp("/sessoes");
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Sessões/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /sessoes/:id", async () => {
+      renderApp("/sessoes/sess-123");
+      expect(
+        await screen.findByRole("heading", { level: 1, name: /Sessão/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /licencas", () => {
+      renderApp("/licencas");
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Licenças/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /servidores", () => {
+      renderApp("/servidores");
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Servidores/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /analytics", () => {
+      renderApp("/analytics");
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Analytics/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /auditoria", () => {
+      renderApp("/auditoria");
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Auditoria/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders route /definicoes", () => {
+      renderApp("/definicoes");
+      expect(
+        screen.getByRole("heading", { level: 1, name: /Definições/i }),
+      ).toBeInTheDocument();
+    });
+
+    it("redirects unknown routes (*) to / (Dashboard)", () => {
+      renderApp("/rota-que-nao-existe-404");
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("Toaster and Notifications Integration", () => {
+    it("mounts Mantine Notifications container", () => {
+      renderApp("/");
+      expect(
+        document.querySelector(".mantine-Notifications-root"),
+      ).toBeInTheDocument();
+    });
+
+    it("triggers and displays a Sonner toast notification with dark theme support", async () => {
+      renderApp("/");
+
+      act(() => {
+        toast.success("Ação executada com sucesso!", {
+          description: "Notificação sonner richColors em modo dark",
+        });
+      });
+
+      expect(
+        await screen.findByText("Ação executada com sucesso!"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Notificação sonner richColors em modo dark"),
+      ).toBeInTheDocument();
+      expect(
+        document.querySelector("[data-sonner-toaster]"),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("PageHeader Component Rendering", () => {
+    it("renders PageHeader in pages with standardized heading classes", () => {
+      renderApp("/");
+
+      const pageHeader = screen.getByTestId("page-header");
+      expect(pageHeader).toBeInTheDocument();
+      expect(pageHeader).toHaveClass("page-heading");
+      expect(
+        within(pageHeader).getByText("Painel de Controlo"),
+      ).toBeInTheDocument();
+    });
   });
 });

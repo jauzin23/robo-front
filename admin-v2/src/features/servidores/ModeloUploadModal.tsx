@@ -62,7 +62,8 @@ export function ModeloUploadModal({
       setVersion("1.0.0");
     } else {
       // Procurar último modelo ou modelo marcado com is_latest
-      const latest = modelos.find((m) => m.is_latest) || modelos[modelos.length - 1];
+      const latest =
+        modelos.find((m) => m.is_latest) || modelos[modelos.length - 1];
       if (latest?.version) {
         setVersion(bumpSemver(latest.version, "patch"));
       } else {
@@ -92,7 +93,9 @@ export function ModeloUploadModal({
     }
     const lowerName = newFile.name.toLowerCase();
     if (!lowerName.endsWith(".pt") && !lowerName.endsWith(".onnx")) {
-      setError("O ficheiro deve ter a extensão .pt ou .onnx (modelo PyTorch ou ONNX).");
+      setError(
+        "O ficheiro deve ter a extensão .pt ou .onnx (modelo PyTorch ou ONNX).",
+      );
       setFile(null);
       return;
     }
@@ -310,7 +313,8 @@ export function ModeloUploadModal({
 
               <Group justify="space-between" align="center">
                 <Text size="xs" c="dimmed">
-                  Enviados {formatBytes(bytes.loaded)} de {formatBytes(bytes.total)}
+                  Enviados {formatBytes(bytes.loaded)} de{" "}
+                  {formatBytes(bytes.total)}
                 </Text>
                 <Text size="xs" c="dimmed">
                   Não feche esta janela

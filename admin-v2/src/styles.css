@@ -3,105 +3,195 @@
   --gateway-border: #373a40;
   --gateway-surface: #1a1b1e;
 }
+
+/* Custom Scrollbars (dark mode polish) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #373a40 #1a1b1e;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1b1e;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #373a40;
+  border-radius: 4px;
+  border: 2px solid #1a1b1e;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #22d3ee;
+}
+
+::-webkit-scrollbar-corner {
+  background: #1a1b1e;
+}
+
 body {
   margin: 0;
 }
+
 .mantine-Anchor-root {
   color: var(--mantine-color-brand-2);
 }
+
 button,
 a,
 input {
   -webkit-tap-highlight-color: transparent;
 }
+
 :focus-visible {
   outline: 2px solid #67e8f9;
   outline-offset: 3px;
 }
+
 .gateway-header {
   padding: 0 20px;
   border-bottom: 1px solid var(--gateway-border);
 }
+
 .gateway-brand {
   color: #e7e7e7;
   text-decoration: none;
 }
+
 .gateway-sidebar {
   background: var(--gateway-surface);
 }
+
 .gateway-nav-link {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 11px 12px;
   margin: 2px 0;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--mantine-color-text);
   text-decoration: none;
   font-size: 14px;
   font-weight: 600;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
+
 .gateway-nav-link svg {
   width: 18px;
   flex-shrink: 0;
 }
+
 .gateway-nav-link:hover {
   background: #25262b;
 }
+
 .gateway-nav-link[aria-current="page"] {
   background: #163b47;
   color: #a5f3fc;
 }
+
 .page-heading {
   padding: 16px 24px;
   border-bottom: 1px solid var(--gateway-border);
+  background: rgba(26, 27, 30, 0.4);
 }
+
+.page-header-breadcrumb {
+  margin-bottom: 2px;
+}
+
+.page-header-subtitle {
+  line-height: 1.4;
+}
+
+.page-header-actions {
+  display: flex;
+  align-items: center;
+}
+
 .page-content {
   padding: 0 24px 32px;
 }
+
 .settings-section {
   margin-top: 24px;
 }
+
 .mantine-Modal-body .settings-section {
   margin-top: 0;
 }
+
 .section-heading {
   border-bottom: 1px solid var(--gateway-border);
   padding-bottom: 10px;
   margin-bottom: 16px;
 }
+
+/* Card hover transitions and border radius consistency */
 .resource-card {
   display: block;
   width: 100%;
   min-height: 144px;
   padding: 20px;
   border: 1px solid var(--gateway-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--mantine-color-body);
   align-self: stretch;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    transform 0.15s ease,
+    box-shadow 0.2s ease;
 }
+
 .resource-card:hover {
   border-color: #67e8f9;
   background: #202c31;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  transform: translateY(-1px);
 }
+
 .resource-card-add {
   display: block;
   text-align: center;
   font-size: 36px;
   color: #a5f3fc;
 }
+
+.mantine-Paper-root {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.mantine-Paper-root[withBorder]:hover {
+  border-color: rgba(103, 232, 249, 0.3);
+}
+
+/* Table scroll wrapper with smooth touch scrolling */
 .table-scroll {
   width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--gateway-border);
-  border-radius: 4px;
+  border-radius: 8px;
+  background: var(--gateway-surface);
 }
+
 .table-scroll table {
   min-width: 700px;
 }
+
 .table-scroll th {
   white-space: nowrap;
 }
+
 .table-message {
   display: flex;
   align-items: center;
@@ -109,21 +199,49 @@ input {
   gap: 12px;
   padding: 24px;
 }
+
 .mantine-Modal-content {
   max-width: calc(100vw - 24px);
+  border-radius: 8px;
 }
+
+/* Sonner Toast Dark Mode Polish */
+[data-sonner-toaster][data-theme="dark"] {
+  --normal-bg: #1a1b1e;
+  --normal-border: #373a40;
+  --normal-text: #f1f3f5;
+  font-family: inherit;
+}
+
 @media (max-width: 48em) {
   .application-tabs .mantine-Tabs-list {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
   .gateway-header {
     padding: 0 12px;
   }
-  .page-heading {
-    padding: 16px;
+
+  .gateway-sidebar {
+    box-shadow: 4px 0 20px rgba(0, 0, 0, 0.6);
+    z-index: 100;
   }
+
+  .page-heading {
+    padding: 14px 16px;
+  }
+
+  .page-header-actions {
+    width: 100%;
+    margin-top: 4px;
+  }
+
   .page-content {
-    padding: 0 16px 24px;
+    padding: 0 14px 24px;
+  }
+
+  .table-scroll {
+    border-radius: 6px;
   }
 }

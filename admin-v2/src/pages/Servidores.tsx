@@ -43,11 +43,7 @@ import {
 } from "../features/servidores";
 
 type StatusFilter =
-  | "todos"
-  | "ativos"
-  | "inativos"
-  | "com_modelos"
-  | "sem_modelos";
+  "todos" | "ativos" | "inativos" | "com_modelos" | "sem_modelos";
 
 export function Servidores() {
   const queryClient = useQueryClient();
@@ -223,7 +219,12 @@ export function Servidores() {
       <Stack gap="lg" mt="md">
         {/* Painel de Métricas Rápidas */}
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
-          <Card withBorder p="sm" radius="sm" data-testid="stat-total-servidores">
+          <Card
+            withBorder
+            p="sm"
+            radius="sm"
+            data-testid="stat-total-servidores"
+          >
             <Group justify="space-between">
               <Text size="xs" c="dimmed" fw={600}>
                 TOTAL SERVIDORES
@@ -235,7 +236,12 @@ export function Servidores() {
             </Text>
           </Card>
 
-          <Card withBorder p="sm" radius="sm" data-testid="stat-servidores-ativos">
+          <Card
+            withBorder
+            p="sm"
+            radius="sm"
+            data-testid="stat-servidores-ativos"
+          >
             <Group justify="space-between">
               <Text size="xs" c="dimmed" fw={600}>
                 SERVIDORES ATIVOS
@@ -250,7 +256,12 @@ export function Servidores() {
             </Text>
           </Card>
 
-          <Card withBorder p="sm" radius="sm" data-testid="stat-servidores-inativos">
+          <Card
+            withBorder
+            p="sm"
+            radius="sm"
+            data-testid="stat-servidores-inativos"
+          >
             <Group justify="space-between">
               <Text size="xs" c="dimmed" fw={600}>
                 INATIVOS
@@ -317,7 +328,11 @@ export function Servidores() {
 
         {/* Grelha de Servidores ou Estados de Carregamento / Vazio */}
         {isLoading ? (
-          <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing="md" data-testid="servers-loading-grid">
+          <SimpleGrid
+            cols={{ base: 1, md: 2, xl: 3 }}
+            spacing="md"
+            data-testid="servers-loading-grid"
+          >
             <Skeleton height={260} radius="sm" />
             <Skeleton height={260} radius="sm" />
             <Skeleton height={260} radius="sm" />
@@ -415,8 +430,8 @@ export function Servidores() {
                 <strong>{deletingServer.name}</strong> ({deletingServer.id})?
               </Text>
               <Text size="xs" c="dimmed">
-                Todos os modelos YOLO e configurações associadas a este servidor serão
-                permanentemente removidos.
+                Todos os modelos YOLO e configurações associadas a este servidor
+                serão permanentemente removidos.
               </Text>
             </Stack>
           }

@@ -103,7 +103,9 @@ export function CreateServidorModal({
       return;
     }
     if (!file.type.startsWith("image/")) {
-      setError("Por favor selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP).");
+      setError(
+        "Por favor selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP).",
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -127,7 +129,9 @@ export function CreateServidorModal({
       return;
     }
     if (!/^[a-z0-9_-]+$/.test(trimmedSlug)) {
-      setError("O identificador deve conter apenas letras minúsculas, números e hífen.");
+      setError(
+        "O identificador deve conter apenas letras minúsculas, números e hífen.",
+      );
       return;
     }
 
@@ -162,7 +166,9 @@ export function CreateServidorModal({
       onClose();
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Erro desconhecido ao criar servidor.";
+        err instanceof Error
+          ? err.message
+          : "Erro desconhecido ao criar servidor.";
       setError(msg);
       notifications.show({
         title: "Erro ao Criar Servidor",
@@ -190,7 +196,11 @@ export function CreateServidorModal({
       withCloseButton={!loading}
       data-testid="modal-create-servidor"
     >
-      <form onSubmit={handleSubmit} noValidate data-testid="form-create-servidor">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        data-testid="form-create-servidor"
+      >
         <Stack gap="md">
           {error && (
             <Alert

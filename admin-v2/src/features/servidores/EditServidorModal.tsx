@@ -97,7 +97,9 @@ export function EditServidorModal({
       return;
     }
     if (!file.type.startsWith("image/")) {
-      setError("Por favor selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP).");
+      setError(
+        "Por favor selecione um ficheiro de imagem válido (PNG, JPG, SVG, WebP).",
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -146,7 +148,9 @@ export function EditServidorModal({
       onClose();
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Erro desconhecido ao atualizar servidor.";
+        err instanceof Error
+          ? err.message
+          : "Erro desconhecido ao atualizar servidor.";
       setError(msg);
       notifications.show({
         title: "Erro ao Atualizar",

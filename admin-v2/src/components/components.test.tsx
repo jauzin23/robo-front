@@ -11,6 +11,7 @@ import {
   DataTable,
   type Column,
   Page,
+  PageHeader,
   EmptyState,
   Section,
   PageControl,
@@ -196,6 +197,85 @@ describe("Shared UI Components", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Nova Ação" }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders Page with subtitle and breadcrumbs via PageHeader", () => {
+      render(
+        <TestWrapper>
+          <Page
+            title="Página Avançada"
+            subtitle="Subtítulo da página avançada"
+            breadcrumb="Breadcrumb da página"
+            actions={<Button>Ação</Button>}
+          >
+            <div>Conteúdo Avançado</div>
+          </Page>
+        </TestWrapper>,
+      );
+
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Página Avançada" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Subtítulo da página avançada"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Breadcrumb da página")).toBeInTheDocument();
+      expect(screen.getByText("Conteúdo Avançado")).toBeInTheDocument();
+    });
+  });
+
+  describe("PageHeader", () => {
+    it("renders title as string and default data-testid", () => {
+      render(
+        <TestWrapper>
+          <PageHeader title="Título do Cabeçalho" />
+        </TestWrapper>,
+      );
+
+      const header = screen.getByTestId("page-header");
+      expect(header).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Título do Cabeçalho" }),
+      ).toBeInTheDocument();
+    });
+
+    it("renders custom ReactNode title, subtitle and breadcrumb", () => {
+      render(
+        <TestWrapper>
+          <PageHeader
+            title={<span data-testid="custom-title">Custom Header</span>}
+            subtitle="Subtítulo descritivo da secção"
+            breadcrumb={<span>Início / Detalhe</span>}
+          />
+        </TestWrapper>,
+      );
+
+      expect(screen.getByTestId("custom-title")).toHaveTextContent(
+        "Custom Header",
+      );
+      expect(
+        screen.getByText("Subtítulo descritivo da secção"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Início / Detalhe")).toBeInTheDocument();
+    });
+
+    it("renders actions slot with responsive wrapping and custom class", () => {
+      render(
+        <TestWrapper>
+          <PageHeader
+            title="Cabeçalho com Ações"
+            actions={<Button>Botão de Ação</Button>}
+            className="custom-header-class"
+            data-testid="custom-header-id"
+          />
+        </TestWrapper>,
+      );
+
+      const header = screen.getByTestId("custom-header-id");
+      expect(header).toHaveClass("custom-header-class");
+      expect(
+        screen.getByRole("button", { name: "Botão de Ação" }),
       ).toBeInTheDocument();
     });
   });

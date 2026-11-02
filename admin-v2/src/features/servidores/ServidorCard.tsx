@@ -112,7 +112,9 @@ export function ServidorCard({
       });
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Erro ao descarregar modelo neural.";
+        err instanceof Error
+          ? err.message
+          : "Erro ao descarregar modelo neural.";
       notifications.show({
         title: "Erro no Download",
         message: msg,
@@ -155,7 +157,13 @@ export function ServidorCard({
             </Avatar>
 
             <div style={{ minWidth: 0, flex: 1 }}>
-              <Text fw={700} size="md" truncate title={servidor.name} data-testid="servidor-name">
+              <Text
+                fw={700}
+                size="md"
+                truncate
+                title={servidor.name}
+                data-testid="servidor-name"
+              >
                 {servidor.name}
               </Text>
 
@@ -169,7 +177,11 @@ export function ServidorCard({
                 >
                   {servidor.id}
                 </Badge>
-                <Tooltip label={copied ? "Copiado!" : "Copiar ID"} withArrow position="top">
+                <Tooltip
+                  label={copied ? "Copiado!" : "Copiar ID"}
+                  withArrow
+                  position="top"
+                >
                   <ActionIcon
                     variant="subtle"
                     color={copied ? "success" : "secondary"}
@@ -264,7 +276,8 @@ export function ServidorCard({
           {modelos.length === 0 ? (
             <Paper withBorder p="xs" radius="sm" ta="center">
               <Text size="xs" c="dimmed" data-testid="empty-modelos-msg">
-                Nenhum modelo associado. Clique em &quot;Upload Modelo&quot; para enviar.
+                Nenhum modelo associado. Clique em &quot;Upload Modelo&quot;
+                para enviar.
               </Text>
             </Paper>
           ) : (
@@ -281,7 +294,11 @@ export function ServidorCard({
                     data-testid={`modelo-item-${modelo.id}`}
                   >
                     <Group justify="space-between" align="center" wrap="nowrap">
-                      <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+                      <Group
+                        gap="xs"
+                        wrap="nowrap"
+                        style={{ minWidth: 0, flex: 1 }}
+                      >
                         <Badge
                           color={modelo.is_latest ? "brand" : "secondary"}
                           variant={modelo.is_latest ? "filled" : "light"}
@@ -302,7 +319,10 @@ export function ServidorCard({
                             </Text>
                             {modelo.criado_em && (
                               <Text size="xs" c="dimmed">
-                                • {new Date(modelo.criado_em).toLocaleDateString("pt-PT")}
+                                •{" "}
+                                {new Date(modelo.criado_em).toLocaleDateString(
+                                  "pt-PT",
+                                )}
                               </Text>
                             )}
                           </Group>
