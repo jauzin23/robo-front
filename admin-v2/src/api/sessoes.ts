@@ -4,12 +4,14 @@ import { api } from "./client";
 export const sessaoKeys = {
   all: ["sessoes"] as const,
   lists: () => [...sessaoKeys.all, "list"] as const,
-  list: (params?: Record<string, unknown>) => [...sessaoKeys.lists(), params] as const,
+  list: (params?: Record<string, unknown>) =>
+    [...sessaoKeys.lists(), params] as const,
   details: () => [...sessaoKeys.all, "detail"] as const,
   detail: (id: string) => [...sessaoKeys.details(), id] as const,
   events: (id: string, params?: Record<string, unknown>) =>
     [...sessaoKeys.detail(id), "events", params] as const,
-  stuckCheck: (id: string) => [...sessaoKeys.detail(id), "stuck-check"] as const,
+  stuckCheck: (id: string) =>
+    [...sessaoKeys.detail(id), "stuck-check"] as const,
   activity: (range?: string) => [...sessaoKeys.all, "activity", range] as const,
 };
 

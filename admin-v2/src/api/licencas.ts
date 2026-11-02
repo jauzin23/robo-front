@@ -4,7 +4,8 @@ import { api } from "./client";
 export const licencaKeys = {
   all: ["licencas"] as const,
   lists: () => [...licencaKeys.all, "list"] as const,
-  list: (params?: Record<string, unknown>) => [...licencaKeys.lists(), params] as const,
+  list: (params?: Record<string, unknown>) =>
+    [...licencaKeys.lists(), params] as const,
   stats: () => [...licencaKeys.all, "stats"] as const,
   details: () => [...licencaKeys.all, "detail"] as const,
   detail: (id: string) => [...licencaKeys.details(), id] as const,
@@ -140,9 +141,7 @@ export async function getLicencaSessoes(id: string): Promise<UserSessao[]> {
   return z.array(UserSessaoSchema).parse(raw || []);
 }
 
-export async function createLicenca(
-  data: CreateLicencaData,
-): Promise<{
+export async function createLicenca(data: CreateLicencaData): Promise<{
   id: string;
   chave: string;
   tipo: string;

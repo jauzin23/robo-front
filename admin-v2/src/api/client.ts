@@ -43,10 +43,7 @@ export function getApiUrl(): string {
     const isIpv4 = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(hostname);
     const isIpv6 = hostname.includes(":") || hostname.startsWith("[");
     const isLocalOrIp =
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      isIpv4 ||
-      isIpv6;
+      hostname === "localhost" || hostname === "127.0.0.1" || isIpv4 || isIpv6;
 
     if (!isLocalOrIp) {
       const parts = hostname.split(".");
@@ -100,7 +97,8 @@ async function extractErrorMessage(res: Response): Promise<string> {
   try {
     const parsed = JSON.parse(errText);
     if (parsed.error && typeof parsed.error === "string") return parsed.error;
-    if (parsed.message && typeof parsed.message === "string") return parsed.message;
+    if (parsed.message && typeof parsed.message === "string")
+      return parsed.message;
   } catch {}
   return errText;
 }
@@ -162,6 +160,8 @@ export async function api<T = unknown>(
 
 // Helpers complementares
 export const apiGet = <T>(path: string) => api<T>(path, "GET");
-export const apiPost = <T>(path: string, body?: unknown) => api<T>(path, "POST", body);
-export const apiPatch = <T>(path: string, body?: unknown) => api<T>(path, "PATCH", body);
+export const apiPost = <T>(path: string, body?: unknown) =>
+  api<T>(path, "POST", body);
+export const apiPatch = <T>(path: string, body?: unknown) =>
+  api<T>(path, "PATCH", body);
 export const apiDelete = <T>(path: string) => api<T>(path, "DELETE");

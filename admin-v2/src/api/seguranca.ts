@@ -27,7 +27,9 @@ export const ListIncidentesResponseSchema = z.object({
   rows: z.array(IncidenteSegurancaSchema),
   total: z.number(),
 });
-export type ListIncidentesResponse = z.infer<typeof ListIncidentesResponseSchema>;
+export type ListIncidentesResponse = z.infer<
+  typeof ListIncidentesResponseSchema
+>;
 
 export async function listIncidentes(params?: {
   limit?: number;

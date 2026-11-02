@@ -4,7 +4,8 @@ import { api } from "./client";
 export const auditoriaKeys = {
   all: ["auditoria"] as const,
   lists: () => [...auditoriaKeys.all, "list"] as const,
-  list: (params?: Record<string, unknown>) => [...auditoriaKeys.lists(), params] as const,
+  list: (params?: Record<string, unknown>) =>
+    [...auditoriaKeys.lists(), params] as const,
 };
 
 export const LogAuditoriaSchema = z

@@ -1,38 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import {
-  getApiUrl,
-  setApiUrl,
-  resolveImageUrl,
-  api,
-} from "./client";
-import {
-  SessaoSchema,
-  SessionConfigSchema,
-  sessaoKeys,
-} from "./sessoes";
-import {
-  LicencaSchema,
-  LicencaStatsSchema,
-  licencaKeys,
-} from "./licencas";
-import {
-  ServidorSchema,
-  ModeloSchema,
-  servidorKeys,
-} from "./servidores";
-import {
-  DashboardStatsSchema,
-  getDashboardStats,
-  statsKeys,
-} from "./stats";
-import {
-  LogAuditoriaSchema,
-  auditoriaKeys,
-} from "./auditoria";
-import {
-  IncidenteSegurancaSchema,
-  segurancaKeys,
-} from "./seguranca";
+import { getApiUrl, setApiUrl, resolveImageUrl, api } from "./client";
+import { SessaoSchema, SessionConfigSchema, sessaoKeys } from "./sessoes";
+import { LicencaSchema, LicencaStatsSchema, licencaKeys } from "./licencas";
+import { ServidorSchema, ModeloSchema, servidorKeys } from "./servidores";
+import { DashboardStatsSchema, getDashboardStats, statsKeys } from "./stats";
+import { LogAuditoriaSchema, auditoriaKeys } from "./auditoria";
+import { IncidenteSegurancaSchema, segurancaKeys } from "./seguranca";
 
 describe("API Layer: client.ts", () => {
   beforeEach(() => {
@@ -131,7 +104,11 @@ describe("API Layer: client.ts", () => {
       );
 
       const payload = { name: "Test Server" };
-      const res = await api<{ created: boolean }>("/admin/servidores", "POST", payload);
+      const res = await api<{ created: boolean }>(
+        "/admin/servidores",
+        "POST",
+        payload,
+      );
       expect(res).toEqual({ created: true });
       expect(globalThis.fetch).toHaveBeenCalledWith(
         "https://vaivarrer.jauzin23.com/admin/servidores",
@@ -293,7 +270,9 @@ describe("Zod Schemas & Query Keys", () => {
       nome_utilizador: "hacker",
       ts: "2026-11-01T10:05:00Z",
     };
-    expect(IncidenteSegurancaSchema.parse(incidente).tipo).toBe("HWID_DIVERGENTE");
+    expect(IncidenteSegurancaSchema.parse(incidente).tipo).toBe(
+      "HWID_DIVERGENTE",
+    );
   });
 
   it("validates DashboardStatsSchema", () => {
