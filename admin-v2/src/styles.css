@@ -1,0 +1,129 @@
+:root {
+  color-scheme: dark;
+  --gateway-border: #373a40;
+  --gateway-surface: #1a1b1e;
+}
+body {
+  margin: 0;
+}
+.mantine-Anchor-root {
+  color: var(--mantine-color-brand-2);
+}
+button,
+a,
+input {
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 3px;
+}
+.gateway-header {
+  padding: 0 20px;
+  border-bottom: 1px solid var(--gateway-border);
+}
+.gateway-brand {
+  color: #e7e7e7;
+  text-decoration: none;
+}
+.gateway-sidebar {
+  background: var(--gateway-surface);
+}
+.gateway-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  margin: 2px 0;
+  border-radius: 4px;
+  color: var(--mantine-color-text);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.gateway-nav-link svg {
+  width: 18px;
+  flex-shrink: 0;
+}
+.gateway-nav-link:hover {
+  background: #25262b;
+}
+.gateway-nav-link[aria-current="page"] {
+  background: #163b47;
+  color: #a5f3fc;
+}
+.page-heading {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--gateway-border);
+}
+.page-content {
+  padding: 0 24px 32px;
+}
+.settings-section {
+  margin-top: 24px;
+}
+.mantine-Modal-body .settings-section {
+  margin-top: 0;
+}
+.section-heading {
+  border-bottom: 1px solid var(--gateway-border);
+  padding-bottom: 10px;
+  margin-bottom: 16px;
+}
+.resource-card {
+  display: block;
+  width: 100%;
+  min-height: 144px;
+  padding: 20px;
+  border: 1px solid var(--gateway-border);
+  border-radius: 6px;
+  background: var(--mantine-color-body);
+  align-self: stretch;
+}
+.resource-card:hover {
+  border-color: #67e8f9;
+  background: #202c31;
+}
+.resource-card-add {
+  display: block;
+  text-align: center;
+  font-size: 36px;
+  color: #a5f3fc;
+}
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--gateway-border);
+  border-radius: 4px;
+}
+.table-scroll table {
+  min-width: 700px;
+}
+.table-scroll th {
+  white-space: nowrap;
+}
+.table-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+.mantine-Modal-content {
+  max-width: calc(100vw - 24px);
+}
+@media (max-width: 48em) {
+  .application-tabs .mantine-Tabs-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gateway-header {
+    padding: 0 12px;
+  }
+  .page-heading {
+    padding: 16px;
+  }
+  .page-content {
+    padding: 0 16px 24px;
+  }
+}
