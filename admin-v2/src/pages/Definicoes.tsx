@@ -9,7 +9,6 @@ import {
   Group,
   Loader,
   Paper,
-  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -20,7 +19,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBolt,
   faCheckCircle,
-  faCircleInfo,
   faFloppyDisk,
   faRotateLeft,
   faServer,
@@ -209,25 +207,6 @@ export function Definicoes() {
     }
   };
 
-  // Environment metadata
-  const hostname =
-    typeof window !== "undefined" && window.location
-      ? window.location.hostname || "localhost"
-      : "localhost";
-  const protocol =
-    typeof window !== "undefined" && window.location
-      ? window.location.protocol
-      : "http:";
-  const port =
-    typeof window !== "undefined" && window.location && window.location.port
-      ? window.location.port
-      : "Padrão (80/443)";
-  const appVersion = "2.0.0";
-  const envMode =
-    typeof import.meta !== "undefined" && import.meta.env
-      ? import.meta.env.MODE || "production"
-      : "production";
-
   return (
     <Page title="Definições do Sistema e Conexão">
       <Stack gap="lg">
@@ -382,96 +361,29 @@ export function Definicoes() {
           </Stack>
         </Card>
 
-        {/* Card 2: System Diagnostics & Cache */}
+        {/* Card 2: Limpar Cache */}
         <Card withBorder radius="md" p="lg">
-          <Stack gap="md">
-            <Group justify="space-between" align="flex-start" wrap="wrap">
-              <Group gap="xs">
-                <ThemeIcon color="info" variant="light" size="lg">
-                  <FontAwesomeIcon icon={faCircleInfo} />
-                </ThemeIcon>
-                <div>
-                  <Text fw={700} size="md">
-                    Diagnóstico do Sistema & Cache
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    Metadados do ambiente de execução e gestão de estado em
-                    memória.
-                  </Text>
-                </div>
-              </Group>
+          <Group justify="space-between" align="center" wrap="wrap" gap="md">
+            <div>
+              <Text fw={700} size="md">
+                Cache da Aplicação
+              </Text>
+              <Text size="xs" c="dimmed">
+                Limpa as consultas em memória e força a atualização de todos os
+                dados do painel.
+              </Text>
+            </div>
 
-              {/* Clear Cache Button */}
-              <Button
-                variant="light"
-                color="danger"
-                leftSection={<FontAwesomeIcon icon={faTrashCan} />}
-                onClick={handleClearCache}
-                loading={isClearingCache}
-              >
-                Limpar Cache
-              </Button>
-            </Group>
-
-            <Divider />
-
-            {/* Metadata Table / Grid */}
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
-              <Paper p="sm" withBorder radius="sm">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                  Versão da Aplicação
-                </Text>
-                <Text size="sm" fw={600} mt={4}>
-                  v{appVersion}
-                </Text>
-              </Paper>
-
-              <Paper p="sm" withBorder radius="sm">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                  Ambiente
-                </Text>
-                <Text size="sm" fw={600} mt={4}>
-                  {envMode}
-                </Text>
-              </Paper>
-
-              <Paper p="sm" withBorder radius="sm">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                  Protocolo
-                </Text>
-                <Text size="sm" fw={600} mt={4}>
-                  {protocol}
-                </Text>
-              </Paper>
-
-              <Paper p="sm" withBorder radius="sm">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                  Hostname Local
-                </Text>
-                <Text size="sm" fw={600} mt={4}>
-                  {hostname}
-                </Text>
-              </Paper>
-
-              <Paper p="sm" withBorder radius="sm">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                  Porta
-                </Text>
-                <Text size="sm" fw={600} mt={4}>
-                  {port}
-                </Text>
-              </Paper>
-
-              <Paper p="sm" withBorder radius="sm">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                  Framework & UI
-                </Text>
-                <Text size="sm" fw={600} mt={4}>
-                  Mantine v7 + Vite 6
-                </Text>
-              </Paper>
-            </SimpleGrid>
-          </Stack>
+            <Button
+              variant="light"
+              color="danger"
+              leftSection={<FontAwesomeIcon icon={faTrashCan} />}
+              onClick={handleClearCache}
+              loading={isClearingCache}
+            >
+              Limpar Cache
+            </Button>
+          </Group>
         </Card>
       </Stack>
     </Page>

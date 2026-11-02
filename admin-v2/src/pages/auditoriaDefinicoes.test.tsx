@@ -319,11 +319,10 @@ describe("Definicoes Page", () => {
     ).toBeInTheDocument();
 
     expect(screen.getByText("Conexão com a API VaiVarrer")).toBeInTheDocument();
+    expect(screen.getByText("Cache da Aplicação")).toBeInTheDocument();
     expect(
-      screen.getByText("Diagnóstico do Sistema & Cache"),
+      screen.getByRole("button", { name: "Limpar Cache" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Versão da Aplicação")).toBeInTheDocument();
-    expect(screen.getByText("v2.0.0")).toBeInTheDocument();
   });
 
   it("tests connection automatically on mount and displays Online badge with latency", async () => {

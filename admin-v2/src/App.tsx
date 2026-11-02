@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   AppShell,
-  Badge,
   Burger,
   Divider,
   Group,
@@ -21,9 +20,7 @@ import {
   faShieldHalved,
   faTachometerAlt,
 } from "@fortawesome/free-solid-svg-icons";
-import { useQuery } from "@tanstack/react-query";
 import { Navigate, NavLink, Route, Routes } from "react-router";
-import { api, getApiUrl } from "./api";
 import { ApiUrlBanner } from "./components/ApiUrlBanner";
 import {
   Analytics,
@@ -35,7 +32,7 @@ import {
   SessaoDetail,
   Sessoes,
 } from "./pages";
-import icon from "./assets/icon.svg";
+import logo from "./assets/logo.png";
 import "./styles.css";
 
 export const navLinks = [
@@ -47,44 +44,6 @@ export const navLinks = [
   ["/auditoria", "Auditoria", faShieldHalved],
   ["/definicoes", "Definições", faGear],
 ] as const;
-
-export function ApiStatusIndicator() {
-  const health = useQuery({
-    queryKey: ["api-health"],
-    queryFn: async () => {
-      try {
-        const res = await api<{ ok: boolean }>("/health");
-        return Boolean(res?.ok);
-      } catch {
-        return false;
-      }
-    },
-    refetchInterval: 30000,
-    retry: false,
-  });
-
-  if (health.isPending) {
-    return (
-      <Badge color="secondary" size="sm" variant="dot">
-        API: A verificar…
-      </Badge>
-    );
-  }
-
-  if (health.data) {
-    return (
-      <Badge color="success" size="sm" variant="dot" title={getApiUrl()}>
-        API Online
-      </Badge>
-    );
-  }
-
-  return (
-    <Badge color="danger" size="sm" variant="dot" title={getApiUrl()}>
-      API Offline
-    </Badge>
-  );
-}
 
 export default function App() {
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -116,12 +75,16 @@ export default function App() {
                 aria-controls="main-navigation"
               />
               <Group className="gateway-brand" gap="xs">
-                <img src={icon} alt="" width={28} height={28} />
+                <img
+                  src={logo}
+                  alt="VaiVarrer Logo"
+                  width={28}
+                  height={28}
+                  style={{ objectFit: "contain" }}
+                />
                 <Text fw={700}>VaiVarrer Admin</Text>
               </Group>
             </Group>
-
-            <ApiStatusIndicator />
           </Group>
         </AppShell.Header>
 
