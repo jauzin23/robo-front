@@ -1,1 +1,0 @@
-# VaiVarrer Admin v2

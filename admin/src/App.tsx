@@ -114,7 +114,10 @@ export default function App() {
           <Divider />
           <Group mt="xs" px="xs" justify="space-between">
             <Text size="xs" c="dimmed">
-              VaiVarrer Admin v2
+              VaiVarrer
+            </Text>
+            <Text size="xs" c="dimmed">
+              v1.0.0
             </Text>
           </Group>
         </AppShell.Navbar>

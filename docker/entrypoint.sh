@@ -8,9 +8,9 @@ echo "[entrypoint] Starting API on port 3001..."
 cd /app/api && node src/index.js &
 API_PID=$!
 
-# Start Admin v2
-echo "[entrypoint] Starting Admin v2 on port 3002..."
-cd /app/admin-v2 && node server.js &
+# Start Admin
+echo "[entrypoint] Starting Admin on port 3002..."
+cd /app/admin && node server.js &
 ADMIN_PID=$!
 
 echo "[entrypoint] Both services started. API PID=$API_PID, Admin PID=$ADMIN_PID"

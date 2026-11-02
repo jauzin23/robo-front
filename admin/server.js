@@ -1,5 +1,5 @@
 /**
- * Production Static & Proxy Server for VaiVarrer Admin v2
+ * Production Static & Proxy Server for VaiVarrer Admin
  * Pure Node.js (zero external runtime dependencies)
  */
 
@@ -67,7 +67,7 @@ function serveFile(res, filePath, isHead = false) {
 
     const stream = fs.createReadStream(filePath);
     stream.on('error', (streamErr) => {
-      console.error('[admin-v2] Stream error:', streamErr);
+      console.error('[admin] Stream error:', streamErr);
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'text/plain' });
       }
@@ -120,7 +120,7 @@ function proxyRequest(req, res) {
   );
 
   proxyReq.on('error', (err) => {
-    console.error(`[admin-v2] Proxy error forwarding to ${API_HOST}:${API_PORT}:`, err.message);
+    console.error(`[admin] Proxy error forwarding to ${API_HOST}:${API_PORT}:`, err.message);
     if (!res.headersSent) {
       res.writeHead(502, { 'Content-Type': 'application/json' });
     }
@@ -143,7 +143,7 @@ const server = http.createServer((req, res) => {
   // 1. Healthcheck endpoint for container monitoring
   if (pathname === '/healthz' || pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ status: 'ok', service: 'admin-v2', uptime: process.uptime() }));
+    return res.end(JSON.stringify({ status: 'ok', service: 'admin', uptime: process.uptime() }));
   }
 
   // 2. Reverse proxy for API calls (/admin/* or /uploads/*)
@@ -188,17 +188,17 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[admin-v2] Server listening on http://0.0.0.0:${PORT}`);
-  console.log(`[admin-v2] Serving static files from: ${BUILD_DIR}`);
-  console.log(`[admin-v2] Forwarding /admin & /uploads requests to: http://${API_HOST}:${API_PORT}`);
+  console.log(`[admin] Server listening on http://0.0.0.0:${PORT}`);
+  console.log(`[admin] Serving static files from: ${BUILD_DIR}`);
+  console.log(`[admin] Forwarding /admin & /uploads requests to: http://${API_HOST}:${API_PORT}`);
 });
 
 process.on('SIGINT', () => {
-  console.log('[admin-v2] Received SIGINT, shutting down server...');
+  console.log('[admin] Received SIGINT, shutting down server...');
   server.close(() => process.exit(0));
 });
 
 process.on('SIGTERM', () => {
-  console.log('[admin-v2] Received SIGTERM, shutting down server...');
+  console.log('[admin] Received SIGTERM, shutting down server...');
   server.close(() => process.exit(0));
 });

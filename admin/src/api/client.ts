@@ -1,5 +1,5 @@
 /**
- * Cliente HTTP unificado do VaiVarrer Admin v2.
+ * Cliente HTTP unificado do VaiVarrer Admin.
  * Gere a resolução dinâmica da URL base da API, requisições tipadas e tratamento de erros.
  */
 
