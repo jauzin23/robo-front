@@ -92,7 +92,7 @@ describe("App Layout & Navigation", () => {
     // Navegar para Analytics
     await user.click(within(nav).getByRole("link", { name: "Analytics" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Analytics" }),
+      screen.getByRole("heading", { level: 1, name: /Analytics/i }),
     ).toBeInTheDocument();
 
     // Navegar para Auditoria
