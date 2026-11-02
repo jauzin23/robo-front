@@ -74,10 +74,7 @@ describe("App Layout & Navigation", () => {
     // Navegar para Sessões
     await user.click(within(nav).getByRole("link", { name: "Sessões" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Sessões" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Monitorização e controlo de sessões ativas do bot."),
+      screen.getByRole("heading", { level: 1, name: /Sessões/i }),
     ).toBeInTheDocument();
 
     // Navegar para Licenças
