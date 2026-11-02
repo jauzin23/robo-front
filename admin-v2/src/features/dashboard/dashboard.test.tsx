@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -186,6 +186,13 @@ describe("Dashboard: StatsCards Component", () => {
 });
 
 describe("Dashboard: RecentSessions Component", () => {
+  beforeEach(() => {
+    vi.spyOn(apiModule, "listSessoes").mockResolvedValue({
+      rows: sampleSessions,
+      total: sampleSessions.length,
+    });
+  });
+
   const sampleSessions: Sessao[] = [
     {
       id: "sess-1",
@@ -262,7 +269,9 @@ describe("Dashboard: RecentSessions Component", () => {
     expect(screen.queryByTestId("btn-parar-sess-3")).not.toBeInTheDocument();
 
     await user.click(stopBtn);
-    expect(pararSpy).toHaveBeenCalledWith("sess-1", true);
+    await waitFor(() => {
+      expect(pararSpy).toHaveBeenCalledWith("sess-1", true);
+    });
 
     pararSpy.mockRestore();
   });

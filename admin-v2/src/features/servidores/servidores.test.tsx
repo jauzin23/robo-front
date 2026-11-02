@@ -523,20 +523,31 @@ describe("Servidores Feature & Components", () => {
       const onClose = vi.fn();
       const onUploaded = vi.fn();
 
+      let resolveUpload!: (value: {
+        ok: boolean;
+        id?: string;
+        version?: string;
+      }) => void;
+      const uploadPromise = new Promise<{
+        ok: boolean;
+        id?: string;
+        version?: string;
+      }>((resolve) => {
+        resolveUpload = resolve;
+      });
+
       const uploadSpy = vi
         .spyOn(apiModule, "uploadModelWithProgress")
         .mockImplementation((_sid, _ver, _file, onProgress) => {
-          return new Promise((resolve) => {
-            // Trigger 50% progress
+          // Trigger 50% progress
+          if (onProgress) {
+            onProgress(50, 5 * 1024 * 1024, 10 * 1024 * 1024);
+          }
+          return uploadPromise.then((res) => {
             if (onProgress) {
-              onProgress(50, 5 * 1024 * 1024, 10 * 1024 * 1024);
+              onProgress(100, 10 * 1024 * 1024, 10 * 1024 * 1024);
             }
-            setTimeout(() => {
-              if (onProgress) {
-                onProgress(100, 10 * 1024 * 1024, 10 * 1024 * 1024);
-              }
-              resolve({ ok: true, version: "1.1.1" });
-            }, 50);
+            return res;
           });
         });
 
@@ -571,6 +582,8 @@ describe("Servidores Feature & Components", () => {
       expect(
         screen.getByTestId("upload-progress-container"),
       ).toBeInTheDocument();
+
+      resolveUpload({ ok: true, version: "1.1.1" });
 
       await waitFor(() => {
         expect(onUploaded).toHaveBeenCalled();

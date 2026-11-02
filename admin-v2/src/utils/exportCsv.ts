@@ -27,6 +27,16 @@ export function escapeCsvValue(value: unknown): string {
     str = String(value);
   }
 
+  // Prepend single quote if string starts with formula characters (=, +, -, @) to prevent CSV formula execution
+  if (
+    str.startsWith("=") ||
+    str.startsWith("+") ||
+    str.startsWith("-") ||
+    str.startsWith("@")
+  ) {
+    str = `'${str}`;
+  }
+
   // If contains delimiter, quote, or newlines, quote the field and double internal quotes
   if (
     str.includes(",") ||

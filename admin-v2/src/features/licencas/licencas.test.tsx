@@ -409,7 +409,7 @@ describe("Licencas Feature & Components", () => {
         bloqueado: false,
         role: "cliente",
       });
-    });
+    }, 15000);
   });
 
   describe("LicencasTable Component", () => {

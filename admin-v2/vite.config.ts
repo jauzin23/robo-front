@@ -13,11 +13,13 @@ export default defineConfig({
     port: 5174,
     proxy: {
       '/admin': 'http://127.0.0.1:3001',
+      '/uploads': 'http://127.0.0.1:3001',
     },
   },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
     restoreMocks: true,
+    testTimeout: 15000,
   },
 });

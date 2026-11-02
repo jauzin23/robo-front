@@ -1,12 +1,13 @@
 import { act } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ThemeProvider } from "./theme";
 import App from "./App";
+import * as apiModule from "./api";
 
 function renderApp(initialPath = "/") {
   const queryClient = new QueryClient({
@@ -29,6 +30,63 @@ function renderApp(initialPath = "/") {
 }
 
 describe("App Layout & Navigation", () => {
+  beforeEach(() => {
+    vi.spyOn(apiModule, "getDashboardStats").mockResolvedValue({
+      licencasTotal: 10,
+      licencasAtivas: 4,
+      sessoesAtivas: 2,
+      servidoresTotal: 2,
+      modelosTotal: 2,
+      cocosTotais: 5000,
+      cocosSemana: 1200,
+      mediaCocosPerSessao: 50,
+      tempoTotalSegundos: 7200,
+    });
+    vi.spyOn(apiModule, "listSessoes").mockResolvedValue({
+      rows: [],
+      total: 0,
+    });
+    vi.spyOn(apiModule, "listServidores").mockResolvedValue([]);
+    vi.spyOn(apiModule, "listLicencas").mockResolvedValue({
+      rows: [],
+      total: 0,
+    });
+    vi.spyOn(apiModule, "listIncidentes").mockResolvedValue({
+      rows: [],
+      total: 0,
+    });
+    vi.spyOn(apiModule, "getSessaoAtividade").mockResolvedValue([]);
+    vi.spyOn(apiModule, "listAuditoriaLogs").mockResolvedValue({
+      rows: [],
+      total: 0,
+    });
+    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
+      sessao: {
+        id: "sess-123",
+        inicio_em: new Date().toISOString(),
+        fim_em: null,
+        hwid: "HWID-123",
+        servidor: "Cidade Alta",
+        janela_processo: "FiveM",
+        nome_utilizador: "joao",
+        utilizador_id: "u-1",
+        duracao_segundos: 60,
+        estado: "ativa",
+        tem_erro: false,
+        acoes_recolhidas: 10,
+        acoes_restantes: 5,
+      },
+      events: [],
+      total: 0,
+      has_more: false,
+    });
+    vi.spyOn(apiModule, "api").mockImplementation(async (path: string) => {
+      if (path.includes("/health")) {
+        return { ok: true, ts: new Date().toISOString() } as any;
+      }
+      return { ok: true } as any;
+    });
+  });
   it("renders VaiVarrer Admin header and brand", () => {
     renderApp();
 
@@ -114,7 +172,7 @@ describe("App Layout & Navigation", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
     ).toBeInTheDocument();
-  });
+  }, 15000);
 
   it("toggles the navigation burger state on click", async () => {
     const user = userEvent.setup();

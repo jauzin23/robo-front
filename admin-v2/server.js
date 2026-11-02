@@ -37,6 +37,11 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
+function sendError(res, statusCode, message) {
+  res.writeHead(statusCode, { 'Content-Type': 'text/plain' });
+  return res.end(message);
+}
+
 function serveFile(res, filePath, isHead = false) {
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
@@ -157,9 +162,9 @@ const server = http.createServer((req, res) => {
   const candidatePath = path.join(BUILD_DIR, normalizedPath);
 
   // Check if candidate is inside BUILD_DIR (prevent directory traversal)
-  if (!candidatePath.startsWith(BUILD_DIR)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain' });
-    return res.end('Forbidden');
+  const rel = path.relative(BUILD_DIR, candidatePath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return sendError(res, 403, 'Forbidden');
   }
 
   fs.stat(candidatePath, (err, stats) => {

@@ -113,6 +113,13 @@ describe("exportCsv Utility", () => {
     expect(escapeCsvValue(42)).toBe("42");
   });
 
+  it("sanitizes CSV formula injection by prepending a single quote", () => {
+    expect(escapeCsvValue("=SUM(A1:B1)")).toBe("'=SUM(A1:B1)");
+    expect(escapeCsvValue("+cmd|' /C calc'!A0")).toBe("'+cmd|' /C calc'!A0");
+    expect(escapeCsvValue("-cmd|' /C calc'!A0")).toBe("'-cmd|' /C calc'!A0");
+    expect(escapeCsvValue("@danger")).toBe("'@danger");
+  });
+
   it("generates CSV content with BOM and correct headers and rows", () => {
     const data = [
       { name: "Carlos", age: 30, city: "Lisboa, PT" },

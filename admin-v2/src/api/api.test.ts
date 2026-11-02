@@ -19,8 +19,18 @@ describe("API Layer: client.ts", () => {
   });
 
   describe("getApiUrl and setApiUrl", () => {
-    it("returns default fallback when localStorage is empty", () => {
-      expect(getApiUrl()).toBe("https://vaivarrer.jauzin23.com");
+    it("returns default fallback when localStorage and env are empty", () => {
+      const origEnv = import.meta.env.VITE_API_URL;
+      delete (import.meta.env as any).VITE_API_URL;
+      try {
+        expect(getApiUrl()).toBe("https://vaivarrer.jauzin23.com");
+      } finally {
+        import.meta.env.VITE_API_URL = origEnv;
+      }
+    });
+
+    it("returns VITE_API_URL from environment when configured", () => {
+      expect(getApiUrl()).toBe("http://127.0.0.1:3001");
     });
 
     it("uses manual override saved in localStorage", () => {
@@ -37,7 +47,7 @@ describe("API Layer: client.ts", () => {
       setApiUrl("https://custom-api.vaivarrer.com");
       expect(getApiUrl()).toBe("https://custom-api.vaivarrer.com");
       setApiUrl(null);
-      expect(getApiUrl()).toBe("https://vaivarrer.jauzin23.com");
+      expect(getApiUrl()).toBe("http://127.0.0.1:3001");
     });
   });
 
@@ -87,7 +97,7 @@ describe("API Layer: client.ts", () => {
       const res = await api<{ ok: boolean; items: number[] }>("/admin/test");
       expect(res).toEqual(mockData);
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        "https://vaivarrer.jauzin23.com/admin/test",
+        "http://127.0.0.1:3001/admin/test",
         expect.objectContaining({
           method: "GET",
           headers: {},
@@ -111,7 +121,7 @@ describe("API Layer: client.ts", () => {
       );
       expect(res).toEqual({ created: true });
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        "https://vaivarrer.jauzin23.com/admin/servidores",
+        "http://127.0.0.1:3001/admin/servidores",
         expect.objectContaining({
           method: "POST",
           headers: { "Content-Type": "application/json" },
