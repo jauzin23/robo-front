@@ -141,13 +141,23 @@ const server = http.createServer((req, res) => {
   const pathname = parsedUrl.pathname;
 
   // 1. Healthcheck endpoint for container monitoring
-  if (pathname === '/healthz' || pathname === '/health') {
+  if (pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ status: 'ok', service: 'admin', uptime: process.uptime() }));
   }
 
-  // 2. Reverse proxy for API calls (/admin/* or /uploads/*)
-  if (pathname.startsWith('/admin') || pathname.startsWith('/uploads/')) {
+  // 2. Dynamic runtime environment config injection
+  if (pathname === '/env.js') {
+    res.writeHead(200, {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    });
+    const apiUrl = (process.env.VITE_API_URL || process.env.API_BASE_URL || '').trim();
+    return res.end('window.__ENV__ = ' + JSON.stringify({ apiUrl }) + ';\n');
+  }
+
+  // 3. Reverse proxy for API calls (/admin/*, /uploads/*, /health)
+  if (pathname.startsWith('/admin') || pathname.startsWith('/uploads/') || pathname === '/health') {
     return proxyRequest(req, res);
   }
 

@@ -61,7 +61,7 @@ export function Definicoes() {
   const testConnection = useCallback(
     async (urlToTest?: string, notifyOnSuccess: boolean = false) => {
       const target = (urlToTest || currentUrl).trim().replace(/\/+$/, "");
-      const pingEndpoint = `${target}/health`;
+      const pingEndpoint = target ? `${target}/health` : "/health";
 
       setStatus("testing");
       setErrorMessage(null);
@@ -88,7 +88,7 @@ export function Definicoes() {
           if (notifyOnSuccess) {
             notifications.show({
               title: "Conexão Bem-Sucedida",
-              message: `API online respondendo em ${latencyMs} ms (${target}).`,
+              message: `API online respondendo em ${latencyMs} ms (${target || "origem local"}).`,
               color: "success",
             });
           }
@@ -125,7 +125,7 @@ export function Definicoes() {
         if (notifyOnSuccess) {
           notifications.show({
             title: "Falha na Ligação",
-            message: `Não foi possível contactar ${target} (${latencyMs} ms).`,
+            message: `Não foi possível contactar ${target || "a API"} (${latencyMs} ms).`,
             color: "danger",
           });
         }
@@ -175,7 +175,7 @@ export function Definicoes() {
 
     notifications.show({
       title: "Restaurado Padrão",
-      message: `URL da API restaurada para a predefinição do sistema (${defaultUrl}).`,
+      message: `URL da API restaurada para a predefinição do sistema (${defaultUrl || "proxy reverso relativo"}).`,
       color: "info",
     });
 
@@ -283,7 +283,7 @@ export function Definicoes() {
                     URL Ativa da API em Utilização:
                   </Text>
                   <Group gap="xs" mt={4}>
-                    <Code style={{ fontWeight: 700 }}>{currentUrl}</Code>
+                    <Code style={{ fontWeight: 700 }}>{currentUrl || "(proxy reverso relativo / mesma origem)"}</Code>
                     {hasCustomUrl ? (
                       <Badge size="xs" color="warning" variant="dot">
                         Personalizada (localStorage)

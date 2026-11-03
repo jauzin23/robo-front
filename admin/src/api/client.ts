@@ -3,6 +3,28 @@
  * Gere a resolução dinâmica da URL base da API, requisições tipadas e tratamento de erros.
  */
 
+declare global {
+  interface Window {
+    __ENV__?: {
+      apiUrl?: string;
+    };
+  }
+}
+
+function isRemoteClient(): boolean {
+  if (typeof window === "undefined" || !window.location) return false;
+  const host = window.location.hostname;
+  return host !== "localhost" && host !== "127.0.0.1";
+}
+
+function isLocalAddress(url: string): boolean {
+  return (
+    url.includes("localhost") ||
+    url.includes("127.0.0.1") ||
+    url.startsWith("http://0.0.0.0")
+  );
+}
+
 export function getApiUrl(): string {
   // 1. Override manual guardado em localStorage pelo utilizador
   if (typeof window !== "undefined") {
@@ -14,13 +36,26 @@ export function getApiUrl(): string {
     } catch {}
   }
 
-  // 2. Variável de ambiente VITE_API_URL / NEXT_PUBLIC_API_URL
+  // 2. Variável de ambiente em tempo de execução injetada via window.__ENV__ (/env.js)
+  if (typeof window !== "undefined" && window.__ENV__?.apiUrl) {
+    const runtimeUrl = window.__ENV__.apiUrl.trim();
+    if (runtimeUrl) {
+      if (!(isLocalAddress(runtimeUrl) && isRemoteClient())) {
+        return runtimeUrl.replace(/\/+$/, "");
+      }
+    }
+  }
+
+  // 3. Variável de ambiente VITE_API_URL / NEXT_PUBLIC_API_URL
   const envVite =
     typeof import.meta !== "undefined" && import.meta.env
       ? import.meta.env.VITE_API_URL
       : undefined;
   if (typeof envVite === "string" && envVite.trim()) {
-    return envVite.trim().replace(/\/+$/, "");
+    const trimmed = envVite.trim();
+    if (!(isLocalAddress(trimmed) && isRemoteClient())) {
+      return trimmed.replace(/\/+$/, "");
+    }
   }
 
   const envProcess =
@@ -28,10 +63,13 @@ export function getApiUrl(): string {
       ? process.env.VITE_API_URL || process.env.NEXT_PUBLIC_API_URL
       : undefined;
   if (typeof envProcess === "string" && envProcess.trim()) {
-    return envProcess.trim().replace(/\/+$/, "");
+    const trimmed = envProcess.trim();
+    if (!(isLocalAddress(trimmed) && isRemoteClient())) {
+      return trimmed.replace(/\/+$/, "");
+    }
   }
 
-  // 3. Resolução dinâmica no browser quando alojado em subdomínios de produção
+  // 4. Resolução dinâmica no browser
   if (typeof window !== "undefined" && window.location) {
     const { protocol, hostname } = window.location;
 
@@ -52,10 +90,14 @@ export function getApiUrl(): string {
         return `${protocol}//vaivarrer.${baseDomain}`;
       }
     }
+
+    // Por predefinição quando acedido via IP, localhost ou porta do admin (3002),
+    // utiliza o proxy reverso da mesma origem (URL relativa "")
+    return "";
   }
 
-  // 4. Fallback padrão da API de produção VaiVarrer
-  return "https://vaivarrer.jauzin23.com";
+  // 5. Fallback padrão fora do browser
+  return "";
 }
 
 export function setApiUrl(url: string | null): void {
@@ -88,7 +130,7 @@ export function resolveImageUrl(url?: string | null): string | null {
   }
   const baseUrl = getApiUrl();
   const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${baseUrl}${cleanPath}`;
+  return baseUrl ? `${baseUrl}${cleanPath}` : cleanPath;
 }
 
 async function extractErrorMessage(res: Response): Promise<string> {
@@ -113,7 +155,7 @@ export async function api<T = unknown>(
 ): Promise<T> {
   const baseUrl = getApiUrl();
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  const url = `${baseUrl}${cleanPath}`;
+  const url = baseUrl ? `${baseUrl}${cleanPath}` : cleanPath;
 
   const headers: Record<string, string> = {};
   let body: BodyInit | undefined = undefined;

@@ -23,7 +23,7 @@ describe("API Layer: client.ts", () => {
       const origEnv = import.meta.env.VITE_API_URL;
       delete (import.meta.env as any).VITE_API_URL;
       try {
-        expect(getApiUrl()).toBe("https://vaivarrer.jauzin23.com");
+        expect(getApiUrl()).toBe("");
       } finally {
         import.meta.env.VITE_API_URL = origEnv;
       }
@@ -31,6 +31,34 @@ describe("API Layer: client.ts", () => {
 
     it("returns VITE_API_URL from environment when configured", () => {
       expect(getApiUrl()).toBe("http://127.0.0.1:3001");
+    });
+
+    it("uses runtime window.__ENV__.apiUrl when provided", () => {
+      window.__ENV__ = { apiUrl: "https://custom-runtime.example.com" };
+      try {
+        expect(getApiUrl()).toBe("https://custom-runtime.example.com");
+      } finally {
+        delete window.__ENV__;
+      }
+    });
+
+    it("safely falls back to relative reverse proxy when client is on remote host and env points to localhost", () => {
+      window.__ENV__ = { apiUrl: "http://localhost:3001" };
+      const origLoc = window.location;
+      // Simulate remote client IP accessing admin
+      Object.defineProperty(window, "location", {
+        value: { ...origLoc, hostname: "192.168.1.100", protocol: "http:" },
+        configurable: true,
+      });
+      try {
+        expect(getApiUrl()).toBe("");
+      } finally {
+        delete window.__ENV__;
+        Object.defineProperty(window, "location", {
+          value: origLoc,
+          configurable: true,
+        });
+      }
     });
 
     it("uses manual override saved in localStorage", () => {

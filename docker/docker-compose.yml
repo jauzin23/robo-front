@@ -25,8 +25,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${API_BASE_URL:-https://vaivarrer.jauzin23.com}
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
+        NEXT_PUBLIC_API_URL: ${API_BASE_URL:-}
+        VITE_API_URL: ${VITE_API_URL:-}
     restart: unless-stopped
     env_file:
       - .env
@@ -34,6 +34,8 @@ services:
       - DATA_DIR=/data
       - MODELS_DIR=/data/models
       - UPLOADS_DIR=/data/uploads
+      - VITE_API_URL=${VITE_API_URL:-}
+      - API_BASE_URL=${API_BASE_URL:-}
     ports:
       - "${API_PORT:-3001}:3001"
       - "${ADMIN_PORT:-3002}:3002"
