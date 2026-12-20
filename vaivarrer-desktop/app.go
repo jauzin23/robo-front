@@ -43,6 +43,15 @@ func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow)
 		a.App.AlertFatalError()
 	}
 
+	// Renovação automática do access token em sessões longas (SSE e capturas)
+	a.Bot.RefreshAccessToken = func() (string, error) {
+		session, err := a.Auth.SilentLogin()
+		if err != nil {
+			return "", err
+		}
+		return session.AccessToken, nil
+	}
+
 	a.Updater.SetWindow(mainWindow)
 	a.Updater.SetApp(app)
 

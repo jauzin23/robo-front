@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   AppShell,
   Burger,
+  Button,
   Divider,
   Group,
   Stack,
@@ -22,6 +23,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { Navigate, NavLink, Route, Routes } from "react-router";
 import { ApiUrlBanner } from "./components/ApiUrlBanner";
+import { logout } from "./api/panelSession";
 import {
   Analytics,
   Auditoria,
@@ -85,6 +87,7 @@ export default function App() {
                 <Text fw={700}>VaiVarrer Admin</Text>
               </Group>
             </Group>
+            <Button variant="subtle" size="xs" onClick={logout}>Sair</Button>
           </Group>
         </AppShell.Header>
 

@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ModalsProvider } from "@mantine/modals";
 import { ThemeProvider } from "./theme";
 import App from "./App";
+import { PanelLogin } from "./components/PanelLogin";
+import { usePanelSession } from "./api/panelSession";
 
 const client = new QueryClient({
   defaultOptions: {
@@ -17,12 +19,20 @@ const client = new QueryClient({
 
 const router = createBrowserRouter([{ path: "*", element: <App /> }]);
 
+function Panel() {
+  const session = usePanelSession();
+  React.useEffect(() => {
+    if (!session) client.clear();
+  }, [session]);
+  return session ? <RouterProvider router={router} /> : <PanelLogin />;
+}
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <ModalsProvider>
-          <RouterProvider router={router} />
+          <Panel />
         </ModalsProvider>
       </ThemeProvider>
     </QueryClientProvider>

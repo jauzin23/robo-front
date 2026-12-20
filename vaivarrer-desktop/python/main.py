@@ -1183,117 +1183,6 @@ def send_session_conclusion(
         log.warning("[GOAL] Parametros de API em falta (api_url=%s, session_id=%s)", bool(api_url), bool(session_id))
 
 
-def _notify_screenshot_error(request_id: str, error_msg: str, session_data: Optional[Dict[str, Any]] = None):
-    try:
-        api_url = telemetry_config.get("api_url") or (session_data or {}).get("api_url", "")
-        session_id = telemetry_config.get("session_id") or (session_data or {}).get("session_id", "")
-        token = telemetry_config.get("access_token") or (session_data or {}).get("access_token", "")
-        if not api_url or not session_id or not token:
-            return
-        endpoint = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/screenshot"
-        payload = json.dumps({
-            "requestId": request_id,
-            "error": error_msg[:200],
-        }).encode("utf-8")
-        req = urllib.request.Request(
-            endpoint,
-            data=payload,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {token}",
-                "User-Agent": "VaiVarrerBot-Screenshot/1.0",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=5.0) as _:
-            pass
-    except Exception:
-        pass
-
-
-def handle_take_screenshot(request_id: str, session_data: Optional[Dict[str, Any]] = None):
-    """
-    Captura e codifica em JPEG otimizado o frame atual em memoria e despacha para a API.
-    Reutiliza o frame em memoria do capture_thread com resolucao controlada para upload rapido.
-    """
-    t_start = time.time()
-    try:
-        log.info("[SCREENSHOT] Pedido %s recebido, a processar captura...", request_id[:8])
-        frame = shared_ocr_state.get("latest_frame")
-        if frame is None:
-            with mss.mss() as sct:
-                monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
-                img = sct.grab(monitor)
-                raw = np.frombuffer(img.raw, dtype=np.uint8).reshape((img.height, img.width, 4))
-                frame = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
-
-        h, w = frame.shape[:2]
-        target_w, target_h = w, h
-        max_width = 1280
-        if w > max_width:
-            scale = float(max_width) / float(w)
-            target_w = max_width
-            target_h = int(h * scale)
-            frame_to_encode = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
-        else:
-            frame_to_encode = frame
-
-        # Qualidade 60 mantem legibilidade total no admin e reduz o payload base64 para ~80-120KB
-        success, buffer = cv2.imencode(".jpg", frame_to_encode, [cv2.IMWRITE_JPEG_QUALITY, 60])
-        if not success:
-            log.error("[SCREENSHOT_ERROR] Falha na compressao JPEG do frame")
-            _notify_screenshot_error(request_id, "Falha na compressao JPEG do frame", session_data)
-            return
-
-        screenshot_b64 = base64.b64encode(buffer).decode("utf-8")
-
-        api_url = telemetry_config.get("api_url") or (session_data or {}).get("api_url", "")
-        session_id = telemetry_config.get("session_id") or (session_data or {}).get("session_id", "")
-        token = telemetry_config.get("access_token") or (session_data or {}).get("access_token", "")
-
-        if not api_url or not session_id or not token:
-            log.warning("[SCREENSHOT] Parametros de sessao em falta para envio do print")
-            _notify_screenshot_error(request_id, "Parametros de sessao em falta", session_data)
-            return
-
-        endpoint = f"{api_url.rstrip('/')}/cliente/sessoes/{session_id}/screenshot"
-        payload = json.dumps({
-            "requestId": request_id,
-            "screenshot_b64": screenshot_b64,
-            "width": target_w,
-            "height": target_h,
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            endpoint,
-            data=payload,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {token}",
-                "User-Agent": "VaiVarrerBot-Screenshot/1.0",
-            },
-            method="POST",
-        )
-
-        sent = False
-        for attempt in range(2):
-            try:
-                with urllib.request.urlopen(req, timeout=12.0) as resp:
-                    dur = time.time() - t_start
-                    log.info("[SCREENSHOT] Captura enviada com sucesso em %.2fs (HTTP %d)", dur, resp.getcode())
-                    sent = True
-                    break
-            except Exception as send_err:
-                if attempt == 0:
-                    log.warning("[SCREENSHOT] Tentativa 1 falhou: %s - a tentar novamente...", send_err)
-                    time.sleep(0.5)
-                else:
-                    raise send_err
-    except Exception as e:
-        log.error("[SCREENSHOT_ERROR] Falha ao processar ou enviar captura de ecra: %s", e)
-        _notify_screenshot_error(request_id, f"Falha no cliente: {e}", session_data)
-
-
 def start_stdin_command_listener(session_data: Optional[Dict[str, Any]] = None):
     def _listener():
         while not shutdown_event.is_set():
@@ -1306,16 +1195,7 @@ def start_stdin_command_listener(session_data: Optional[Dict[str, Any]] = None):
                     continue
                 cmd_obj = json.loads(line_str)
                 cmd_type = cmd_obj.get("cmd") or cmd_obj.get("type")
-                if cmd_type == "TAKE_SCREENSHOT":
-                    req_id = cmd_obj.get("requestId") or cmd_obj.get("request_id")
-                    if req_id:
-                        threading.Thread(
-                            target=handle_take_screenshot,
-                            args=(req_id, session_data),
-                            daemon=True,
-                            name="screenshot_worker",
-                        ).start()
-                elif cmd_type == "ADMIN_STOP":
+                if cmd_type == "ADMIN_STOP":
                     execute_action = bool(cmd_obj.get("execute_action", False))
                     reason = cmd_obj.get("reason", "Interrompido remotamente pelo Administrador")
                     log.info("[ADMIN_STOP] Ordem recebida via stdin (execute_action=%s): %s", execute_action, reason)

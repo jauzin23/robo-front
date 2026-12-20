@@ -4,6 +4,7 @@ import type React from "react";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Events } from "@wailsio/runtime";
 import {
   verifyOrRestoreSession,
   clienteMe,
@@ -102,6 +103,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void checkAuth();
   }, [checkAuth]);
+
+  useEffect(() => {
+    const unsubscribe = Events.On("bot:screenshot-requested", () => {
+      toast.info("Um administrador pediu uma captura de ecrã.");
+    });
+    return () => unsubscribe();
+  }, []);
 
   // Reconectar automaticamente quando a rede voltar
   useEffect(() => {

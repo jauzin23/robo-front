@@ -6,9 +6,9 @@ import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { sendLicenseKeyDM } from "../bot/index.js";
 import { sessionEventsBus } from "../lib/sessionEventsBus.js";
+import { requireRole } from "../middleware/auth.js";
 
-// Admin panel sem autenticação no MVP.
-// TODO: Adicionar requireRole("admin") quando auth for implementada.
+const SCREENSHOT_TIMEOUT_MS = 25_000;
 
 const MODELS_DIR = process.env.MODELS_DIR ?? "/data/models";
 const UPLOADS_DIR =
@@ -1403,13 +1403,30 @@ export function adminRoutes({ db }) {
   });
 
   // POST /admin/sessoes/:id/screenshot - Solicitar captura de ecrã remota ao cliente em tempo real
-  router.post("/sessoes/:id/screenshot", async (req, res) => {
+  router.post("/sessoes/:id/screenshot", (req, res, next) => {
+    if (req.panelSession) {
+      return next();
+    }
+    return requireRole("admin")(req, res, next);
+  }, async (req, res) => {
     const { id } = req.params;
+    res.set("Cache-Control", "no-store");
+    const requestId = randomUUID();
+    const deadline = Date.now() + SCREENSHOT_TIMEOUT_MS;
+    // O prazo começa antes da primeira consulta. Uma consulta atrasada nunca
+    // deve provocar um pedido ao cliente depois de o operador ter desistido.
+    let timer;
+    let onClose;
+    const stop = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Prazo esgotado", { cause: "timeout" })), SCREENSHOT_TIMEOUT_MS);
+      onClose = () => reject(new Error("Pedido interrompido", { cause: "closed" }));
+      res.once("close", onClose);
+    });
     try {
-      const sessaoRes = await db.query(
+      const sessaoRes = await Promise.race([stop, db.query(
         `SELECT id, id_utilizador, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
         [id],
-      );
+      )]);
       if (sessaoRes.rowCount === 0) {
         return res.status(404).json({ error: "Sessão não encontrada" });
       }
@@ -1424,36 +1441,32 @@ export function adminRoutes({ db }) {
         });
       }
 
-      // Cancelar qualquer pedido anterior pendente para esta sessão para evitar concorrência/timeouts fantasmas
-      for (const [existingReqId, existingReq] of sessionEventsBus.pendingScreenshotRequests.entries()) {
-        if (existingReq.sessionId === id) {
-          sessionEventsBus.cancelScreenshotRequest(existingReqId, "Substituído por novo pedido");
+      await Promise.race([stop, db.query(
+        `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
+         VALUES ($1, $2, 'PRINT_TELA_SESSAO', $3)`,
+        [sessaoRes.rows[0].id_utilizador, req.auth?.sub || "admin-panel", JSON.stringify({ session_id: id, request_id: requestId })],
+      )]);
+      if (res.destroyed) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("Prazo esgotado", { cause: "timeout" });
+      for (const pending of sessionEventsBus.pendingScreenshotRequests.values()) {
+        if (pending.sessionId === id) {
+          return res.status(409).json({ error: "Já existe um pedido de captura nesta sessão." });
         }
       }
 
-      const requestId = randomUUID();
-      const screenshotPromise = sessionEventsBus.registerScreenshotRequest(requestId, id, 25000);
-
-      const dispatched = sessionEventsBus.dispatchSessionCommand(id, {
-        type: "TAKE_SCREENSHOT",
-        requestId,
-        timestamp: new Date().toISOString(),
-      });
-
-      if (!dispatched) {
-        sessionEventsBus.cancelScreenshotRequest(requestId, "Falha ao despachar comando para o cliente");
-        return res.status(400).json({ error: "Falha ao despachar comando para o cliente" });
-      }
-
+      const pending = sessionEventsBus.registerScreenshotRequest(requestId, id, remaining);
       try {
-        await db.query(
-          `INSERT INTO logs_auditoria (id_utilizador_afetado, id_administrador, acao, detalhes)
-           VALUES ($1, 'admin-web', 'PRINT_TELA_SESSAO', $2)`,
-          [sessaoRes.rows[0].id_utilizador, JSON.stringify({ session_id: id, request_id: requestId })],
-        );
-      } catch (_) {}
-
-      const result = await screenshotPromise;
+        const dispatched = sessionEventsBus.dispatchSessionCommand(id, {
+          type: "TAKE_SCREENSHOT",
+          requestId,
+          timestamp: new Date().toISOString(),
+        });
+        if (!dispatched) sessionEventsBus.cancelScreenshotRequest(requestId);
+      } catch {
+        sessionEventsBus.cancelScreenshotRequest(requestId);
+      }
+      const result = await Promise.race([stop, pending]);
       return res.json({
         ok: true,
         id,
@@ -1463,17 +1476,18 @@ export function adminRoutes({ db }) {
         duration_ms: result.duration_ms,
       });
     } catch (err) {
-      console.error("Erro ao solicitar screenshot pelo admin:", err);
-      const isTimeout = err?.message?.includes("Timeout") || err?.message?.includes("tempo");
-      const isDisconnect = err?.message?.includes("desconect") || err?.message?.includes("disconnect");
-      const statusCode = isTimeout ? 504 : isDisconnect ? 503 : 500;
-      return res.status(statusCode).json({
-        error: isDisconnect
-          ? "O cliente desconectou-se ou o bot foi fechado antes de responder."
-          : isTimeout
-          ? "Tempo limite excedido: O bot do cliente demorou mais de 25s a responder. Verifique se o bot está ativo e se a rede tem ligação estável."
-          : (err.message || "Erro ao obter captura de ecrã"),
-      });
+      if (res.destroyed || err.cause === "closed") return;
+      if (err.cause === "timeout") {
+        return res.status(504).json({ error: "O pedido de captura excedeu o prazo de 25 segundos." });
+      }
+      if (err.cause === "disconnected") {
+        return res.status(503).json({ error: "O cliente perdeu a ligação durante o pedido." });
+      }
+      return res.status(500).json({ error: "Não foi possível concluir o pedido de captura." });
+    } finally {
+      clearTimeout(timer);
+      res.off("close", onClose);
+      sessionEventsBus.cancelScreenshotRequest(requestId);
     }
   });
 

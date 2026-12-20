@@ -160,15 +160,31 @@ export async function clearSessoesConcluidas(): Promise<{
   return api("/admin/sessoes?apenas_concluidas=true", "DELETE");
 }
 
-export async function screenshotSessao(id: string): Promise<{
-  ok?: boolean;
-  id?: string;
-  screenshot_b64: string;
-  width: number;
-  height: number;
-  duration_ms: number;
-}> {
-  return api(`/admin/sessoes/${encodeURIComponent(id)}/screenshot`, "POST");
+const ScreenshotSchema = z.object({
+  ok: z.literal(true),
+  id: z.string(),
+  screenshot_b64: z
+    .string()
+    .regex(
+      /^(?:data:image\/(?:jpeg|png);base64,)?(?:\/9j\/|iVBORw0KGgo)[A-Za-z0-9+/]+={0,2}$/,
+    ),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  duration_ms: z.number().nonnegative(),
+});
+
+export async function screenshotSessao(id: string, signal: AbortSignal) {
+  const raw = await api(
+    `/admin/sessoes/${encodeURIComponent(id)}/screenshot`,
+    "POST",
+    undefined,
+    signal,
+  );
+  const result = ScreenshotSchema.safeParse(raw);
+  if (!result.success || result.data.id !== id) {
+    throw new Error("A resposta da captura é inválida para esta sessão.");
+  }
+  return result.data;
 }
 
 export async function getSessaoAtividade(

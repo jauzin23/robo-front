@@ -23,7 +23,6 @@ import {
   faBolt,
   faBroom,
   faBullseye,
-  faCamera,
   faChevronDown,
   faClock,
   faDesktop,
@@ -40,15 +39,11 @@ import {
   deleteSessao,
   getSessaoEvents,
   pararSessao,
-  screenshotSessao,
   sessaoKeys,
   type Sessao,
 } from "../api";
 import { Page } from "../components/Page";
-import {
-  ScreenshotModal,
-  type ScreenshotData,
-} from "../features/sessoes/ScreenshotModal";
+import { ScreenshotButton } from "../features/sessoes/ScreenshotButton";
 import {
   formatActionText,
   formatGoalText,
@@ -71,10 +66,6 @@ export function SessaoDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [screenshotModalOpen, setScreenshotModalOpen] = useState(false);
-  const [screenshotData, setScreenshotData] = useState<ScreenshotData | null>(
-    null,
-  );
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
@@ -115,68 +106,6 @@ export function SessaoDetail() {
         title: "Erro ao parar sessão",
         message: err?.message || "Falha ao enviar comando de paragem.",
         color: "danger",
-      });
-    },
-  });
-
-  // Screenshot mutation
-  const screenshotMutation = useMutation({
-    mutationFn: async () => {
-      if (!sessao) return;
-      notifications.show({
-        id: `screenshot-req-${sessao.id}`,
-        title: "A capturar ecrã...",
-        message: "A solicitar imagem ao bot do utilizador em tempo real.",
-        loading: true,
-        autoClose: false,
-      });
-      return screenshotSessao(sessao.id);
-    },
-    onSuccess: (res) => {
-      if (!sessao) return;
-      notifications.update({
-        id: `screenshot-req-${sessao.id}`,
-        title: "Captura Obtida",
-        message: `Imagem capturada com sucesso em ${res?.duration_ms ?? 0}ms!`,
-        color: "success",
-        loading: false,
-        autoClose: 3000,
-      });
-
-      if (res) {
-        setScreenshotData({
-          screenshot_b64: res.screenshot_b64,
-          width: res.width,
-          height: res.height,
-          duration_ms: res.duration_ms,
-          timestamp: new Date().toISOString(),
-          windowTitle: sessao.janela_processo || "FiveM",
-        });
-        setScreenshotModalOpen(true);
-      }
-    },
-    onError: (err: any) => {
-      if (!sessao) return;
-      const msg = err?.message || "";
-      let friendly = msg;
-      if (
-        msg.includes("504") ||
-        msg.toLowerCase().includes("timeout") ||
-        msg.toLowerCase().includes("tempo limite")
-      ) {
-        friendly =
-          "Tempo limite excedido: o bot do cliente demorou a responder.";
-      } else if (msg.includes("desconect") || msg.includes("disconnect")) {
-        friendly = "Cliente offline: o bot perdeu a ligação em tempo real.";
-      }
-
-      notifications.update({
-        id: `screenshot-req-${sessao.id}`,
-        title: "Falha na Captura",
-        message: friendly || "Erro ao obter captura de ecrã.",
-        color: "danger",
-        loading: false,
-        autoClose: 4000,
       });
     },
   });
@@ -620,19 +549,11 @@ export function SessaoDetail() {
                       Controlos Operacionais (Remoto)
                     </Text>
                     <Group gap="xs" wrap="wrap">
-                      <Button
-                        size="xs"
-                        variant="filled"
-                        color="brand"
-                        leftSection={<FontAwesomeIcon icon={faCamera} />}
-                        loading={screenshotMutation.isPending}
-                        onClick={() => screenshotMutation.mutate()}
-                        data-testid="btn-print-realtime"
-                      >
-                        {screenshotMutation.isPending
-                          ? "A capturar..."
-                          : "Print em Tempo Real"}
-                      </Button>
+                      <ScreenshotButton
+                        key={sessao.id}
+                        sessao={sessao}
+                        detail
+                      />
 
                       <Menu shadow="md" width={260} position="bottom-end">
                         <Menu.Target>
@@ -712,14 +633,6 @@ export function SessaoDetail() {
           />
         </Stack>
       </Stack>
-
-      {/* Screenshot Modal */}
-      <ScreenshotModal
-        opened={screenshotModalOpen}
-        onClose={() => setScreenshotModalOpen(false)}
-        screenshotData={screenshotData}
-        sessionId={sessao.id}
-      />
 
       {/* Delete Confirmation Modal */}
       <Modal

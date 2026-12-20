@@ -104,11 +104,31 @@ export default function GuidePage() {
               dos pontos e recolhe com movimentos naturais (para evitar
               suspeitas de cheats), poupando-te tempo ao utilizador.
             </p>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Toda a operação é executada diretamente no teu computador em tempo
-              real, garantindo máxima rapidez na resposta, estabilidade contínua
-              e total privacidade na tua sessão.
-            </p>
+            <aside
+              aria-labelledby="session-captures"
+              className="space-y-2 rounded-xl border border-border bg-muted/20 p-3.5 text-xs leading-relaxed text-muted-foreground"
+            >
+              <h3
+                id="session-captures"
+                className="flex items-center gap-2 font-semibold text-foreground"
+              >
+                <ShieldCheck aria-hidden="true" className="size-4" />
+                Capturas de ecrã durante a sessão
+              </h3>
+              <p>
+                Antes de iniciares uma sessão, lê e aceita as condições de
+                partilha no Discord do VaiVarrer. Durante a sessão, um
+                administrador pode pedir uma captura para diagnosticar problemas,
+                mesmo quando estás ausente. A aplicação envia a imagem para o
+                painel de administração sem pedir nova confirmação a cada captura.
+              </p>
+              <p>
+                A captura pode incluir outras janelas ou notificações visíveis
+                sobre o FiveM. Em versões anteriores, pode incluir o monitor
+                inteiro. Termina a sessão antes de abrires conteúdo privado ou
+                se quiseres interromper a partilha.
+              </p>
+            </aside>
           </Section>
 
           <Section

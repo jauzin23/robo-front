@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { notifications } from "@mantine/notifications";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -392,6 +393,7 @@ describe("SessaoDetail Page Component", () => {
       .spyOn(apiModule, "screenshotSessao")
       .mockResolvedValue({
         ok: true,
+        id: "sess-active-1",
         screenshot_b64: "base64-img-payload",
         width: 1920,
         height: 1080,
@@ -419,7 +421,10 @@ describe("SessaoDetail Page Component", () => {
 
     // Click Print
     await user.click(printBtn);
-    expect(screenshotSpy).toHaveBeenCalledWith("sess-active-1");
+    expect(screenshotSpy).toHaveBeenCalledWith(
+      "sess-active-1",
+      expect.any(AbortSignal),
+    );
     expect(await screen.findByTestId("screenshot-modal")).toBeInTheDocument();
 
     // Close screenshot modal
@@ -434,6 +439,64 @@ describe("SessaoDetail Page Component", () => {
     await user.click(stopAgentItem);
 
     expect(stopSpy).toHaveBeenCalledWith("sess-active-1", false);
+  });
+
+  it("displays the API timeout once and immediately releases the detail button", async () => {
+    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
+      sessao: mockActiveSessao,
+      events: [],
+      total: 0,
+      has_more: false,
+    });
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json({ error: "Tempo limite excedido." }, { status: 504 }),
+      );
+    const notice = vi.spyOn(notifications, "show");
+    renderWithProviders(
+      <Routes>
+        <Route path="/sessoes/:id" element={<SessaoDetail />} />
+      </Routes>,
+      { initialEntries: ["/sessoes/sess-active-1"] },
+    );
+    const button = await screen.findByTestId("btn-print-realtime");
+    await userEvent.setup().click(button);
+    expect(button).toBeEnabled();
+    expect(request).toHaveBeenCalledOnce();
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: "Tempo limite excedido." }),
+    );
+  });
+
+  it("aborts a pending request on leaving the detail without showing late errors", async () => {
+    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
+      sessao: mockActiveSessao,
+      events: [],
+      total: 0,
+      has_more: false,
+    });
+    let fail!: (error: Error) => void;
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const notice = vi.spyOn(notifications, "show");
+    const view = renderWithProviders(
+      <Routes>
+        <Route path="/sessoes/:id" element={<SessaoDetail />} />
+      </Routes>,
+      { initialEntries: ["/sessoes/sess-active-1"] },
+    );
+    const button = await screen.findByTestId("btn-print-realtime");
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    view.unmount();
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await act(async () => fail(new Error("Late error")));
+    expect(notice).not.toHaveBeenCalled();
   });
 
   it("does not render operational controls box when session is completed", async () => {
