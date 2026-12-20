@@ -1152,11 +1152,12 @@ export function adminRoutes({ db }) {
       );
       await db.query(
         `UPDATE sessoes s
-         SET fim_em = COALESCE(
+         SET fim_em = GREATEST(s.web_seen,
            (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
            s.inicio_em
          )
          WHERE s.fim_em IS NULL
+           AND (s.web_seen IS NULL OR s.web_seen < now() - INTERVAL '2 minutes')
            AND COALESCE(
              (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
              s.inicio_em

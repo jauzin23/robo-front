@@ -13,6 +13,7 @@ datas = []
 binaries = []
 
 hiddenimports = [
+    "dashboard", "windows_capture",
     'onnxruntime',
     'cv2',
     'mss',

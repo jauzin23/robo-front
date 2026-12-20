@@ -1,0 +1,152 @@
+@import "tailwindcss";
+@theme {
+  --color-primary: #00736a;
+  --color-background: white;
+  --color-primary-foreground: white;
+  --color-ring: #00736a;
+  --color-input: #ccc;
+  --color-accent: #eee;
+}
+body {
+  background: #fafafa;
+  color: #19191c;
+  font:
+    400 14px/1.45 "Inter Variable",
+    sans-serif;
+}
+button {
+  cursor: pointer;
+}
+header,
+.row,
+header b,
+.camera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header {
+  height: 60px;
+  padding: 0 clamp(16px, 5vw, 42px);
+}
+header b {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  gap: 8px;
+}
+header img {
+  background: #202125;
+  border-radius: 9px;
+  padding: 4px;
+  width: 30px;
+}
+main {
+  max-width: 760px;
+  margin: auto;
+  padding: clamp(16px, 3vw, 32px) clamp(18px, 5vw, 36px) 25px;
+  text-align: center;
+  color: #696970;
+}
+.status {
+  margin: 8px auto 10px;
+  overflow-wrap: anywhere;
+}
+b {
+  font-weight: 600;
+}
+[data-state="running"] {
+  color: #00736a;
+}
+.timer {
+  display: block;
+  color: #19191c;
+  font-size: clamp(50px, 11vw, 84px);
+  font-weight: 620;
+  letter-spacing: -0.065em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.16;
+}
+h1 {
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  font-size: clamp(19px, 3.8vw, 26px);
+  margin: 7px 0 clamp(22px, 4vw, 36px);
+  line-height: 1.3;
+}
+.row {
+  margin-bottom: 9px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.row b {
+  color: #19191c;
+}
+.camera {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2.35;
+  border-radius: 19px;
+  background: #ececf0;
+  margin-top: 24px;
+  overflow: hidden;
+  justify-content: center;
+  gap: 10px;
+}
+.camera img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 55%;
+}
+.camera span {
+  position: absolute;
+  bottom: 15px;
+  right: 15px;
+  background: #0009;
+  padding: 10px;
+  border-radius: 50%;
+  color: white;
+}
+.age,
+form p {
+  margin-top: 12px;
+  font-size: 12px;
+}
+form,
+section {
+  margin: 14vh auto 20px;
+  max-width: 350px;
+}
+form {
+  text-align: left;
+}
+form h1,
+section h1 {
+  color: #19191c;
+  font-weight: 620;
+}
+form input {
+  background: white;
+  margin: 6px 0 16px;
+  color: #19191c;
+}
+form button {
+  width: 100%;
+}
+[role="alert"] {
+  color: #ac322a;
+  margin-top: 16px;
+}
+@media (max-width: 540px) {
+  .camera {
+    aspect-ratio: 1.38;
+    border-radius: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

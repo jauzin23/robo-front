@@ -87,6 +87,7 @@ export function clienteSessoesRoutes({ db }) {
     const client = await db.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SELECT id FROM usuarios WHERE id=$1 FOR UPDATE", [userId]);
       await client.query(
         `UPDATE sessoes SET fim_em = now() WHERE id_utilizador = $1 AND fim_em IS NULL`,
         [userId],

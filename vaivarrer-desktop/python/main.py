@@ -2814,7 +2814,10 @@ def main():
         log.error("[CALIB] Falha na calibração, a usar defaults: %s", e)
 
 
+    from dashboard import publish as publish_dashboard
+    dashboard_hwnd = target_window if target_hwnd and int(target_hwnd) == target_window else None
     threads = [
+        threading.Thread(target=publish_dashboard, args=(telemetry_config, dashboard_hwnd, shared_ocr_state, is_focus_paused, shutdown_event), daemon=True, name="dashboard"),
         threading.Thread(target=capture_thread, args=(get_region,), daemon=True, name="capture"),
         threading.Thread(target=inference_thread, args=(model,), daemon=True, name="inference"),
         threading.Thread(target=control_thread, args=(target_window, calib, session_data), daemon=True, name="control"),

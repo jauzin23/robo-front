@@ -49,7 +49,7 @@ const pythonExe = getPythonExe();
 console.log(`[1/3] Using Python: ${pythonExe}`);
 
 console.log('[INFO] Checking Python dependencies (cv2, mss, win32gui, cryptography, onnxruntime)...');
-let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
+let checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime, windows_capture; print("DEPS_OK")'], {
   cwd: pythonDir,
   encoding: 'utf8',
   shell: false
@@ -59,7 +59,7 @@ if (checkRes.status !== 0 || !checkRes.stdout || !checkRes.stdout.includes('DEPS
   spawnSync(pythonExe, ['-m', 'pip', 'install', '-r', path.join(pythonDir, 'requirements.txt')], { cwd: pythonDir, stdio: 'inherit' });
   spawnSync(pythonExe, ['-m', 'pip', 'install', 'opencv-python', 'onnxruntime'], { cwd: pythonDir, stdio: 'inherit' });
 
-  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime; print("DEPS_OK")'], {
+  checkRes = spawnSync(pythonExe, ['-c', 'import cv2, mss, win32gui, cryptography, onnxruntime, windows_capture; print("DEPS_OK")'], {
     cwd: pythonDir,
     encoding: 'utf8',
     shell: false
