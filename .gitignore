@@ -83,3 +83,5 @@ logs/
 
 # === INSTALLER OUTPUT ===
 vaivarrer-desktop/installer/Output/
+# Recurso Windows gerado pelo build do desktop
+/vaivarrer-desktop/rsrc_windows_amd64.syso
