@@ -114,7 +114,7 @@ try {
     api(
       path + "/presenca",
       "",
-      { paused: seq === 3, ms: 5132000, seq, left: 42, total: 120 },
+      { paused: seq === 4, ms: 5132000, seq, left: 42, total: 120 },
       auth,
     );
   assert.equal((await ping(1)).status, 200);
@@ -158,6 +158,13 @@ try {
       });
       await page.goto(origin);
       await page.locator("input").fill("aaa", { timeout: 5000 });
+      // Browser startup can outlast both the presence and the six-second frame lease.
+      assert.equal((await ping(3)).status, 200);
+      assert.ok([200, 204].includes((await image(a)).status));
+      assert.equal(
+        (await api(path + "/preview", "", jpg, { ...auth, "X-Frame": "2" })).status,
+        204,
+      );
       await page.getByText("Entrar", { exact: true }).click();
       await page.getByText("Faltam 42 cocos").waitFor({ timeout: 5000 });
       await page.getByLabel("Ampliar imagem").waitFor();
@@ -180,7 +187,7 @@ try {
       await browser.close();
     }
   }
-  await ping(3);
+  assert.equal((await ping(4)).status, 200);
   assert.equal((await image(a)).status, 204);
   assert.equal((await (await api(state, a)).json()).state, "paused");
   await pg.exec("UPDATE usuarios SET chave='new' WHERE id='a'");
