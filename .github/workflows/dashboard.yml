@@ -42,3 +42,15 @@ jobs:
           for path in admin cliente/sessoes api/other; do
             test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3080/$path")" = 404
           done
+      - name: Check dashboard and admin paths on the combined image
+        run: |
+          docker build -f docker/Dockerfile -t vv-combined:test .
+          docker run -d --network host --name vv-combined \
+            -e DATABASE_URL=postgresql://test:test@127.0.0.1:55432/dashboard_test \
+            -e JWT_SECRET="$(openssl rand -hex 32)" -e REFRESH_SECRET="$(openssl rand -hex 32)" vv-combined:test
+          trap 'docker logs vv-combined; docker rm -f vv-combined' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:3001/health
+          curl -fsS -H 'Host: vaivarrer.jauzin23.com' http://127.0.0.1:3001/ | grep -q 'VaiVarrer · Sessão'
+          curl -fsS http://127.0.0.1:3001/admin | grep -q '/admin/assets/'
+          curl -fsS -H 'Accept: text/html' http://127.0.0.1:3001/admin/sessoes | grep -q '/admin/assets/'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/admin/sessoes)" = 401

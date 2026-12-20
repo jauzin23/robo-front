@@ -28,6 +28,7 @@ function isLocalAddress(url: string): boolean {
 }
 
 export function getApiUrl(): string {
+  if (import.meta.env.BASE_URL === "/admin/") return window.location.origin;
   // 1. Override manual guardado em localStorage pelo utilizador
   if (typeof window !== "undefined") {
     try {

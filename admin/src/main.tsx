@@ -17,7 +17,9 @@ const client = new QueryClient({
   },
 });
 
-const router = createBrowserRouter([{ path: "*", element: <App /> }]);
+const router = createBrowserRouter([{ path: "*", element: <App /> }], {
+  basename: import.meta.env.BASE_URL.replace(/\/$/, "") || "/",
+});
 
 function Panel() {
   const session = usePanelSession();
