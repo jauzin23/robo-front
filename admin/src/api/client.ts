@@ -3,6 +3,8 @@
  * Gere a resolução dinâmica da URL base da API, requisições tipadas e tratamento de erros.
  */
 
+import { panelToken, endSession } from "./panelSession";
+
 declare global {
   interface Window {
     __ENV__?: {
@@ -133,6 +135,15 @@ export function resolveImageUrl(url?: string | null): string | null {
   return baseUrl ? `${baseUrl}${cleanPath}` : cleanPath;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function extractErrorMessage(res: Response): Promise<string> {
   const errText = await res.text().catch(() => "");
   if (!errText) return `Erro HTTP ${res.status}`;
@@ -152,12 +163,15 @@ export async function api<T = unknown>(
   path: string,
   method: string = "GET",
   data?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const baseUrl = getApiUrl();
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   const url = baseUrl ? `${baseUrl}${cleanPath}` : cleanPath;
 
   const headers: Record<string, string> = {};
+  const token = cleanPath.startsWith("/admin/") ? panelToken(baseUrl) : undefined;
+  if (token) headers.Authorization = "Bearer " + token;
   let body: BodyInit | undefined = undefined;
 
   if (data !== undefined) {
@@ -173,6 +187,7 @@ export async function api<T = unknown>(
     method,
     headers,
     body,
+    signal,
   }).catch((err: Error) => {
     throw new Error(
       `Não foi possível ligar ao servidor VaiVarrer (${err.message || "rede indisponível"}).`,
@@ -180,8 +195,9 @@ export async function api<T = unknown>(
   });
 
   if (!response.ok) {
+    if (response.status === 401) endSession(token);
     const errorMsg = await extractErrorMessage(response);
-    throw new Error(errorMsg);
+    throw new ApiError(response.status, errorMsg);
   }
 
   if (response.status === 204) {

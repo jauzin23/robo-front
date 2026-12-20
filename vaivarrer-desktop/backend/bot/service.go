@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -63,13 +64,19 @@ type Service struct {
 	sessionId   string
 	apiURL      string
 	accessToken string
+	targetHwnd  uintptr
+
+	screenshotInFlight atomic.Bool
+	sseIdleTimeout     time.Duration
+	captureFunc        func(hwnd uintptr, maxWidth int, quality int) (string, int, int, error)
 
 	logMu        sync.Mutex
 	stderrLines  []string
 	combinedLogs []string
 
-	OnExit       func()
-	OnFatalError func()
+	OnExit             func()
+	OnFatalError       func()
+	RefreshAccessToken func() (string, error)
 }
 
 func New(cfg *config.Service) *Service {
@@ -168,6 +175,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	s.sessionId = sessionId
 	s.apiURL = apiURL
 	s.accessToken = accessToken
+	s.targetHwnd = targetHwnd
 	stopChan := make(chan struct{})
 	s.commandStopChan = stopChan
 	s.mu.Unlock()
@@ -338,6 +346,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		s.stoppedByUserKey = false
 		s.stoppedByAdmin = false
 		s.adminStopReason = ""
+		s.targetHwnd = 0
 		onExit := s.OnExit
 		curSessionId := s.sessionId
 		curApiURL := s.apiURL
@@ -634,13 +643,59 @@ func (s *Service) StopByAdmin(reason string) error {
 	return nil
 }
 
+const (
+	defaultSSEIdleTimeout    = 45 * time.Second
+	screenshotRequestTimeout = 20 * time.Second
+	screenshotMaxWidth       = 1280
+	screenshotJPEGQuality    = 65
+)
+
+func (s *Service) getAccessToken(fallback string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.accessToken != "" {
+		return s.accessToken
+	}
+	return fallback
+}
+
+func (s *Service) getTargetHwnd() uintptr {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.targetHwnd
+}
+
+func (s *Service) refreshAccessToken() (string, error) {
+	s.mu.Lock()
+	refresher := s.RefreshAccessToken
+	s.mu.Unlock()
+	if refresher == nil {
+		return "", fmt.Errorf("renovação de sessão indisponível")
+	}
+	newToken, err := refresher()
+	if err != nil {
+		return "", err
+	}
+	if newToken == "" {
+		return "", fmt.Errorf("novo token vazio")
+	}
+	s.mu.Lock()
+	s.accessToken = newToken
+	s.mu.Unlock()
+	return newToken, nil
+}
+
 // listenSessionCommands mantém uma ligação HTTP streaming (SSE) com a API para receber
-// comandos instantâneos (< 100ms), como ordem de paragem pelo administrador.
+// comandos instantâneos (< 100ms), como ordem de paragem pelo administrador ou captura de ecrã.
 func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, stopChan chan struct{}) {
 	if sessionId == "" || apiURL == "" || accessToken == "" {
 		return
 	}
 	endpoint := fmt.Sprintf("%s/cliente/sessoes/%s/commands", strings.TrimRight(apiURL, "/"), sessionId)
+	idleTimeout := s.sseIdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = defaultSSEIdleTimeout
+	}
 
 	for {
 		select {
@@ -649,7 +704,18 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 		default:
 		}
 
+		token := s.getAccessToken(accessToken)
 		ctx, cancel := context.WithCancel(context.Background())
+
+		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+		if err != nil {
+			cancel()
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set("User-Agent", "VaiVarrerSupervisor/2.0")
+
 		go func() {
 			select {
 			case <-stopChan:
@@ -657,15 +723,6 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 			case <-ctx.Done():
 			}
 		}()
-
-		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
-		if err != nil {
-			cancel()
-			return
-		}
-		req.Header.Set("Authorization", "Bearer "+accessToken)
-		req.Header.Set("Accept", "text/event-stream")
-		req.Header.Set("User-Agent", "VaiVarrerSupervisor/2.0")
 
 		resp, err := sseHTTPClient.Do(req)
 		if err != nil {
@@ -675,6 +732,28 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 				return
 			case <-time.After(2 * time.Second):
 				continue
+			}
+		}
+
+		if resp.StatusCode == http.StatusUnauthorized {
+			_ = resp.Body.Close()
+			cancel()
+			if newToken, refreshErr := s.refreshAccessToken(); refreshErr == nil && newToken != "" {
+				s.emit("bot:log", "[SSE] Token de acesso renovado automaticamente; a reconectar canal de comandos...")
+				select {
+				case <-stopChan:
+					return
+				case <-time.After(200 * time.Millisecond):
+					continue
+				}
+			} else {
+				s.emit("bot:error", fmt.Sprintf("[SSE] Sessão expirada e falha ao renovar token: %v", refreshErr))
+				select {
+				case <-stopChan:
+					return
+				case <-time.After(5 * time.Second):
+					continue
+				}
 			}
 		}
 
@@ -689,11 +768,43 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 			}
 		}
 
+		// Watchdog de silêncio: a API envia PING a cada 15s; se nada chegar em 45s (3 pings),
+		// força o fecho do stream para reconectar imediatamente.
+		activityCh := make(chan struct{}, 1)
+		watchdogDone := make(chan struct{})
+		go func(body io.Closer) {
+			defer close(watchdogDone)
+			timer := time.NewTimer(idleTimeout)
+			defer timer.Stop()
+			for {
+				select {
+				case <-activityCh:
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					timer.Reset(idleTimeout)
+				case <-timer.C:
+					cancel()
+					_ = body.Close()
+					return
+				case <-ctx.Done():
+					return
+				}
+			}
+		}(resp.Body)
+
 		reader := bufio.NewReader(resp.Body)
 		for {
 			line, err := reader.ReadString('\n')
 			if err != nil {
 				break
+			}
+			select {
+			case activityCh <- struct{}{}:
+			default:
 			}
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "data:") {
@@ -717,18 +828,15 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 						}
 						_ = resp.Body.Close()
 						cancel()
+						<-watchdogDone
 						_ = s.StopByAdmin(reason)
 						return
 					} else if cmdType == "TAKE_SCREENSHOT" {
 						reqId, _ := cmdMap["requestId"].(string)
 						if reqId != "" {
+							s.emit("bot:screenshot-requested")
 							s.emit("bot:log", "[SCREENSHOT] Ordem remota de captura recebida do painel admin")
-							if err := s.sendCommandToBot(map[string]any{
-								"cmd":       "TAKE_SCREENSHOT",
-								"requestId": reqId,
-							}); err != nil {
-								s.emit("bot:error", fmt.Sprintf("[SCREENSHOT] Falha ao encaminhar pedido ao bot: %v", err))
-							}
+							go s.handleTakeScreenshot(reqId, sessionId, apiURL, accessToken)
 						}
 					}
 				}
@@ -737,6 +845,7 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 
 		_ = resp.Body.Close()
 		cancel()
+		<-watchdogDone
 
 		select {
 		case <-stopChan:
@@ -744,6 +853,89 @@ func (s *Service) listenSessionCommands(sessionId, apiURL, accessToken string, s
 		case <-time.After(1 * time.Second):
 		}
 	}
+}
+
+func (s *Service) handleTakeScreenshot(requestId, sessionId, apiURL, fallbackToken string) {
+	ctx, cancel := context.WithTimeout(context.Background(), screenshotRequestTimeout)
+	defer cancel()
+
+	if !s.screenshotInFlight.CompareAndSwap(false, true) {
+		_ = s.postScreenshotPayload(ctx, sessionId, apiURL, fallbackToken, map[string]any{
+			"requestId": requestId,
+			"error":     "Já existe uma captura em curso",
+		})
+		return
+	}
+	defer s.screenshotInFlight.Store(false)
+
+	start := time.Now()
+	hwnd := s.getTargetHwnd()
+	captureFn := s.captureFunc
+	if captureFn == nil {
+		captureFn = captureWindowJPEG
+	}
+
+	b64, w, h, err := captureFn(hwnd, screenshotMaxWidth, screenshotJPEGQuality)
+	if err != nil {
+		s.emit("bot:error", fmt.Sprintf("[SCREENSHOT] Falha na captura nativa da janela: %v", err))
+		_ = s.postScreenshotPayload(ctx, sessionId, apiURL, fallbackToken, map[string]any{
+			"requestId": requestId,
+			"error":     err.Error(),
+		})
+		return
+	}
+
+	if err := s.postScreenshotPayload(ctx, sessionId, apiURL, fallbackToken, map[string]any{
+		"requestId":      requestId,
+		"screenshot_b64": b64,
+		"width":          w,
+		"height":         h,
+		"source":         "go_native",
+	}); err != nil {
+		s.emit("bot:error", fmt.Sprintf("[SCREENSHOT] Falha ao enviar captura para a API: %v", err))
+		return
+	}
+
+	s.emit("bot:log", fmt.Sprintf("[SCREENSHOT] Captura nativa enviada em %dms (%dx%d)", time.Since(start).Milliseconds(), w, h))
+}
+
+func (s *Service) postScreenshotPayload(ctx context.Context, sessionId, apiURL, fallbackToken string, payload map[string]any) error {
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	endpoint := fmt.Sprintf("%s/cliente/sessoes/%s/screenshot", strings.TrimRight(apiURL, "/"), sessionId)
+	token := s.getAccessToken(fallbackToken)
+
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("User-Agent", "VaiVarrerSupervisor-Screenshot/2.0")
+
+		resp, err := botHTTPClient.Do(req)
+		if err != nil {
+			return err
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 {
+			if newToken, refreshErr := s.refreshAccessToken(); refreshErr == nil && newToken != "" {
+				token = newToken
+				continue
+			}
+		}
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("API devolveu status %d", resp.StatusCode)
+		}
+		return nil
+	}
+	return fmt.Errorf("falha após renovação de token")
 }
 
 func (s *Service) sendCommandToBot(cmd map[string]any) error {

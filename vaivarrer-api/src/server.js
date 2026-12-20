@@ -13,6 +13,7 @@ import { clienteSessoesRoutes } from "./routes/cliente-sessoes.js";
 import { modelsRoutes } from "./routes/models.js";
 import { updatesRoutes } from "./routes/updates.js";
 import { adminRoutes } from "./routes/admin.js";
+import { adminPanel } from "./middleware/adminPanel.js";
 import { publicRoutes } from "./routes/public.js";
 import { logger } from "./lib/logger.js";
 
@@ -113,7 +114,7 @@ export function buildServer() {
   app.use("/cliente",         rateLimiters.cliente, clienteRoutes({ db }));
   app.use("/models",          modelsRoutes({ db }));
   app.use("/updates",         updatesRoutes({ db }));
-  app.use("/admin",           rateLimiters.admin, adminRoutes({ db }));
+  app.use("/admin",           rateLimiters.admin, adminPanel(), adminRoutes({ db }));
   app.use("/public",          rateLimiters.public, publicRoutes({ db }));
 
   // ── Global error handler ────────────────────────────────────────────────────

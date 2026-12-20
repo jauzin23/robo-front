@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { api, getApiUrl } from "./client";
+import { panelToken, endSession } from "./panelSession";
 
 export const servidorKeys = {
   all: ["servidores"] as const,
@@ -151,6 +152,8 @@ export async function uploadModelWithProgress(
 
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url, true);
+      const token = panelToken(baseUrl);
+      if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
 
       if (xhr.upload && onProgress) {
@@ -163,6 +166,7 @@ export async function uploadModelWithProgress(
       }
 
       xhr.onload = () => {
+        if (xhr.status === 401) endSession(token);
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const data = JSON.parse(xhr.responseText);
@@ -201,14 +205,17 @@ export async function downloadModel(
   const baseUrl = getApiUrl();
   const url = `${baseUrl}/admin/servidores/${encodeURIComponent(serverId)}/modelos/${encodeURIComponent(modelId)}/download`;
 
+  const token = panelToken(baseUrl);
   const res = await fetch(url, {
     method: "GET",
     headers: {
+      ...(token ? { Authorization: "Bearer " + token } : {}),
       Accept: "application/octet-stream",
     },
   });
 
   if (!res.ok) {
+    if (res.status === 401) endSession(token);
     let errMsg = `Erro ao descarregar modelo (${res.status})`;
     try {
       const json = await res.json();

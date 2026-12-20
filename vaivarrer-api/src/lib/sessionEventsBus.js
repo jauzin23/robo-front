@@ -3,9 +3,9 @@ import { EventEmitter } from "node:events";
 class SessionEventsBus extends EventEmitter {
   constructor() {
     super();
-    /** @type {Map<string, { res: import('express').Response, userId: string, pingInterval: NodeJS.Timeout }>} */
+    /** @type {Map<string, { res: import('express').Response, userId: string, pingInterval: NodeJS.Timeout, cleanup: () => void }>} */
     this.streams = new Map();
-    /** @type {Map<string, { resolve: Function, reject: Function, timer: NodeJS.Timeout, sessionId: string, startTs: number }>} */
+    /** @type {Map<string, { resolve: Function, reject: Function, timer: NodeJS.Timeout, sessionId: string, startTs: number, expiresAt: number }>} */
     this.pendingScreenshotRequests = new Map();
   }
 
@@ -16,8 +16,14 @@ class SessionEventsBus extends EventEmitter {
    * @param {string} [userId]
    */
   registerSessionStream(sessionId, res, userId = "") {
-    // Se já existia um stream para esta sessão, encerrar o anterior de forma limpa
-    this.unregisterSessionStream(sessionId);
+    // Se já existia um stream para esta sessão, encerrar o anterior sem cancelar
+    // pedidos em curso nem permitir que o fecho tardio da ligação antiga derrube a nova.
+    const previous = this.streams.get(sessionId);
+    if (previous) {
+      this.unregisterSessionStream(sessionId, previous, { rejectPending: false });
+    }
+
+    const entry = { res, userId, pingInterval: null, cleanup: null };
 
     // Enviar evento inicial de confirmação de ligação com padding para desativar buffer Cloudflare
     try {
@@ -27,51 +33,72 @@ class SessionEventsBus extends EventEmitter {
     } catch (_) {}
 
     // Manter a ligação viva com PING a cada 15 segundos (previne timeouts de proxies/firewalls/Nginx)
-    const pingInterval = setInterval(() => {
+    entry.pingInterval = setInterval(() => {
+      if (this.streams.get(sessionId) !== entry) {
+        clearInterval(entry.pingInterval);
+        return;
+      }
       try {
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify({ type: "PING", ts: new Date().toISOString() })}\n\n`);
+          if (typeof res.flush === "function") res.flush();
+          if (res.socket && typeof res.socket.uncork === "function") res.socket.uncork();
+        } else {
+          this.unregisterSessionStream(sessionId, entry);
         }
       } catch (_) {
-        this.unregisterSessionStream(sessionId);
+        this.unregisterSessionStream(sessionId, entry);
       }
     }, 15_000);
+    entry.pingInterval.unref?.();
 
-    const cleanup = () => {
-      this.unregisterSessionStream(sessionId);
+    entry.cleanup = () => {
+      this.unregisterSessionStream(sessionId, entry);
     };
 
-    res.on("close", cleanup);
-    res.on("finish", cleanup);
-    res.on("error", cleanup);
+    res.on("close", entry.cleanup);
+    res.on("finish", entry.cleanup);
+    res.on("error", entry.cleanup);
 
-    this.streams.set(sessionId, { res, userId, pingInterval });
+    this.streams.set(sessionId, entry);
     this.emit("stream:registered", { sessionId, userId });
   }
 
   /**
    * Remove o stream SSE associado à sessão e liberta recursos.
+   * Quando expectedEntry é fornecido, só remove se a ligação ativa ainda for a mesma.
    * @param {string} sessionId
+   * @param {object|null} [expectedEntry]
+   * @param {{ rejectPending?: boolean }} [options]
    */
-  unregisterSessionStream(sessionId) {
+  unregisterSessionStream(sessionId, expectedEntry = null, { rejectPending = true } = {}) {
     const entry = this.streams.get(sessionId);
     if (!entry) return;
+    if (expectedEntry && entry !== expectedEntry) return;
 
     clearInterval(entry.pingInterval);
+    if (entry.cleanup && typeof entry.res.off === "function") {
+      entry.res.off("close", entry.cleanup);
+      entry.res.off("finish", entry.cleanup);
+      entry.res.off("error", entry.cleanup);
+    }
+
+    this.streams.delete(sessionId);
     try {
       if (!entry.res.writableEnded) {
         entry.res.end();
       }
     } catch (_) {}
 
-    this.streams.delete(sessionId);
     this.emit("stream:unregistered", { sessionId });
 
-    for (const [reqId, reqEntry] of this.pendingScreenshotRequests.entries()) {
-      if (reqEntry.sessionId === sessionId) {
-        clearTimeout(reqEntry.timer);
-        this.pendingScreenshotRequests.delete(reqId);
-        reqEntry.reject(new Error("Cliente desconectou-se antes de responder"));
+    if (rejectPending) {
+      for (const [reqId, reqEntry] of this.pendingScreenshotRequests.entries()) {
+        if (reqEntry.sessionId === sessionId) {
+          clearTimeout(reqEntry.timer);
+          this.pendingScreenshotRequests.delete(reqId);
+          reqEntry.reject(new Error("Cliente desconectou-se antes de responder", { cause: "disconnected" }));
+        }
       }
     }
   }
@@ -104,12 +131,12 @@ class SessionEventsBus extends EventEmitter {
       // Se for uma paragem administrativa, fechar o stream após a entrega
       if (command.type === "ADMIN_STOP" || command.type === "STOP") {
         setTimeout(() => {
-          this.unregisterSessionStream(sessionId);
+          this.unregisterSessionStream(sessionId, entry);
         }, 500);
       }
       return true;
     } catch (err) {
-      this.unregisterSessionStream(sessionId);
+      this.unregisterSessionStream(sessionId, entry);
       return false;
     }
   }
@@ -133,9 +160,10 @@ class SessionEventsBus extends EventEmitter {
    */
   registerScreenshotRequest(requestId, sessionId, timeoutMs = 25000) {
     return new Promise((resolve, reject) => {
+      const startTs = Date.now();
       const timer = setTimeout(() => {
         this.pendingScreenshotRequests.delete(requestId);
-        reject(new Error("Timeout: O cliente demorou mais de 25s a responder"));
+        reject(new Error("Prazo da captura esgotado", { cause: "timeout" }));
       }, timeoutMs);
 
       this.pendingScreenshotRequests.set(requestId, {
@@ -143,7 +171,8 @@ class SessionEventsBus extends EventEmitter {
         reject,
         timer,
         sessionId,
-        startTs: Date.now(),
+        startTs,
+        expiresAt: startTs + timeoutMs,
       });
     });
   }
@@ -156,7 +185,7 @@ class SessionEventsBus extends EventEmitter {
    */
   resolveScreenshotRequest(requestId, data) {
     const entry = this.pendingScreenshotRequests.get(requestId);
-    if (!entry) return false;
+    if (!entry || Date.now() >= entry.expiresAt) return false;
 
     clearTimeout(entry.timer);
     this.pendingScreenshotRequests.delete(requestId);

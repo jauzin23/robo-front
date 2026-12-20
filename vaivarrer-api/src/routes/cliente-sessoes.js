@@ -306,39 +306,62 @@ export function clienteSessoesRoutes({ db }) {
 
   // POST /cliente/sessoes/:id/screenshot - Resposta do cliente com o screenshot solicitado pelo admin
   router.post("/:id/screenshot", rateLimiters.sessaoEvents, async (req, res) => {
+    const reject = (status, error) => res.status(status).json({ ok: false, delivered: false, error });
     let sessionId;
+    let requestId;
     try {
       sessionId = parseUuid(req.params.id, "id");
+      requestId = parseUuid(req.body?.requestId, "requestId");
     } catch (err) {
-      return res.status(400).json({ error: err.message });
-    }
-
-    const { requestId, screenshot_b64, width, height, error: clientError } = req.body || {};
-    if (!requestId || typeof requestId !== "string") {
-      return res.status(400).json({ error: "requestId é obrigatório" });
-    }
-
-    if (clientError) {
-      sessionEventsBus.resolveScreenshotRequest(requestId, { error: String(clientError) });
-      return res.json({ ok: false, delivered: true, error: clientError });
-    }
-
-    if (!screenshot_b64 || typeof screenshot_b64 !== "string") {
-      return res.status(400).json({ error: "screenshot_b64 é obrigatório" });
+      return reject(400, err.message);
     }
 
     try {
       const sessao = await db.query(
-        `SELECT id, id_utilizador FROM sessoes WHERE id = $1 LIMIT 1`,
+        `SELECT id, id_utilizador, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
         [sessionId],
       );
       if (sessao.rowCount === 0) {
-        return res.status(404).json({ error: "sessao_nao_encontrada" });
+        return reject(404, "sessao_nao_encontrada");
       }
       if (sessao.rows[0].id_utilizador !== req.auth.sub) {
-        return res.status(403).json({ error: "proibido" });
+        return reject(403, "proibido");
+      }
+      if (sessao.rows[0].fim_em !== null) {
+        return reject(410, "session_stopped");
       }
 
+      // Validar e consumir sem await para não aceitar respostas tardias ou duplicadas.
+      const pending = sessionEventsBus.pendingScreenshotRequests.get(requestId);
+      if (!pending || pending.sessionId !== sessionId || Date.now() >= pending.expiresAt) {
+        return reject(410, "screenshot_request_inactive");
+      }
+
+      const { screenshot_b64, width, height, error } = req.body;
+      if (error != null) {
+        if (typeof error !== "string" || !error.trim() || screenshot_b64 != null) {
+          return reject(400, "invalid_screenshot_response");
+        }
+        // Nunca propagar texto livre do cliente para o painel ou os registos.
+        const delivered = sessionEventsBus.resolveScreenshotRequest(requestId, {
+          error: "O cliente não conseguiu concluir a captura.",
+        });
+        if (!delivered) return reject(410, "screenshot_request_inactive");
+        return res.json({ ok: false, delivered: true, error: "screenshot_failed" });
+      }
+
+      if (typeof screenshot_b64 !== "string" || !screenshot_b64.trim() ||
+          [width, height].some(n => n != null && (!Number.isSafeInteger(n) || n <= 0))) {
+        return reject(400, "invalid_screenshot_response");
+      }
+      const delivered = sessionEventsBus.resolveScreenshotRequest(requestId, {
+        screenshot_b64,
+        width: width ?? 0,
+        height: height ?? 0,
+      });
+      if (!delivered) return reject(410, "screenshot_request_inactive");
+
+      const source = req.body?.source === "go_native" ? "go_native" : "python_bot";
       await db.query(
         `INSERT INTO session_events (session_id, tipo, meta, ts)
          VALUES ($1, 'ADMIN_SCREENSHOT', $2, now())`,
@@ -348,21 +371,15 @@ export function clienteSessoesRoutes({ db }) {
             request_id: requestId,
             width: width || null,
             height: height || null,
-            source: "python_bot",
+            source,
           }),
         ],
       ).catch((err) => console.warn("Aviso ao registar evento de screenshot:", err));
 
-      const resolved = sessionEventsBus.resolveScreenshotRequest(requestId, {
-        screenshot_b64,
-        width: width || 0,
-        height: height || 0,
-      });
-
-      return res.json({ ok: true, delivered: resolved });
+      return res.json({ ok: true, delivered: true });
     } catch (err) {
       console.error("Erro ao receber screenshot do cliente:", err);
-      return res.status(500).json({ error: "internal_error" });
+      return reject(500, "internal_error");
     }
   });
 

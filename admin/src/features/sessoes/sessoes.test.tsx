@@ -1,6 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { notifications } from "@mantine/notifications";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { ThemeProvider } from "../../theme";
@@ -288,6 +295,10 @@ describe("SessaoActions Component", () => {
     vi.restoreAllMocks();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("renders Print and Parar buttons for active session", () => {
     renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
 
@@ -308,23 +319,132 @@ describe("SessaoActions Component", () => {
 
   it("triggers screenshot API and opens modal on success", async () => {
     const user = userEvent.setup();
-    const screenshotSpy = vi
-      .spyOn(apiModule, "screenshotSessao")
-      .mockResolvedValue({
+    const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
         ok: true,
-        screenshot_b64: "base64-fake-data",
+        id: "sess-1",
+        screenshot_b64:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
         width: 1920,
         height: 1080,
         duration_ms: 120,
-      });
+      }),
+    );
 
     renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
 
     const printBtn = screen.getByTestId("btn-print-sess-1");
     await user.click(printBtn);
 
-    expect(screenshotSpy).toHaveBeenCalledWith("sess-1");
+    expect(request).toHaveBeenCalledWith(
+      expect.stringMatching(/\/admin\/sessoes\/sess-1\/screenshot$/),
+      expect.objectContaining({
+        method: "POST",
+        signal: expect.any(AbortSignal),
+      }),
+    );
     expect(await screen.findByTestId("screenshot-modal")).toBeInTheDocument();
+  });
+
+  it("does not queue an offline click or show a waiting notification", () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const request = vi.spyOn(globalThis, "fetch");
+    const notice = vi.spyOn(notifications, "show");
+    renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
+    const button = screen.getByTestId("btn-print-sess-1");
+    fireEvent.click(button);
+    expect(button).toBeEnabled();
+    expect(request).not.toHaveBeenCalled();
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: expect.stringContaining("Sem ligação"),
+      }),
+    );
+  });
+
+  it.each([401])(
+    "explains an unavailable admin session (%i)",
+    async (status) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({ error: "Sem token" }, { status }),
+      );
+      const notice = vi.spyOn(notifications, "show");
+      renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
+      const button = screen.getByTestId("btn-print-sess-1");
+      await userEvent.setup().click(button);
+      expect(button).toBeEnabled();
+      expect(notice).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          message: expect.stringContaining("administrador"),
+        }),
+      );
+    },
+  );
+
+  it("stops a stalled body read 30 seconds from click and ignores late data", async () => {
+    vi.useFakeTimers();
+    const notice = vi.spyOn(notifications, "show");
+    let finish!: (body: string) => void;
+    const body = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const response = new Response();
+    const read = vi.spyOn(response, "text").mockReturnValue(body);
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => setTimeout(() => resolve(response), 15_000)),
+      );
+    renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
+    const button = screen.getByTestId("btn-print-sess-1");
+    fireEvent.click(button);
+    await act(() => vi.advanceTimersByTimeAsync(29_999));
+    expect(read).toHaveBeenCalledOnce();
+    expect(button).toBeDisabled();
+    expect(notice).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(button).toBeEnabled();
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: expect.stringContaining("30 segundos"),
+      }),
+    );
+    expect(request).toHaveBeenCalledOnce();
+    fireEvent.click(button);
+    await act(async () =>
+      finish(
+        JSON.stringify({
+          ok: true,
+          id: "sess-1",
+          screenshot_b64: "/9j/AAAA",
+          duration_ms: 20,
+        }),
+      ),
+    );
+    expect(screen.queryByTestId("screenshot-modal")).not.toBeInTheDocument();
+    expect(button).toBeDisabled();
+    expect(notice).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { id: "sess-1", screenshot_b64: "" },
+    { id: "sess-1", screenshot_b64: "invalid" },
+    { id: "sess-2", screenshot_b64: "/9j/AAAA" },
+  ])("rejects invalid screenshot payload %o", async (payload) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ ok: true, duration_ms: 42, ...payload }),
+    );
+    const notice = vi.spyOn(notifications, "show");
+    renderWithProviders(<SessaoActions sessao={mockSessions[0]} />);
+    const button = screen.getByTestId("btn-print-sess-1");
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "Falha na Captura" }),
+    );
+    expect(screen.queryByTestId("screenshot-modal")).not.toBeInTheDocument();
   });
 
   it("opens stop menu and triggers pararSessao with execute_action false and true", async () => {
