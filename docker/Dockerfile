@@ -36,7 +36,7 @@ COPY --from=admin-builder /build/admin/build ./admin/build
 
 # ---- Entrypoint ----
 COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh
 
 # Models & Uploads volume mount points
 RUN mkdir -p /data/models /data/uploads

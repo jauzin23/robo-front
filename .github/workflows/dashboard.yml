@@ -1,0 +1,44 @@
+name: Dashboard checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: dashboard_test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports: ["55432:5432"]
+        options: --health-cmd "pg_isready -U test -d dashboard_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix vaivarrer-api
+      - run: npm ci --prefix dashboard
+      - run: npm run build --prefix dashboard
+      - run: npm test --prefix dashboard
+      - run: node dashboard/test.mjs --postgres --browser
+        env:
+          BROWSER_CHANNEL: chrome
+      - run: docker build -t vv-dashboard:test dashboard
+      - run: docker run --rm --add-host api:127.0.0.1 vv-dashboard:test nginx -t
+      - name: Check dashboard entry page and private routes
+        run: |
+          docker run -d --name dashboard-check --add-host api:127.0.0.1 -p 127.0.0.1:3080:80 vv-dashboard:test
+          trap 'docker rm -f dashboard-check' EXIT
+          curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 -fsS \
+            -o "$RUNNER_TEMP/dashboard.html" http://127.0.0.1:3080/
+          grep -q 'id="root"' "$RUNNER_TEMP/dashboard.html"
+          for path in admin cliente/sessoes api/other; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3080/$path")" = 404
+          done

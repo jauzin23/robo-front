@@ -1,6 +1,15 @@
 version: "3.9"
 
 services:
+  dashboard:
+    profiles: ["dashboard"]
+    build: ../dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3080:80"
+    depends_on:
+      api:
+        condition: service_healthy
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -10,6 +19,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./dashboard.sql:/docker-entrypoint-initdb.d/02-dashboard.sql:ro
       - ./init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     ports:
       - "${DB_PORT:-5432}:5432"

@@ -1,3 +1,4 @@
+import { mountDashboard } from "./routes/web.js";
 import express from "express";
 import { join } from "node:path";
 import { mkdirSync, existsSync } from "node:fs";
@@ -41,6 +42,7 @@ export function buildServer() {
   }
 
   // ── CORS (configuração dinâmica via env + suporte desktop/Wails) ────────────
+  mountDashboard(app, db);
   const rawOrigins = (process.env.CORS_ORIGINS ?? "")
     .split(",")
     .map(o => o.trim())

@@ -12,6 +12,7 @@ export function createPool(databaseUrl) {
   // Garantir tabelas e índices necessários de telemetria / eventos de sessão
   pool
     .query(`
+      ALTER TABLE sessoes ADD COLUMN IF NOT EXISTS web_seen TIMESTAMPTZ;
       CREATE TABLE IF NOT EXISTS session_events (
         id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
         session_id   UUID        NOT NULL REFERENCES sessoes (id) ON DELETE CASCADE,
