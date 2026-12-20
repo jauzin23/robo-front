@@ -36,7 +36,9 @@ jobs:
         run: |
           docker run -d --name dashboard-check --add-host api:127.0.0.1 -p 127.0.0.1:3080:80 vv-dashboard:test
           trap 'docker rm -f dashboard-check' EXIT
-          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:3080/ | grep -q 'id="root"'
+          curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 -fsS \
+            -o "$RUNNER_TEMP/dashboard.html" http://127.0.0.1:3080/
+          grep -q 'id="root"' "$RUNNER_TEMP/dashboard.html"
           for path in admin cliente/sessoes api/other; do
             test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3080/$path")" = 404
           done
