@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Loader2,
+  Pencil,
+  X,
 } from "lucide-react";
 import {
   CheckIcon,
@@ -25,7 +27,6 @@ import {
   resolveImageUrl,
   type ClientePerfil,
 } from "@/lib/api";
-import { Events } from "@wailsio/runtime";
 import {
   GetAppVersion,
   CheckForAppUpdate,
@@ -39,8 +40,10 @@ export default function ProfilePage() {
   const [perfil, setPerfil] = useState<ClientePerfil | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
   const [username, setUsername] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [appVersion, setAppVersion] = useState("v1.0.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState<ReleaseInfo | null>(null);
@@ -63,6 +66,13 @@ export default function ProfilePage() {
         toast.error("Não foi possível carregar as informações do perfil.");
       });
   }, []);
+
+  useEffect(() => {
+    if (isEditingName) {
+      nameInputRef.current?.focus();
+      nameInputRef.current?.select();
+    }
+  }, [isEditingName]);
 
   async function handleCheckUpdate() {
     setCheckingUpdate(true);
@@ -111,11 +121,34 @@ export default function ProfilePage() {
     }
   }
 
+  function startEditingName() {
+    if (loading || saving) return;
+    setUsername(perfil?.nome_utilizador || "");
+    setFormError(null);
+    setIsEditingName(true);
+  }
+
+  function cancelEditingName() {
+    if (saving) return;
+    setUsername(perfil?.nome_utilizador || "");
+    setFormError(null);
+    setIsEditingName(false);
+  }
+
   async function handleSubmitProfile(e: FormEvent) {
     e.preventDefault();
     const cleanUsername = username.trim();
     if (!cleanUsername) {
       setFormError("O nome de utilizador é obrigatório.");
+      return;
+    }
+    if (cleanUsername.length < 2) {
+      setFormError("O nome de utilizador deve ter pelo menos 2 caracteres.");
+      return;
+    }
+    if (cleanUsername === (perfil?.nome_utilizador || "")) {
+      setFormError(null);
+      setIsEditingName(false);
       return;
     }
     setFormError(null);
@@ -125,12 +158,11 @@ export default function ProfilePage() {
         nome_utilizador: cleanUsername,
       });
       setPerfil((prev) => ({ ...(prev ?? updated), ...updated }));
-      try {
-        void Events.Emit("profile-updated");
-      } catch (_) {}
+      setUsername(cleanUsername);
+      setIsEditingName(false);
       toast.success("Perfil atualizado com sucesso.");
     } catch (err: any) {
-      toast.error(err.message || "Falha ao guardar alterações.");
+      toast.error(err?.message || "Falha ao guardar alterações.");
     } finally {
       setSaving(false);
     }
@@ -153,9 +185,6 @@ export default function ProfilePage() {
           ? "1 Semana"
           : (perfil?.chave_tipo ?? "Padrão");
 
-  const isProfileUnchanged =
-    username.trim() === (perfil?.nome_utilizador || "");
-
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-8">
       {/* Cabeçalho da Página */}
@@ -169,7 +198,7 @@ export default function ProfilePage() {
       </header>
 
       {/* SECÇÃO 1: Perfil de Utilizador */}
-      <section aria-labelledby="section-profile" className="flex flex-col gap-5">
+      <section aria-labelledby="section-profile" className="flex flex-col gap-3">
         <div className="flex items-center gap-4">
           <Avatar className="size-12 shrink-0 border border-border">
             {(perfil as any)?.avatar_url || (perfil as any)?.foto_url ? (
@@ -183,10 +212,93 @@ export default function ProfilePage() {
               {initials}
             </AvatarFallback>
           </Avatar>
-          <div className="flex flex-col gap-0.5">
-            <h2 id="section-profile" className="text-sm font-semibold text-foreground">
-              {loading ? <Skeleton className="h-4 w-32" /> : (perfil?.nome_utilizador || "Utilizador")}
-            </h2>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {loading ? (
+              <Skeleton className="h-5 w-36" />
+            ) : isEditingName ? (
+              <form onSubmit={handleSubmitProfile} className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    ref={nameInputRef}
+                    id="profile-username"
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        cancelEditingName();
+                      }
+                    }}
+                    placeholder="O teu nome na aplicação"
+                    aria-label="Nome de utilizador"
+                    aria-invalid={!!formError}
+                    aria-describedby={formError ? "username-error" : undefined}
+                    disabled={saving}
+                    className={cn(
+                      "h-7 max-w-xs px-2 text-sm font-semibold",
+                      formError && "border-destructive focus-visible:ring-destructive",
+                    )}
+                  />
+                  <Button
+                    type="submit"
+                    size="icon"
+                    variant="ghost"
+                    disabled={saving}
+                    aria-label="Guardar nome de utilizador"
+                    title="Guardar"
+                    className="size-7 shrink-0 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-600 dark:text-emerald-400"
+                  >
+                    {saving ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <CheckIcon size={14} />
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={cancelEditingName}
+                    aria-label="Cancelar edição"
+                    title="Cancelar"
+                    className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+                {formError && (
+                  <p id="username-error" className="text-xs font-medium text-destructive">
+                    {formError}
+                  </p>
+                )}
+              </form>
+            ) : (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2
+                  id="section-profile"
+                  onClick={startEditingName}
+                  title="Clica para editar o nome de utilizador"
+                  className="truncate text-sm font-semibold text-foreground cursor-pointer hover:underline decoration-muted-foreground/50 underline-offset-4"
+                >
+                  {perfil?.nome_utilizador || "Utilizador"}
+                </h2>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  onClick={startEditingName}
+                  aria-label="Editar nome de utilizador"
+                  title="Editar nome de utilizador"
+                  className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                >
+                  <Pencil className="size-3" />
+                </Button>
+              </div>
+            )}
             <p className="text-xs text-muted-foreground">
               {loading ? (
                 <Skeleton className="h-3 w-24" />
@@ -198,50 +310,6 @@ export default function ProfilePage() {
             </p>
           </div>
         </div>
-
-        <form onSubmit={handleSubmitProfile} className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="profile-username" className="text-xs font-medium text-foreground">
-              Nome de utilizador
-            </label>
-            <Input
-              id="profile-username"
-              value={username}
-              onChange={(e) => {
-                setUsername(e.target.value);
-                if (formError) setFormError(null);
-              }}
-              placeholder="O teu nome na aplicação"
-              className={cn("text-xs h-9", formError && "border-destructive focus-visible:ring-destructive")}
-              disabled={loading}
-              aria-invalid={!!formError}
-              aria-describedby={formError ? "username-error" : undefined}
-            />
-            {formError && (
-              <p id="username-error" className="text-xs font-medium text-destructive">
-                {formError}
-              </p>
-            )}
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <Button
-              type="submit"
-              size="sm"
-              disabled={saving || loading || isProfileUnchanged}
-              className="h-8 text-xs font-medium px-4"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                  A guardar...
-                </>
-              ) : (
-                "Guardar alterações"
-              )}
-            </Button>
-          </div>
-        </form>
       </section>
 
       {/* SECÇÃO 2: Licença e Validade */}
