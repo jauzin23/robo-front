@@ -6,6 +6,7 @@ node_modules
 .superpowers
 .agents
 .gemini
+dashboard/dist
 admin/build
 admin/node_modules
 vaivarrer-api/node_modules

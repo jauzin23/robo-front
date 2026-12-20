@@ -15,12 +15,23 @@ COPY admin/package*.json ./
 RUN npm install
 
 COPY admin/ ./
-RUN npm run build
+RUN npm run build -- --base /admin/
 
 # =============================================================
 # STAGE 2: Runtime image (API + Admin)
 # =============================================================
+FROM node:22-alpine AS dashboard-builder
+WORKDIR /build/dashboard
+COPY dashboard/package*.json ./
+RUN npm ci
+COPY dashboard/ ./
+RUN npm run build
+
 FROM node:22-alpine AS runtime
+RUN apk add --no-cache nginx
+COPY docker/nginx.conf /etc/nginx/nginx.conf
+COPY --from=dashboard-builder /build/dashboard/dist /app/dashboard
+ENV DASHBOARD_ORIGIN=https://vaivarrer.jauzin23.com
 
 WORKDIR /app
 
@@ -28,11 +39,10 @@ WORKDIR /app
 COPY vaivarrer-api/package*.json ./api/
 RUN cd api && npm install --omit=dev
 COPY vaivarrer-api/ ./api/
+COPY docker/dashboard.sql docker/migrate.mjs ./api/
 
 # ---- Admin ----
-COPY admin/package*.json ./admin/
-COPY admin/server.js ./admin/server.js
-COPY --from=admin-builder /build/admin/build ./admin/build
+COPY --from=admin-builder /build/admin/build ./admin
 
 # ---- Entrypoint ----
 COPY docker/entrypoint.sh /entrypoint.sh
@@ -41,6 +51,6 @@ RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh
 # Models & Uploads volume mount points
 RUN mkdir -p /data/models /data/uploads
 
-EXPOSE 3001 3002
+EXPOSE 3001
 
 CMD ["/entrypoint.sh"]

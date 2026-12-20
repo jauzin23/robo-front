@@ -9,6 +9,7 @@ on:
       - "vaivarrer-api/**"
       - "admin/**"
       - "docker/**"
+      - "dashboard/**"
 
 permissions:
   contents: read

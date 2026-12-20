@@ -48,7 +48,6 @@ services:
       - API_BASE_URL=${API_BASE_URL:-}
     ports:
       - "${API_PORT:-3001}:3001"
-      - "${ADMIN_PORT:-3002}:3002"
     volumes:
       - models_data:/data/models
       - uploads_data:/data/uploads
