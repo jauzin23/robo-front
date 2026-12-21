@@ -100,7 +100,11 @@ h1 {
   object-fit: cover;
   object-position: center 55%;
 }
-.camera span {
+div.camera {
+  flex-direction: column;
+  padding: 16px;
+}
+button.camera span {
   position: absolute;
   bottom: 15px;
   right: 15px;
