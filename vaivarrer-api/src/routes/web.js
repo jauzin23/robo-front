@@ -117,7 +117,8 @@ export function mountDashboard(
     if (!s)
       return res.json({ state: "idle", expires: req.expires, remainingMs });
     // Older clients only publish change events. Never infer a live image from them.
-    if (!s.web_seen) {
+    const hasPresence = Boolean(s.web_seen);
+    if (!hasPresence) {
       const { rows } = await db.query(
         `SELECT ts, meta->>'remaining' AS remaining,
         MAX((meta->>'remaining')::int) OVER () AS total FROM session_events
@@ -153,6 +154,11 @@ export function mountDashboard(
       clock: s.clock,
       expires: req.expires,
       images: images && state === "running",
+      previewReason: !hasPresence ? "no_presence"
+        : state === "offline" ? "stale"
+        : state === "paused" ? "paused"
+        : !images ? "disabled"
+        : alive(leases.get(s.id)?.frame) ? "available" : "awaiting_frame",
     });
   });
   web.get("/me/preview", limit(75, account), async (req, res) => {

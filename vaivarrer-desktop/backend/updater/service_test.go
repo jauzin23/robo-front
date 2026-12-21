@@ -3,6 +3,7 @@ package updater
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -46,6 +47,8 @@ func TestVaiVarrerAPIProvider_CheckAndDownload(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(info)
 
+		case "/updates/sha256":
+			fmt.Fprintf(w, "%x  vaivarrer-windows-amd64.exe\n", sha256.Sum256(fakeBinaryContent))
 		case "/updates/download":
 			filename := r.URL.Query().Get("filename")
 			if filename != "vaivarrer-windows-amd64.exe" {

@@ -1,5 +1,6 @@
 """Read-only session telemetry. Never use a screen or title fallback."""
 import ctypes
+from diagnostics import record
 import json
 import os
 import re
@@ -90,8 +91,17 @@ def publish(config, hwnd, state, paused, shutdown):
         headers = {"Authorization": "Bearer " + config["access_token"],
                    "Content-Type": mime, "X-Frame": str(time.monotonic_ns() // 1000000)}
         req = urllib.request.Request(url + path, data=data, method=method, headers=headers)
-        with opener.open(req, timeout=2) as response:
-            return response.read(1024)
+        started = time.monotonic()
+        code = 0
+        try:
+            with opener.open(req, timeout=2) as response:
+                code = response.status
+                return response.read(1024)
+        except urllib.error.HTTPError as error:
+            code = error.code
+            raise
+        finally:
+            record(path.upper(), code=code, duration_ms=int((time.monotonic()-started)*1000))
 
     while not shutdown.wait(0.2):
         now = time.monotonic()
@@ -129,6 +139,13 @@ def publish(config, hwnd, state, paused, shutdown):
                     data = thumbnail(hwnd, allowed)
                     if data and allowed():
                         send("preview", data, "image/jpeg", "PUT")
+                    else:
+                        record("FRAME_REJECTED")
+                else:
+                    record("WINDOW_REJECTED")
+            elif not hwnd:
+                record("NO_WINDOW")
         except Exception:
             # Dashboard outages must never interrupt the local session.
+            record("DASHBOARD_ERROR")
             demand = 0

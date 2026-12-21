@@ -37,6 +37,7 @@ export function getEventCategory(tipo: string): EventCategory {
   if (t === "TARGET_LOCKED" || t.includes("TARGET")) return "target";
   if (t === "ACTIONS_UPDATE" || t.includes("ACTION") || t.includes("COCO"))
     return "actions";
+  if (t === "TIMEOUT" || t === "BOT_UNSTICK") return "error";
   if (t.startsWith("SWEEP") || t.includes("SWEEP")) return "sweep";
   if (t === "GOAL_REACHED" || t.includes("GOAL")) return "goal";
   if (
@@ -182,7 +183,12 @@ export function SessionEventsTimeline({
   sessionStartTime,
   loading = false,
 }: SessionEventsTimelineProps) {
-  const [filter, setFilter] = useState<EventFilterType>("all");
+  const [page, setPage] = useState(0);
+  const [filter, selectFilter] = useState<EventFilterType>("all");
+  function setFilter(value: EventFilterType) {
+    setPage(0);
+    selectFilter(value);
+  }
   const [search, setSearch] = useState("");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
@@ -238,6 +244,14 @@ export function SessionEventsTimeline({
       return true;
     });
   }, [events, filter, search]);
+
+  // Keep filters global, render only a bounded slice of the newest matches.
+  const pageSize = 100;
+  const pages = Math.ceil(filteredEvents.length / pageSize);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  const end = filteredEvents.length - current * pageSize;
+  const visible = filteredEvents.slice(Math.max(0, end - pageSize), end);
+  const phases = visible.map(event => getEventCategory(event.tipo));
 
   return (
     <Paper
@@ -332,12 +346,21 @@ export function SessionEventsTimeline({
             size="xs"
             leftSection={<FontAwesomeIcon icon={faSearch} />}
             value={search}
-            onChange={(e) => setSearch(e.currentTarget.value)}
+            onChange={(e) => { setPage(0); setSearch(e.currentTarget.value); }}
             style={{ maxWidth: 260 }}
             data-testid="input-search-events"
           />
         </Group>
 
+        {pages > 1 && (
+          <Group justify="space-between">
+            <Button size="xs" variant="subtle" disabled={current + 1 >= pages}
+              onClick={() => setPage(current + 1)}>Anteriores</Button>
+            <Text size="xs">{end - visible.length + 1}–{end} de {filteredEvents.length}</Text>
+            <Button size="xs" variant="subtle" disabled={current === 0}
+              onClick={() => setPage(current - 1)}>Recentes</Button>
+          </Group>
+        )}
         {/* Timeline Content */}
         {loading ? (
           <Text size="sm" c="dimmed" p="md" ta="center">
@@ -353,12 +376,12 @@ export function SessionEventsTimeline({
           </Box>
         ) : (
           <Timeline
-            active={filteredEvents.length}
+            active={visible.length}
             bulletSize={28}
             lineWidth={2}
             data-testid="mantine-timeline"
           >
-            {filteredEvents.map((event) => {
+            {visible.map((event, index) => {
               const config = getEventConfig(event.tipo);
               const { relative, absolute } = formatRelativeTimestamp(
                 event.ts,
@@ -396,9 +419,9 @@ export function SessionEventsTimeline({
                   title={
                     <Group justify="space-between" align="center" wrap="wrap">
                       <Group gap="xs" align="center">
-                        <Text fw={600} size="sm">
-                          {config.label}
-                        </Text>
+                        {phases[index] !== phases[index - 1] && (
+                          <Text fw={600} size="sm">{config.label}</Text>
+                        )}
                         <Badge
                           size="xs"
                           variant="light"
@@ -417,10 +440,14 @@ export function SessionEventsTimeline({
                           ff="monospace"
                           data-testid={`badge-relative-time-${event.id}`}
                         >
-                          {relative}
+                          {typeof metaObj?.elapsed_ms === "number"
+                            ? "+" + (metaObj.elapsed_ms / 1000).toFixed(2) + " s"
+                            : relative}
                         </Badge>
                         <Text size="xs" c="dimmed" ff="monospace">
-                          {absolute}
+                          {event.source && event.source + " "}{absolute}
+                          {event.client_seq != null && " #" + event.client_seq}
+                          {event.received_at && " · recebido às " + new Date(event.received_at).toLocaleTimeString("pt-PT")}
                         </Text>
                       </Group>
                     </Group>

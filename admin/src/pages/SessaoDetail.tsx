@@ -626,6 +626,15 @@ export function SessaoDetail() {
             </Text>
           </Group>
 
+          {sessao.terminal_reason && (
+            <Text size="sm" fw={600}>
+              {sessao.terminal_reason === "TIMEOUT_MAX_RELOCATIONS"
+                ? "Interrompida após 30 rotações sem alvo"
+                : sessao.terminal_reason === "GOAL_REACHED"
+                  ? "Objetivo atingido"
+                  : "Encerrada · " + sessao.terminal_reason}
+            </Text>
+          )}
           <SessionEventsTimeline
             events={events}
             sessionStartTime={sessao.inicio_em}

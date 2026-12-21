@@ -91,7 +91,7 @@ export function adminRoutes({ db }) {
                 SELECT 1 FROM session_events se
                 WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
               )
-              AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
+              AND GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
             )::int AS sessoes_ativas,
             COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int), 0)::int AS tempo_total_segundos
           FROM sessoes s
@@ -257,7 +257,7 @@ export function adminRoutes({ db }) {
               SELECT 1 FROM session_events se
               WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
             )
-            AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
+            AND GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
           )::int AS sessoes_ativas,
           MAX(s.inicio_em) AS ultima_sessao_em,
           COALESCE(SUM(EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int), 0)::int AS tempo_total_segundos
@@ -294,21 +294,21 @@ export function adminRoutes({ db }) {
                   (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
                   'FiveM'
                 ) AS janela_processo,
-                EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+                EXTRACT(EPOCH FROM COALESCE(s.fim_em, GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em)) - s.inicio_em)::int AS duracao_segundos,
                 CASE
                   WHEN s.fim_em IS NOT NULL THEN 'concluida'
                   WHEN EXISTS (
                     SELECT 1 FROM session_events se
                     WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
                   ) THEN 'concluida'
-                  WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                  WHEN GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                   ELSE 'ativa'
                 END AS estado,
                 (EXISTS (
                   SELECT 1 FROM session_events se
                   WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
                 ) OR (
-                  s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
+                  s.fim_em IS NULL AND GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
                 )) AS tem_erro,
                 (
                   SELECT COALESCE(
@@ -1142,7 +1142,7 @@ export function adminRoutes({ db }) {
       await db.query(
         `UPDATE sessoes s
          SET fim_em = COALESCE(
-           (SELECT se.ts FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP') ORDER BY se.ts DESC LIMIT 1),
+           (SELECT COALESCE(se.received_at,se.ts) FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP') ORDER BY se.ts DESC LIMIT 1),
            now()
          )
          WHERE s.fim_em IS NULL AND EXISTS (
@@ -1153,13 +1153,13 @@ export function adminRoutes({ db }) {
       await db.query(
         `UPDATE sessoes s
          SET fim_em = GREATEST(s.web_seen,
-           (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+           (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id),
            s.inicio_em
          )
          WHERE s.fim_em IS NULL
            AND (s.web_seen IS NULL OR s.web_seen < now() - INTERVAL '2 minutes')
            AND COALESCE(
-             (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
+             (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id),
              s.inicio_em
            ) < now() - INTERVAL '2 minutes'`
       );
@@ -1183,7 +1183,7 @@ export function adminRoutes({ db }) {
              SELECT 1 FROM session_events se
              WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
            )
-           AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'`);
+           AND GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'`);
     }
 
     if (q && typeof q === "string" && q.trim()) {
@@ -1205,28 +1205,28 @@ export function adminRoutes({ db }) {
     try {
       const [rowsRes, countRes] = await Promise.all([
         db.query(
-          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao,
+          `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao, s.terminal_reason,
                   COALESCE(
                     NULLIF(s.janela_processo, 'Desconhecida'),
                     (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
                     'FiveM'
                   ) AS janela_processo,
                   u.nome_utilizador, u.id AS utilizador_id,
-                  EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+                  EXTRACT(EPOCH FROM COALESCE(s.fim_em, GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em)) - s.inicio_em)::int AS duracao_segundos,
                   CASE 
                     WHEN s.fim_em IS NOT NULL THEN 'concluida'
                     WHEN EXISTS (
                       SELECT 1 FROM session_events se
                       WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
                     ) THEN 'concluida'
-                    WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                    WHEN GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                     ELSE 'ativa' 
                   END AS estado,
                   (EXISTS (
                     SELECT 1 FROM session_events se
                     WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR')
                   ) OR (
-                    s.fim_em IS NULL AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
+                    s.fim_em IS NULL AND GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
                   )) AS tem_erro,
                   (
                     SELECT COALESCE(
@@ -1307,11 +1307,11 @@ export function adminRoutes({ db }) {
         SELECT
           to_char(b.bucket, '${dateFormat}') AS date,
           COUNT(s.id)::int AS sessoes,
-          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL OR EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')) OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes')::int AS concluidas,
+          COUNT(s.id) FILTER (WHERE s.fim_em IS NOT NULL OR EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')) OR GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes')::int AS concluidas,
           COUNT(s.id) FILTER (
             WHERE s.fim_em IS NULL 
             AND NOT EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP'))
-            AND COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
+            AND GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) >= now() - INTERVAL '2 minutes'
           )::int AS ativas
         FROM time_buckets b
         LEFT JOIN sessoes s ON date_trunc('${truncUnit}', s.inicio_em) = b.bucket
@@ -1527,36 +1527,23 @@ export function adminRoutes({ db }) {
     const offset = req.query.offset ? Math.max(parseInt(req.query.offset, 10) || 0, 0) : 0;
 
     try {
-      // Auto-fechar se estiver órfã ou contiver evento de erro fatal/crash/stop
-      await db.query(
-        `UPDATE sessoes s
-         SET fim_em = COALESCE(
-           (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id),
-           s.inicio_em
-         )
-         WHERE s.id = $1 AND s.fim_em IS NULL AND (
-           EXISTS (SELECT 1 FROM session_events se WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP'))
-           OR COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes'
-         )`,
-        [id],
-      ).catch(() => {});
-
+      // A read must never terminate a live session.
       const s = await db.query(
-        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao,
+        `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao, s.terminal_reason,
                 COALESCE(
                   NULLIF(s.janela_processo, 'Desconhecida'),
                   (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
                   'FiveM'
                 ) AS janela_processo,
                 u.nome_utilizador, u.id AS utilizador_id,
-                EXTRACT(EPOCH FROM COALESCE(s.fim_em, (SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) - s.inicio_em)::int AS duracao_segundos,
+                EXTRACT(EPOCH FROM COALESCE(s.fim_em, GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em)) - s.inicio_em)::int AS duracao_segundos,
                 CASE 
                   WHEN s.fim_em IS NOT NULL THEN 'concluida'
                   WHEN EXISTS (
                     SELECT 1 FROM session_events se
                     WHERE se.session_id = s.id AND (se.tipo LIKE '%CRASH%' OR se.tipo = 'FATAL_ERROR' OR se.tipo = 'BOT_STOP' OR se.tipo = 'ADMIN_STOP')
                   ) THEN 'concluida'
-                  WHEN COALESCE((SELECT MAX(se.ts) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
+                  WHEN GREATEST(s.web_seen, (SELECT MAX(COALESCE(se.received_at,se.ts)) FROM session_events se WHERE se.session_id = s.id), s.inicio_em) < now() - INTERVAL '2 minutes' THEN 'concluida'
                   ELSE 'ativa' 
                 END AS estado,
                 (
@@ -1589,7 +1576,7 @@ export function adminRoutes({ db }) {
         return res.status(404).json({ error: "Sessão não encontrada" });
       }
 
-      let evQuery = `SELECT id, session_id, tipo, ts, meta FROM session_events WHERE session_id = $1 ORDER BY ts ASC`;
+      let evQuery = `SELECT id, session_id, tipo, ts, meta, received_at, source, client_seq FROM session_events WHERE session_id = $1 ORDER BY COALESCE(received_at,ts), id`;
       const queryParams = [id];
 
       if (limit !== null) {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,19 +48,20 @@ var (
 )
 
 type Service struct {
-	ctx    context.Context
-	config *config.Service
+	starting bool
+	ctx      context.Context
+	config   *config.Service
 
-	mu              sync.Mutex
-	cmd             *exec.Cmd
-	jobObject       *JobObject
-	stdin           io.WriteCloser
-	stdinMu         sync.Mutex
+	mu               sync.Mutex
+	cmd              *exec.Cmd
+	jobObject        *JobObject
+	stdin            io.WriteCloser
+	stdinMu          sync.Mutex
 	stoppingByUser   bool
 	stoppedByUserKey bool
 	stoppedByAdmin   bool
 	adminStopReason  string
-	commandStopChan chan struct{}
+	commandStopChan  chan struct{}
 
 	sessionId   string
 	apiURL      string
@@ -85,6 +87,7 @@ func New(cfg *config.Service) *Service {
 
 func (s *Service) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	s.ctx = ctx
+	prepareEngine()
 	return nil
 }
 
@@ -164,10 +167,12 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	}
 
 	s.mu.Lock()
-	if s.cmd != nil {
+	if s.cmd != nil || s.starting {
 		s.mu.Unlock()
 		return fmt.Errorf("bot já está a correr")
 	}
+	s.starting = true
+	defer func() { s.mu.Lock(); s.starting = false; s.mu.Unlock() }()
 	s.stoppingByUser = false
 	s.stoppedByUserKey = false
 	s.stoppedByAdmin = false
@@ -249,6 +254,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 	s.emit("bot:log", "[LOADING] A iniciar processo do motor de automação...")
 
 	cmd := exec.Command(botExe)
+	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
@@ -306,24 +312,31 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		}
 	}()
 
+	diag := openDiagnostics(logsRoot(), sessionId, rotateBytes, func() {
+		s.emit("bot:error", "Não foi possível guardar o diagnóstico local. Verifica o espaço em disco.")
+	})
+	if exe, readErr := os.ReadFile(botExe); readErr == nil {
+		diag.record(measurement{Event: "ENGINE", Data: map[string]any{"sha256": fmt.Sprintf("%x", sha256.Sum256(exe))}})
+	}
 	var streamWg sync.WaitGroup
 	streamWg.Add(2)
 	go func() {
 		defer streamWg.Done()
-		s.streamWithBuffer("bot:log", stdout, false)
+		s.streamWithBuffer("bot:log", stdout, false, diag)
 	}()
 	go func() {
 		defer streamWg.Done()
-		s.streamWithBuffer("bot:error", stderr, true)
+		s.streamWithBuffer("bot:error", stderr, true, diag)
 	}()
 
 	go func() {
 		defer ReleaseHeldKeys()
-		err := cmd.Wait()
-		ReleaseHeldKeys()
-		clearBotLock()
-
 		streamWg.Wait()
+		err := cmd.Wait()
+		diag.record(measurement{Event: "EXIT", Data: map[string]any{"exit_code": cmd.ProcessState.ExitCode()}})
+		ReleaseHeldKeys()
+		diag.close()
+		clearBotLock()
 
 		s.stdinMu.Lock()
 		if s.stdin != nil {
@@ -362,6 +375,14 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		stderrTail := strings.Join(stderrCopy, "\n")
 		logsTail := strings.Join(logsCopy, "\n")
 
+		if diag.timeout.Load() {
+			go s.closeSessionAPI(curSessionId, curApiURL, curAccessToken)
+			if onExit != nil {
+				onExit()
+			}
+			s.emit("bot:exit", map[string]any{"ok": false, "code": 0, "reason": "TIMEOUT_MAX_RELOCATIONS"})
+			return
+		}
 		if wasStoppedByAdmin {
 			reason := adminReason
 			if reason == "" {
@@ -380,14 +401,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 			return
 		}
 
-		isUserKeyStop := wasStoppedByUserKey ||
-			strings.Contains(logsTail, "STOPPED_BY_USER_KEY") ||
-			strings.Contains(logsTail, "premida no jogo - a encerrar bot") ||
-			strings.Contains(logsTail, "Agente terminado e todas as teclas libertadas") ||
-			strings.Contains(logsTail, "USER_KEY_") ||
-			strings.Contains(logsTail, "STOPPED_CLEANLY") ||
-			strings.Contains(stderrTail, "STOPPED_BY_USER_KEY") ||
-			strings.Contains(stderrTail, "USER_KEY_")
+		isUserKeyStop := wasStoppedByUserKey || explicitKeyStop(logsTail) || explicitKeyStop(stderrTail)
 
 		if wasStoppedByUser || isUserKeyStop {
 			stopType := "USER_STOP_BUTTON"
@@ -467,7 +481,7 @@ func (s *Service) StartWithSessionAndWindow(licenseKey, apiURL, accessToken, ses
 		s.emit("bot:exit", map[string]any{
 			"ok":              true,
 			"code":            0,
-			"stopped_by_user": true,
+			"stopped_by_user": false,
 		})
 	}()
 
@@ -682,6 +696,11 @@ func (s *Service) refreshAccessToken() (string, error) {
 	s.mu.Lock()
 	s.accessToken = newToken
 	s.mu.Unlock()
+	s.stdinMu.Lock()
+	if s.stdin != nil {
+		_ = json.NewEncoder(s.stdin).Encode(map[string]string{"cmd": "TOKEN_REFRESH", "access_token": newToken})
+	}
+	s.stdinMu.Unlock()
 	return newToken, nil
 }
 
@@ -956,10 +975,10 @@ func (s *Service) sendCommandToBot(cmd map[string]any) error {
 func (s *Service) IsRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cmd != nil
+	return s.cmd != nil || s.starting
 }
 
-func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
+func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool, diag *diagnostics) {
 	if r == nil {
 		return
 	}
@@ -967,6 +986,16 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		line := sc.Text()
+		if !isErr && strings.HasPrefix(line, "[VV] ") {
+			var m measurement
+			if json.Unmarshal([]byte(line[5:]), &m) == nil {
+				if m.Event == "TIMEOUT" && m.Data["reason"] == "TIMEOUT_MAX_RELOCATIONS" {
+					diag.timeout.Store(true)
+				}
+				diag.record(m)
+			}
+			continue
+		}
 		s.emit(event, line)
 
 		if !isErr {
@@ -982,8 +1011,7 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 			} else if strings.Contains(line, "[STATUS] RESUMED") {
 				s.emit("bot:pause", map[string]any{"paused": false})
 			} else if strings.Contains(line, "[STATUS] STOPPED_BY_USER_KEY") ||
-				strings.Contains(line, "premida no jogo - a encerrar bot") ||
-				strings.Contains(line, "[STATUS] STOPPED_CLEANLY") {
+				strings.Contains(line, "premida no jogo - a encerrar bot") {
 				s.mu.Lock()
 				s.stoppingByUser = true
 				s.stoppedByUserKey = true
@@ -1008,6 +1036,10 @@ func (s *Service) streamWithBuffer(event string, r io.ReadCloser, isErr bool) {
 		}
 		s.logMu.Unlock()
 	}
+}
+
+func explicitKeyStop(logs string) bool {
+	return strings.Contains(logs, "[STATUS] STOPPED_BY_USER_KEY") || strings.Contains(logs, "premida no jogo - a encerrar bot")
 }
 
 func humanReadableBotError(exitCode int, stderrTail, defaultErr string) string {
@@ -1049,18 +1081,11 @@ func (s *Service) reportCrashToAPI(exitCode int, friendlyMsg, stderrTail, sessio
 		return
 	}
 
-	s.logMu.Lock()
-	logsCopy := make([]string, len(s.combinedLogs))
-	copy(logsCopy, s.combinedLogs)
-	s.logMu.Unlock()
-
 	payloadData := map[string]any{
 		"tipo": "BOT_CRASH",
 		"meta": map[string]any{
 			"exit_code":   exitCode,
 			"error":       friendlyMsg,
-			"stderr_tail": stderrTail,
-			"logs_tail":   strings.Join(logsCopy, "\n"),
 			"detected_by": "go_supervisor",
 			"timestamp":   time.Now().UTC().Format(time.RFC3339),
 		},
@@ -1094,16 +1119,10 @@ func (s *Service) reportStopToAPI(reason, sessionId, apiURL, accessToken string)
 		return
 	}
 
-	s.logMu.Lock()
-	logsCopy := make([]string, len(s.combinedLogs))
-	copy(logsCopy, s.combinedLogs)
-	s.logMu.Unlock()
-
 	payloadData := map[string]any{
 		"tipo": "BOT_STOP",
 		"meta": map[string]any{
 			"reason":      reason,
-			"logs_tail":   strings.Join(logsCopy, "\n"),
 			"detected_by": "go_supervisor",
 			"timestamp":   time.Now().UTC().Format(time.RFC3339),
 		},
@@ -1157,53 +1176,4 @@ func (s *Service) closeSessionAPI(sessionId, apiURL, accessToken string) {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}
-}
-
-// ensureExecutable returns the path to the bot executable.
-// External installs (Inno Setup) take priority; embedded binary is the fallback.
-func (s *Service) ensureExecutable() (string, error) {
-	candidate := paths.BotExecutablePath()
-	if fi, err := os.Stat(candidate); err == nil && fi.Size() > 1024 {
-		return candidate, nil
-	}
-
-	if len(embeddedBot) > 1024 {
-		targetDir := filepath.Join(paths.AppHomeDir(), "bin")
-		_ = os.MkdirAll(targetDir, 0755)
-		targetPath := filepath.Join(targetDir, "vaivarrer-core.exe")
-
-		expectedHash := sha256.Sum256(embeddedBot)
-
-		if f, err := os.Open(targetPath); err == nil {
-			h := sha256.New()
-			if _, err := io.Copy(h, f); err == nil {
-				f.Close()
-				var diskHash [32]byte
-				copy(diskHash[:], h.Sum(nil))
-				if diskHash == expectedHash {
-					return targetPath, nil
-				}
-			} else {
-				f.Close()
-			}
-		}
-
-		s.emit("bot:log", "[LOADING] A extrair motor de automação atualizado...")
-
-		tmpPath := fmt.Sprintf("%s.tmp.%d", targetPath, time.Now().UnixNano())
-		if err := os.WriteFile(tmpPath, embeddedBot, 0755); err == nil {
-			_ = os.Remove(targetPath)
-			if err := os.Rename(tmpPath, targetPath); err == nil {
-				return targetPath, nil
-			}
-			_ = os.Remove(tmpPath)
-		}
-
-		if err := os.WriteFile(targetPath, embeddedBot, 0755); err != nil {
-			return "", fmt.Errorf("falha ao extrair motor embedded: %w", err)
-		}
-		return targetPath, nil
-	}
-
-	return "", fmt.Errorf("os componentes essenciais de automação não foram encontrados no sistema ou a instalação está incompleta")
 }

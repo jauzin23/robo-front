@@ -16,6 +16,7 @@ type Session = {
   left: number | null;
   total: number | null;
   images: boolean;
+  previewReason?: "no_presence" | "stale" | "paused" | "disabled" | "available" | "awaiting_frame";
   expires: number;
   remainingMs: number;
   seen: string;
@@ -112,7 +113,17 @@ function Summary({ s, frame }: { s: Session; frame: Frame | null }) {
       ) : (
         <div className="camera">
           <ImageOff size={20} />
-          Imagem indisponível
+          <span>
+            {s.previewReason === "no_presence"
+              ? "Sem sinal do motor. Confirma a atualização no PC."
+              : state === "offline" ? "Ligação ao PC interrompida"
+              : state === "paused" ? "Imagem em pausa"
+              : s.previewReason === "disabled" ? "Imagens desativadas no servidor"
+              : "A aguardar imagem da janela do jogo"}
+            {s.seen && state !== "running" && (
+              <small className="block">Última leitura às {new Date(s.seen).toLocaleTimeString("pt-PT")}</small>
+            )}
+          </span>
         </div>
       )}
     </>

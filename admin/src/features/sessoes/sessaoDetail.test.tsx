@@ -389,12 +389,14 @@ describe("SessaoDetail Page Component", () => {
       has_more: false,
     });
 
+    window.URL.createObjectURL = vi.fn().mockReturnValue("blob:test-shot");
+    window.URL.revokeObjectURL = vi.fn();
     const screenshotSpy = vi
       .spyOn(apiModule, "screenshotSessao")
       .mockResolvedValue({
         ok: true,
         id: "sess-active-1",
-        screenshot_b64: "base64-img-payload",
+        screenshot_b64: "/9j/AAAA",
         width: 1920,
         height: 1080,
         duration_ms: 85,
@@ -426,6 +428,7 @@ describe("SessaoDetail Page Component", () => {
       expect.any(AbortSignal),
     );
     expect(await screen.findByTestId("screenshot-modal")).toBeInTheDocument();
+    expect(screen.getByAltText("Captura de ecrã da sessão")).toHaveAttribute("src","blob:test-shot");
 
     // Close screenshot modal
     const closeBtn = screen.getByTestId("btn-close-screenshot");

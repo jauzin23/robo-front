@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mountDashboard } from "./routes/web.js";
 import express from "express";
 import { join } from "node:path";
@@ -42,6 +43,41 @@ export function buildServer() {
   }
 
   // ── CORS (configuração dinâmica via env + suporte desktop/Wails) ────────────
+  const statuses = new Map();
+  const report = setInterval(async () => {
+    const totals = Object.fromEntries(statuses);
+    statuses.clear();
+    const started = performance.now();
+    try {
+      await db.query("SELECT 1");
+      logger.info({ totals, dbMs: Math.round(performance.now()-started),
+        waiting: db.waitingCount, uptime: Math.round(process.uptime()) }, "API 60s");
+    } catch (error) {
+      logger.error({ totals, code: error.code }, "Database health check failed");
+    }
+  }, 60000);
+  report.unref();
+  app.use((req, res, next) => {
+    const start = performance.now();
+    const requestId = randomUUID();
+    res.setHeader("X-Request-ID", requestId);
+    res.once("close", () => {
+      const status = res.writableFinished ? res.statusCode : 499;
+      statuses.set(status,(statuses.get(status) ?? 0)+1);
+      const durationMs = Math.round(performance.now() - start);
+      // Successful per-frame requests are sampled to keep logs bounded.
+      if (status < 400 && durationMs < 1000 && Math.random() > 0.01) return;
+      const route = req.route?.path || "unmatched";
+      const id = req.params?.id;
+      logger[status >= 400 ? "warn" : "info"]({
+        requestId, method: req.method, route, status, durationMs,
+        sessionId: typeof route === "string" && /events|presenca|preview|commands|concluir|screenshot/.test(route)
+          && /^[a-f0-9-]{36}$/i.test(id ?? "") ? id : undefined,
+        waiting: db.waitingCount,
+      }, "HTTP");
+    });
+    next();
+  });
   mountDashboard(app, db);
   const rawOrigins = (process.env.CORS_ORIGINS ?? "")
     .split(",")

@@ -154,32 +154,8 @@ if (targetExe && fs.existsSync(targetExe)) {
   }
   console.log('[OK] Bot executable verified: launches cleanly without import errors.');
 
-  // Sincronizar cópia direta para %LOCALAPPDATA%\VaiVarrer\bin para testes imediatos no desktop
-  try {
-    const localAppData = process.env.LOCALAPPDATA;
-    if (localAppData) {
-      const appDataBin = path.join(localAppData, 'VaiVarrer', 'bin');
-      fs.mkdirSync(appDataBin, { recursive: true });
-      if (fs.existsSync(onedirDir)) {
-        fs.cpSync(onedirDir, appDataBin, { recursive: true, force: true });
-      } else {
-        fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-bot.exe'));
-      }
-      fs.copyFileSync(targetExe, path.join(appDataBin, 'vaivarrer-core.exe'));
-      console.log(`[OK] Sincronizado para: ${path.join(appDataBin, 'vaivarrer-bot.exe')} e vaivarrer-core.exe`);
-
-      for (const mName of ['best.onnx', 'atlantic_v2.onnx']) {
-        const devModel = path.join(pythonDir, mName);
-        if (fs.existsSync(devModel)) {
-          fs.copyFileSync(devModel, path.join(appDataBin, mName));
-          console.log(`[INFO] Modelo dev ${mName} sincronizado para ${appDataBin}`);
-          break;
-        }
-      }
-    }
-  } catch (err) {
-    console.warn(`[WARN] Não foi possível copiar para %LOCALAPPDATA%: ${err.message}`);
-  }
+  const pack = spawnSync(pythonExe, [path.join(rootDir, 'scripts', 'package-engine.py'), onedirDir], {stdio:'inherit'});
+  if (pack.status !== 0) process.exit(1);
 } else {
   console.error('[ERROR] Output executable not found.');
   process.exit(1);

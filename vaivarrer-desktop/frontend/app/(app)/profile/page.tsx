@@ -12,6 +12,7 @@ import {
   RefreshCwIcon,
   DownloadIcon,
 } from "@/components/ui/icons";
+import { Call } from "@wailsio/runtime";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -411,6 +412,16 @@ export default function ProfilePage() {
             )}
           </div>
 
+          <div className="flex items-center gap-2">
+            {["Abrir registos", "Exportar ZIP local"].map((label, index) => (
+              <Button key={label} size="sm" variant="outline"
+                onClick={() => Call.ByName("vaivarrer-desktop/backend/bot.Service.OpenDiagnostics", index === 1)
+                  .catch(() => toast.error("Não foi possível abrir os registos."))}>
+                {label}
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">Os registos ficam neste computador durante até 7 dias. Revê o ZIP antes de o partilhares.</p>
           {updateAvailable && (
             <p className="text-xs text-muted-foreground pt-1 border-t border-border">
               Nova versão{" "}

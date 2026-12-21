@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Badge, Box, Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -34,11 +34,22 @@ export function ScreenshotModal({
 }: ScreenshotModalProps) {
   const [downloaded, setDownloaded] = useState(false);
 
-  if (!screenshotData) return null;
-
-  const imageSrc = screenshotData.screenshot_b64.startsWith("data:")
-    ? screenshotData.screenshot_b64
-    : `data:image/jpeg;base64,${screenshotData.screenshot_b64}`;
+  const [imageSrc, setImageSrc] = useState("");
+  const encoded = screenshotData?.screenshot_b64;
+  useEffect(() => {
+    setImageSrc("");
+    if (!opened || !encoded) return;
+    try {
+      const binary = atob(encoded.replace(/^data:image\/[^,]+,/, ""));
+      const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], {type: "image/jpeg"}));
+      setImageSrc(url);
+      return () => URL.revokeObjectURL(url);
+    } catch {
+      notifications.show({message:"A captura recebida é inválida.",color:"danger"});
+    }
+  }, [encoded, opened]);
+  if (!screenshotData || !imageSrc) return null;
 
   const handleDownload = () => {
     try {

@@ -34,6 +34,7 @@ func NewApp(version string) *App {
 
 func (a *App) setup(app *application.App, mainWindow *application.WebviewWindow) {
 	// Associar o encerramento do bot ao fecho da sessão na API
+	a.Updater.SessionActive = a.Bot.IsRunning
 	a.Bot.OnExit = func() {
 		_ = a.Auth.CloseOpenSessionBestEffort()
 	}

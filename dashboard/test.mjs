@@ -37,7 +37,7 @@ const db = {
     };
   },
 };
-for (const file of ["init", "dashboard", "dashboard"])
+for (const file of ["init", "dashboard", "dashboard", "diagnostics", "diagnostics"])
   await pg.exec(
     readFileSync(
       new URL("../docker/" + file + ".sql", import.meta.url),
@@ -103,9 +103,18 @@ try {
     "INSERT INTO session_events(session_id,tipo,meta) VALUES($1,'ACTIONS_UPDATE',$2)",
     [id, JSON.stringify({ remaining: 120 })],
   );
+  const terminal = (await db.query("INSERT INTO sessoes(id_utilizador,servidor,fim_em) VALUES ('a','Atlantic RP',now()) RETURNING id")).rows[0].id;
+  for (const [type, reason] of [["BOT_STOP","USER_KEY_STOP"],["TIMEOUT","max_relocations_exceeded"],["BOT_STOP","SESSION_CLOSED"],["BOT_STOP","USER_KEY_STOP"]]) {
+    const row = await db.query("INSERT INTO session_events(session_id,tipo,meta,ts) VALUES ($1,$2,$3,now()+interval '87 seconds') RETURNING received_at,ts", [terminal,type,JSON.stringify({reason})]);
+    assert.ok(row.rows[0].ts-row.rows[0].received_at > 86000);
+  }
+  assert.equal((await db.query("SELECT terminal_reason FROM sessoes WHERE id=$1",[terminal])).rows[0].terminal_reason,"TIMEOUT_MAX_RELOCATIONS");
   const legacy = await (await api(state, a)).json();
   assert.equal(legacy.left, 120);
   assert.equal(legacy.images, false);
+  assert.equal(legacy.state, "offline");
+  assert.equal(legacy.previewReason, "no_presence");
+  assert.equal((await (await api(state, a)).json()).ms, legacy.ms);
   const path = "/cliente/sessoes/" + id;
   const auth = {
     Authorization: "Bearer " + signAccessToken({ sub: "a", role: "cliente" }),
@@ -135,6 +144,7 @@ try {
     204,
   );
   assert.equal((await image(a)).status, 200);
+  assert.equal((await (await api(state,a)).json()).previewReason,"available");
   assert.equal((await image(b)).status, 204);
   if (process.argv.includes("--browser")) {
     const { chromium } = await import("playwright-core");
@@ -168,6 +178,10 @@ try {
       await page.getByText("Entrar", { exact: true }).click();
       await page.getByText("Faltam 42 cocos").waitFor({ timeout: 5000 });
       await page.getByLabel("Ampliar imagem").waitFor();
+      const timer = page.locator(".timer");
+      const time = await timer.innerText();
+      await page.waitForFunction(t => document.querySelector(".timer")?.textContent !== t, time);
+      assert.ok(await timer.isVisible());
       for (const width of [375, 768, 1440]) {
         await page.setViewportSize({ width, height: 840 });
         if (process.env.VV_SCREENSHOT)
@@ -190,6 +204,13 @@ try {
   assert.equal((await ping(4)).status, 200);
   assert.equal((await image(a)).status, 204);
   assert.equal((await (await api(state, a)).json()).state, "paused");
+  await pg.query("UPDATE sessoes SET web_paused=false, web_seen=now()-interval '16 seconds' WHERE id=$1", [id]);
+  const stale = await (await api(state, a)).json();
+  assert.equal(stale.state,"offline");
+  assert.equal(stale.previewReason,"stale");
+  assert.equal(stale.images,false);
+  assert.equal((await ping(5)).status,200);
+  assert.equal((await (await api(state,a)).json()).state,"running");
   await pg.exec("UPDATE usuarios SET chave='new' WHERE id='a'");
   assert.equal((await api(state, a)).status, 401);
   await pg.exec("UPDATE dashboard_tokens SET expires_at=now()");

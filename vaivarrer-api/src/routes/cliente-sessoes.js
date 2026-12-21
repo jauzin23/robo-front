@@ -249,14 +249,16 @@ export function clienteSessoesRoutes({ db }) {
       const validDate = isNaN(eventDate.getTime()) ? new Date() : eventDate;
 
       const r = await db.query(
-        `INSERT INTO session_events (session_id, tipo, meta, ts)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO session_events (session_id, tipo, meta, ts, source, client_seq)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id, ts`,
         [
           sessionId,
-          tipo.trim(),
+          tipo.trim().toUpperCase(),
           meta && typeof meta === "object" ? JSON.stringify(meta) : "{}",
           validDate,
+          meta?.source === "python" ? "python" : meta?.detected_by === "go_supervisor" ? "go" : "client",
+          Number.isSafeInteger(meta?.seq) && meta.seq >= 0 ? meta.seq : null,
         ],
       );
 

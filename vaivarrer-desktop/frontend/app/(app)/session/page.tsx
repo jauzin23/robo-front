@@ -585,6 +585,15 @@ export default function SessionPage() {
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
           }
+        } else if (payload?.reason === "TIMEOUT_MAX_RELOCATIONS") {
+          playStopChime();
+          setErrorInfo({
+            title: "Sessão interrompida sem alvos",
+            message: "O motor completou 30 rotações consecutivas sem detetar um alvo.",
+            solution: "Verifica a janela e a posição no jogo. Podes abrir os registos no Perfil.",
+          });
+          setSessionState("error");
+          window.dispatchEvent(new CustomEvent("vaivarrer:session_finished"));
         } else if (isClean) {
           playStopChime();
           setSessionState("stopped");

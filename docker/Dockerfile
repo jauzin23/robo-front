@@ -33,6 +33,7 @@ RUN apk add --no-cache nginx
 COPY docker/nginx.conf /etc/nginx/nginx.conf
 COPY --from=dashboard-builder /build/dashboard/dist /app/dashboard
 ENV DASHBOARD_ORIGIN=https://vaivarrer.jauzin23.com
+ENV DASHBOARD_IMAGES=true
 
 WORKDIR /app
 
@@ -40,7 +41,7 @@ WORKDIR /app
 COPY vaivarrer-api/package*.json ./api/
 RUN cd api && npm install --omit=dev
 COPY vaivarrer-api/ ./api/
-COPY docker/dashboard.sql docker/migrate.mjs ./api/
+COPY docker/diagnostics.sql docker/dashboard.sql docker/migrate.mjs ./api/
 
 # ---- Admin ----
 COPY --from=admin-builder /build/admin/build ./admin

@@ -4,8 +4,10 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
+	"vaivarrer-desktop/backend/bot"
 
 	"vaivarrer-desktop/backend/hwid"
 
@@ -20,7 +22,7 @@ var assets embed.FS
 var appIcon []byte
 
 // Version é injetada em tempo de build via ldflags (-X main.Version=vX.Y.Z)
-var Version = "v1.2.0"
+var Version = "v1.2.1"
 
 func createAssetHandler(assets embed.FS) http.Handler {
 	subFS, err := fs.Sub(assets, "frontend/out")
@@ -85,9 +87,17 @@ func createAssetHandler(assets embed.FS) http.Handler {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--engine-check" {
+		if err := bot.CheckEngine(); err != nil {
+			println(err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	// Pré-aquecer identificador HWID em background (latência 0ms na primeira chamada)
 	go hwid.GetHWID()
 
+	bot.SetVersion(Version)
 	appCoordinator := NewApp(Version)
 
 	app := application.New(application.Options{
@@ -127,14 +137,14 @@ func main() {
 	})
 
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
-		Title:            "VaiVarrer",
-		Width:            1024,
-		Height:           768,
-		MinWidth:         380,
-		MinHeight:        200,
-		DisableResize:    false,
-		Hidden:           false,
+		Name:                       "main",
+		Title:                      "VaiVarrer",
+		Width:                      1024,
+		Height:                     768,
+		MinWidth:                   380,
+		MinHeight:                  200,
+		DisableResize:              false,
+		Hidden:                     false,
 		Frameless:                  true,
 		BackgroundColour:           application.NewRGBA(17, 18, 20, 255),
 		DefaultContextMenuDisabled: true,

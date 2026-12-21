@@ -1,3 +1,4 @@
+import { pipeline } from "node:stream/promises";
 import { Router } from "express";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
@@ -48,6 +49,7 @@ async function streamAsset(res, downloadUrl, token, defaultFilename) {
     return res.status(502).json({ error: "Falha ao descarregar asset do GitHub" });
   }
 
+  if (!streamRes.ok) return res.sendStatus(502);
   res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename="${defaultFilename}"`);
 
@@ -60,17 +62,12 @@ async function streamAsset(res, downloadUrl, token, defaultFilename) {
     return res.status(502).json({ error: "Corpo da resposta vazio" });
   }
 
-  const reader = streamRes.body.getReader();
-  const pump = async () => {
-    const { done, value } = await reader.read();
-    if (done) {
-      res.end();
-      return;
-    }
-    res.write(Buffer.from(value));
-    return pump();
-  };
-  await pump();
+  // Apply backpressure when a slow client downloads a complete desktop bundle.
+  try {
+    await pipeline(streamRes.body, res);
+  } catch (error) {
+    if (!res.destroyed) res.destroy(error);
+  }
 }
 
 export function updatesRoutes({ db }) {

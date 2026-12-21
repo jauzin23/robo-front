@@ -149,7 +149,7 @@ try {
 
 try {
   execSync(
-    `${getGoCmd()} build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=v${cleanVersion}" -o build/bin/vaivarrer.exe .`,
+    `${getGoCmd()} build -tags bundled -trimpath -ldflags "-s -w -H windowsgui -X main.Version=v${cleanVersion}" -o build/bin/vaivarrer.exe .`,
     {
       cwd: desktopDir,
       stdio: "inherit",

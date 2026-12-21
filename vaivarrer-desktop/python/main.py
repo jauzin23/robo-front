@@ -21,7 +21,7 @@ import os
 
 if sys.stdout:
     try:
-        sys.stdout.reconfigure(line_buffering=True)
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     except Exception:
         pass
 if sys.stderr:
@@ -44,6 +44,8 @@ import base64
 import queue
 import logging
 import argparse
+import hashlib
+from diagnostics import record, vision, stamp, closed_reason, Search
 import threading
 import atexit
 import traceback
@@ -86,6 +88,8 @@ class OnnxYoloModel:
     """
 
     def __init__(self, model_bytes_or_path: Any, prefer_gpu: bool = False):
+        if isinstance(model_bytes_or_path, (bytes, bytearray)):
+            record("MODEL", sha256=hashlib.sha256(model_bytes_or_path).hexdigest())
         if ort is None:
             raise RuntimeError("onnxruntime não está instalado.")
 
@@ -150,6 +154,8 @@ class OnnxYoloModel:
             class_scores = np.max(scores, axis=1)
 
         mask = class_scores >= conf
+        self.candidates = int(mask.sum())
+        self.peak = float(class_scores.max(initial=0))
         if not np.any(mask):
             return []
 
@@ -867,6 +873,7 @@ def detect_calibration(session_data: dict, sct, region: Optional[dict]) -> "Cali
 class MoveCommand:
     delta_mickeys: int
     is_sweep: bool
+    completed: Optional[threading.Event] = None
 
 
 # ─── Configuração de OCR por Servidor ─────────────────────────────────────────
@@ -1172,7 +1179,7 @@ def send_session_conclusion(
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with measured_request(req, 15, "CONCLUSION_HTTP") as resp:
                 res_code = resp.getcode()
                 log.info("[GOAL] Conclusao comunicada com sucesso a API (HTTP %d).", res_code)
                 print("[GOAL] Resumo de sessao e screenshot enviados para o Discord com sucesso.", flush=True)
@@ -1195,7 +1202,13 @@ def start_stdin_command_listener(session_data: Optional[Dict[str, Any]] = None):
                     continue
                 cmd_obj = json.loads(line_str)
                 cmd_type = cmd_obj.get("cmd") or cmd_obj.get("type")
+                if cmd_type == "TOKEN_REFRESH":
+                    telemetry_config["access_token"] = cmd_obj["access_token"]
+                    session_data["access_token"] = cmd_obj["access_token"]
+                    continue
                 if cmd_type == "ADMIN_STOP":
+                    global _global_stop_reason
+                    _global_stop_reason = "ADMIN_STOP"
                     execute_action = bool(cmd_obj.get("execute_action", False))
                     reason = cmd_obj.get("reason", "Interrompido remotamente pelo Administrador")
                     log.info("[ADMIN_STOP] Ordem recebida via stdin (execute_action=%s): %s", execute_action, reason)
@@ -1331,21 +1344,58 @@ def init_telemetry(api_url: str, access_token: str, session_id: str):
         log.info("[INFO] Telemetria de sessão ligada: %s", telemetry_config["session_id"])
 
 
+def trace_event(tipo, meta):
+    fields = {k:v for k,v in (meta or {}).items() if type(v) in (int,float,bool)}
+    if tipo in ("BOT_STOP","TIMEOUT"):
+        fields["reason"] = (meta or {}).get("reason","").split("_",1)[0] if _global_stop_reason.startswith("GOAL_") else _global_stop_reason
+    record(tipo, **fields)
+    if tipo in ("BOT_UNSTICK","TIMEOUT","BOT_CRASH"):
+        threading.Thread(target=vision.dump,daemon=True).start()
+
+
+def session_closed(error):
+    global _global_stop_reason
+    reason = closed_reason(error)
+    record(reason, code=410)
+    if stop_inputs_event.is_set() or _global_stop_reason != "SHUTDOWN":
+        return
+    _global_stop_reason = reason
+    sys.stderr.write("[" + reason + "] Sessão encerrada.\n")
+    release_all_keys()
+    shutdown_event.set()
+
+
+def measured_request(req, timeout, route):
+    started = time.monotonic()
+    code = 0
+    try:
+        response = urllib.request.urlopen(req, timeout=timeout)
+        code = response.status
+        return response
+    except urllib.error.HTTPError as error:
+        code = error.code
+        raise
+    finally:
+        record(route, code=code, duration_ms=int((time.monotonic()-started)*1000))
+
+
 def emit_event(tipo: str, meta: Optional[Dict[str, Any]] = None):
+    trace_event(tipo, meta)
     if not telemetry_config["session_id"] or not telemetry_config["api_url"]:
         return
     try:
         telemetry_queue.put_nowait({
             "tipo": tipo,
-            "meta": meta or {},
+            "meta": {**(meta or {}), **stamp()},
             "ts": time.time(),
         })
     except queue.Full:
-        pass
+        record("TELEMETRY_QUEUE_FULL")
 
 
 def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: float = 3.0) -> bool:
     """Envio síncrono e prioritário — ideal para falhas críticas, exceções e encerramento imprevisto."""
+    trace_event(tipo, meta)
     if tipo == "BOT_CRASH":
         global _crash_reported
         _crash_reported = True
@@ -1360,7 +1410,7 @@ def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: f
         ts_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now_ts)) + f".{int((now_ts % 1) * 1000):03d}Z"
         payload = json.dumps({
             "tipo": tipo,
-            "meta": meta or {},
+            "meta": {**(meta or {}), **stamp()},
             "ts": ts_iso,
         }).encode("utf-8")
         req = urllib.request.Request(
@@ -1373,13 +1423,11 @@ def emit_event_sync(tipo: str, meta: Optional[Dict[str, Any]] = None, timeout: f
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as _:
+        with measured_request(req, timeout, "EVENT_HTTP") as _:
             return True
     except urllib.error.HTTPError as e:
         if e.code == 410 and tipo not in ("BOT_STOP", "SESSION_STOP", "BOT_CRASH"):
-            sys.stderr.write("[ADMIN_STOP] Sessão interrompida remotamente pelo Administrador.\n")
-            release_all_keys()
-            shutdown_event.set()
+            session_closed(e)
         return False
     except Exception as e:
         sys.stderr.write(f"[TELEMETRY_SYNC_ERROR] Falha ao despachar evento síncrono: {e}\n")
@@ -1414,13 +1462,11 @@ def _send_telemetry_payload(ev: Dict[str, Any]):
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=3.0) as _:
+        with measured_request(req, 3.0, "EVENT_HTTP") as _:
             pass
     except urllib.error.HTTPError as e:
         if e.code == 410 and ev.get("tipo") not in ("BOT_STOP", "SESSION_STOP", "BOT_CRASH"):
-            sys.stderr.write("[ADMIN_STOP] Sessão interrompida remotamente pelo Administrador.\n")
-            release_all_keys()
-            shutdown_event.set()
+            session_closed(e)
     except Exception:
         pass
 
@@ -1699,6 +1745,8 @@ def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_toke
         headers["Authorization"] = f"Bearer {access_token}"
 
     while not shutdown_event.wait(INTERVAL):
+        if telemetry_config.get("access_token"):
+            headers["Authorization"] = "Bearer " + telemetry_config["access_token"]
         req = urllib.request.Request(
             endpoint,
             data=payload,
@@ -1706,7 +1754,7 @@ def heartbeat_thread(license_key: str, api_url: str, server_id: str, access_toke
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with measured_request(req, 10, "HEARTBEAT_HTTP") as resp:
                 body = json.loads(resp.read().decode())
                 if not body.get("alive"):
                     reason = body.get("reason", "Sessão revogada ou expirada pelo servidor.")
@@ -1833,7 +1881,7 @@ def mouse_move_thread():
             cmd: MoveCommand = move_queue.get(timeout=0.05)
             if stop_inputs_event.is_set() or shutdown_event.is_set():
                 break
-            if not cmd:
+            if not cmd or is_focus_paused.is_set() or vision.fault(time.monotonic()):
                 continue
 
             if cmd.is_sweep:
@@ -1848,6 +1896,8 @@ def mouse_move_thread():
                 time.sleep(0.04)   # Pausa pós-sweep para o jogo processar o movimento
                 is_moving_camera.clear()
                 dur_ms = int(round((time.perf_counter() - t_sweep_start) * 1000))
+                if cmd.completed:
+                    cmd.completed.set()
                 emit_event("SWEEP_END", {"duration_ms": dur_ms, "mickeys": cmd.delta_mickeys})
             else:
                 send_mouse_relative(cmd.delta_mickeys, 0)
@@ -1883,6 +1933,7 @@ def capture_thread(region_func):
                     # Zero-copy view direta no buffer raw do MSS (534x mais rápido que np.array(img))
                     raw_view = np.frombuffer(img.raw, dtype=np.uint8).reshape((img.height, img.width, 4))
                     frame = cv2.cvtColor(raw_view, cv2.COLOR_BGRA2BGR)
+                    vision.capture(frame[::24, ::24].tobytes(), time.monotonic())
                     shared_ocr_state["latest_frame"] = frame
                     frame_counter += 1
 
@@ -1905,6 +1956,7 @@ def capture_thread(region_func):
                     if elapsed < CAPTURE_INTERVAL:
                         time.sleep(CAPTURE_INTERVAL - elapsed)
                 except Exception as e:
+                    record("CAPTURE_ERROR")
                     log.error("[CAPTURE_ERROR] Erro na captura de frame: %s", e)
                     time.sleep(0.1)
     except Exception as e:
@@ -2007,6 +2059,7 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
             except Exception as e:
                 log.error("[OCR_ERROR] Erro durante o processamento do frame: %s", e)
 
+        record("OCR", accepted=value is not None, remaining=value)
         now_ocr = time.perf_counter()
         goal_triggered = False
         goal_reason = ""
@@ -2176,12 +2229,18 @@ def inference_thread(model):
             small_frame = cv2.resize(
                 data.frame, (0, 0), fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR
             )
+            started = time.perf_counter()
             raw_detections = model.predict_raw(
                 small_frame, conf=CONFIDENCE_THRESHOLD, iou=YOLO_IOU, scale=scale
             )
 
             best_target = tracker.select_best_target(raw_detections, orig_w, orig_h)
 
+            vision.inferred_frame(time.monotonic(), frame=data.frame_id, width=orig_w, height=orig_h,
+                latency_ms=round((time.perf_counter()-started)*1000,2),
+                age_ms=round((time.perf_counter()-data.timestamp)*1000,2),
+                before=model.candidates, after=len(raw_detections), confidence=round(model.peak,4),
+                target=best_target is not None, paused=is_focus_paused.is_set())
             result_queue.put(
                 InferenceResult(
                     target=best_target,
@@ -2195,8 +2254,17 @@ def inference_thread(model):
         except queue.Empty:
             continue
         except Exception as e:
+            record("INFERENCE_ERROR")
             log.error("[INFERENCE_ERROR] Erro na inferência YOLO: %s", e)
             time.sleep(0.01)
+
+
+def clear_queues_for_fault():
+    while True:
+        try:
+            move_queue.get_nowait()
+        except queue.Empty:
+            return
 
 
 def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] = None, session_data: Optional[Dict[str, Any]] = None):
@@ -2205,8 +2273,10 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
     clean_frames_count = 0
     coast_start_time = 0.0
     control_start_time = time.perf_counter()
-    relocate_count = 0
-    MAX_RELOCATIONS = 30  # 30 × ~26s por ciclo completo ≈ ~13 min máximo sem encontrar alvo
+    search = Search()
+    MAX_RELOCATIONS = search.limit  # Cycle duration varies with capture and inference speed.
+    fault = None
+    last_tick = time.monotonic()
     sprinting_active = False
     last_aim_log_time = 0.0
     last_focus_check_time = 0.0
@@ -2276,7 +2346,24 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                         print("[STATUS] RESUMED", flush=True)
                         emit_event("BOT_RESUMED_FOCUS_REGAINED", {})
 
-            if is_paused_focus:
+            tick = time.monotonic()
+            elapsed, last_tick = tick-last_tick, tick
+            problem = vision.fault(tick)
+            if problem != fault:
+                fault = problem
+                record(problem or "VISION_RESUMED")
+                if problem:
+                    set_sprint(False)
+                    bot_active.clear()
+                    release_all_keys()
+                    tracker.reset()
+                    clear_queues_for_fault()
+                    state = "SEARCHING"
+                    clean_frames_count = search_step_index = 0
+                    log.warning("[VISION] %s: movimentos suspensos", problem)
+                    threading.Thread(target=vision.dump, daemon=True).start()
+            search.advance(elapsed, paused=bool(is_paused_focus or fault))
+            if is_paused_focus or fault:
                 time.sleep(0.08)
                 continue
 
@@ -2323,7 +2410,7 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                 if state != "TRACKING":
                     state = "TRACKING"
                     search_step_index = 0
-                    relocate_count = 0  # Alvo encontrado — reset do contador de reposicionamento
+                    search.reset()  # Alvo encontrado — reset do contador de reposicionamento
 
                     # Flush de sweeps pendentes na queue — elimina flicks ao entrar em TRACKING
                     flushed = 0
@@ -2414,34 +2501,38 @@ def control_thread(target_window: int = 0, calib: Optional["CalibrationResult"] 
                             step_angle_deg,
                         )
 
+                        completed = threading.Event()
                         try:
                             move_queue.put(
-                                MoveCommand(delta_mickeys=step_mickeys, is_sweep=True),
+                                MoveCommand(delta_mickeys=step_mickeys, is_sweep=True, completed=completed),
                                 timeout=0.1,
                             )
                         except queue.Full:
-                            pass
+                            record("MOVE_QUEUE_FULL")
+                            continue
 
+                        time.sleep(INTER_SWEEP_PAUSE)
+                        if not completed.wait(0.35):
+                            record("MOVE_UNCONFIRMED")
+                            continue
                         search_step_index = (search_step_index + 1) % len(SEARCH_PATTERN_STEPS)
                         clean_frames_count = 0
 
-                        # Pausa entre sweeps consecutivos — deixa o jogo processar o movimento
-                        time.sleep(INTER_SWEEP_PAUSE)
-
                         if search_step_index == 0:
-                            relocate_count += 1
+                            exhausted = search.completed()
+                            relocate_count = search.rotations
                             log.info(
                                 "[INFO] Rotação 360° completa sem alvos. A avançar 0.45s para explorar nova área... (tentativa %d/%d)",
                                 relocate_count, MAX_RELOCATIONS,
                             )
-                            emit_event("SWEEP_RELOCATE", {"count": relocate_count, "max": MAX_RELOCATIONS})
+                            emit_event("SWEEP_RELOCATE", {"count": relocate_count, "max": MAX_RELOCATIONS, "search_ms": int(search.seconds*1000)})
 
                             # ── Guarda anti-loop infinito ──────────────────────────────────────────
                             # Se o bot fez MAX_RELOCATIONS 360° completos sem encontrar nenhum alvo,
                             # significa que o utilizador saiu da área de jogo (fora do jail/mapa)
                             # ou o modelo não consegue detetar os objetos nesta localização.
                             # Parar imediatamente para evitar ban por movimento suspeito contínuo.
-                            if relocate_count >= MAX_RELOCATIONS:
+                            if exhausted:
                                 log.warning(
                                     "[ANTI-LOOP] %d reposicionamentos consecutivos sem alvo. "
                                     "Jogador provavelmente fora da zona de jogo. A parar o agente e executar acao final...",
@@ -2684,6 +2775,10 @@ def parse_virtual_key(key_str: str) -> Tuple[int, str]:
 # ─── Ponto de Entrada Principal ───────────────────────────────────────────────
 
 def main():
+    if "--engine-check" in sys.argv:
+        import dashboard, windows_capture, rapidocr_onnxruntime
+        print("VV_ENGINE_PROTOCOL=2", flush=True)
+        return
     global _active_model, _target_game_window, _global_stop_reason, _goal_action_to_run, _is_clean_shutdown
     set_dpi_awareness()
     set_high_res_timer()
@@ -2814,6 +2909,7 @@ def main():
         log.error("[CALIB] Falha na calibração, a usar defaults: %s", e)
 
 
+    record("SETTINGS", scale=FRAME_SCALE, threshold=CONFIDENCE_THRESHOLD, iou=YOLO_IOU)
     from dashboard import publish as publish_dashboard
     dashboard_hwnd = target_window if target_hwnd and int(target_hwnd) == target_window else None
     threads = [
@@ -2868,7 +2964,6 @@ def main():
     print("[SUCESSO] Agente ativo e a monitorizar", flush=True)
     notify_sound("start")
 
-    _global_stop_reason = "SHUTDOWN"
     goal_type = user_settings.get("goalType", "complete")
     goal_time_str = user_settings.get("goalTime") or user_settings.get("goal_time") or "02:00"
     target_dt = compute_target_datetime(goal_time_str) if goal_type == "time" else None

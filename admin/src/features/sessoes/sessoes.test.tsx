@@ -227,7 +227,9 @@ describe("ScreenshotModal Component", () => {
   };
 
   it("renders screenshot modal with resolution, duration, windowTitle and image", () => {
-    renderWithProviders(
+    window.URL.createObjectURL = vi.fn().mockReturnValue("blob:session");
+    window.URL.revokeObjectURL = vi.fn();
+    const {unmount} = renderWithProviders(
       <ScreenshotModal
         opened={true}
         onClose={vi.fn()}
@@ -243,7 +245,9 @@ describe("ScreenshotModal Component", () => {
 
     const img = screen.getByAltText("Captura de ecrã da sessão");
     expect(img).toBeInTheDocument();
-    expect(img.getAttribute("src")).toContain("data:image/jpeg;base64,");
+    expect(img.getAttribute("src")).toBe("blob:session");
+    unmount();
+    expect(window.URL.revokeObjectURL).toHaveBeenCalledWith("blob:session");
   });
 
   it("triggers image download on button click", async () => {

@@ -87,6 +87,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar requirements.txt" }
           & $py -m pip install pyinstaller pyinstaller-hooks-contrib
           if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar pyinstaller" }
+          & $py -m unittest discover -s tests
+          if ($LASTEXITCODE -ne 0) { throw "Falha nos testes do motor" }
         shell: pwsh
 
       # ─── 9. Obfuscate & Build Python Bot ────────────────────────────────────
@@ -121,7 +123,12 @@ jobs:
           go run ./scripts/generate-syso.go --version="$cleanVer"
           node ../scripts/build-updater.js
           New-Item -ItemType Directory -Force -Path build/bin | Out-Null
-          go build -trimpath -ldflags "-s -w -H windowsgui -X main.Version=$ver" -o build/bin/vaivarrer.exe .
+          go build -tags bundled -trimpath -ldflags "-s -w -H windowsgui -X main.Version=$ver" -o build/bin/vaivarrer.exe .
+          if ($LASTEXITCODE) { throw "Desktop build failed" }
+          go test -tags bundled ./backend/...
+          if ($LASTEXITCODE) { throw "Desktop tests failed" }
+          $check = Start-Process -WindowStyle Hidden -FilePath build/bin/vaivarrer.exe -ArgumentList '--engine-check' -Wait -PassThru
+          if ($check.ExitCode) { throw "Engine upgrade failed" }
           Copy-Item build/bin/vaivarrer.exe build/bin/vaivarrer-windows-amd64.exe
           $hash = (Get-FileHash build/bin/vaivarrer-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  vaivarrer-windows-amd64.exe" | Set-Content build/bin/SHA256SUMS

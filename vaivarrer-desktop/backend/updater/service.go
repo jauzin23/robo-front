@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -117,6 +118,9 @@ func (p *VaiVarrerAPIProvider) Download(ctx context.Context, r *ReleaseInfo, dst
 		client = &http.Client{Timeout: 10 * time.Minute}
 	}
 
+	if r == nil || len(r.Assets) == 0 {
+		return fmt.Errorf("atualização sem ficheiro")
+	}
 	filename := r.Assets[0].Name
 	endpoint := fmt.Sprintf("%s/updates/download?filename=%s", strings.TrimRight(p.BaseURL, "/"), filename)
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
@@ -144,11 +148,35 @@ func (p *VaiVarrerAPIProvider) Download(ctx context.Context, r *ReleaseInfo, dst
 		onProgress: onProgress,
 	}
 
-	if _, err := io.Copy(dst, io.TeeReader(resp.Body, pw)); err != nil {
+	h := sha256.New()
+	written, err := io.Copy(io.MultiWriter(dst, h), io.TeeReader(resp.Body, pw))
+	if err != nil {
 		return fmt.Errorf("falha ao transferir bytes da atualização: %w", err)
 	}
 
-	return nil
+	if r.Assets[0].Size > 0 && written != r.Assets[0].Size {
+		return fmt.Errorf("download incompleto")
+	}
+	check, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(p.BaseURL, "/")+"/updates/sha256", nil)
+	if err != nil {
+		return err
+	}
+	sums, err := client.Do(check)
+	if err != nil {
+		return err
+	}
+	defer sums.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(sums.Body, 8192))
+	if err != nil || sums.StatusCode != http.StatusOK {
+		return fmt.Errorf("não foi possível verificar a atualização")
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == filename && strings.EqualFold(fields[0], fmt.Sprintf("%x", h.Sum(nil))) {
+			return nil
+		}
+	}
+	return fmt.Errorf("SHA256 da atualização não corresponde")
 }
 
 type progressWriter struct {
@@ -167,14 +195,15 @@ func (pw *progressWriter) Write(p []byte) (int, error) {
 }
 
 type Service struct {
-	ctx      context.Context
-	config   *config.Service
-	version  string
-	apiURL   string
-	window   *application.WebviewWindow
-	provider *VaiVarrerAPIProvider
-	isReady  bool
-	mu       sync.Mutex
+	SessionActive func() bool
+	ctx           context.Context
+	config        *config.Service
+	version       string
+	apiURL        string
+	window        *application.WebviewWindow
+	provider      *VaiVarrerAPIProvider
+	isReady       bool
+	mu            sync.Mutex
 }
 
 func New(cfg *config.Service, version string) *Service {
@@ -237,7 +266,7 @@ func (s *Service) downloadUpdate(rel *ReleaseInfo) (string, error) {
 	localAppData := os.Getenv("LOCALAPPDATA")
 	updateDir := filepath.Join(localAppData, "VaiVarrer", "updates")
 	os.MkdirAll(updateDir, 0755)
-	
+
 	outPath := filepath.Join(updateDir, "vaivarrer-new.exe")
 	f, err := os.Create(outPath)
 	if err != nil {
@@ -246,7 +275,7 @@ func (s *Service) downloadUpdate(rel *ReleaseInfo) (string, error) {
 	defer f.Close()
 
 	app := application.Get()
-	
+
 	err = s.provider.Download(context.Background(), rel, f, func(written, total int64) {
 		if app != nil {
 			pct := 0
@@ -269,6 +298,9 @@ func (s *Service) downloadUpdate(rel *ReleaseInfo) (string, error) {
 }
 
 func (s *Service) applyUpdate(newExePath string) error {
+	if s.SessionActive != nil && s.SessionActive() {
+		return fmt.Errorf("termina a sessão antes de atualizar")
+	}
 	tempUpdater := filepath.Join(os.TempDir(), "vaivarrer-updater.exe")
 	err := os.WriteFile(tempUpdater, embeddedUpdater, 0755)
 	if err != nil {
@@ -320,7 +352,9 @@ func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 	go func() {
 		// Watchdog de segurança: se ao fim de 10s não tiver havido início de download nem ready, força ready
 		watchdogDone := make(chan struct{})
-		defer close(watchdogDone)
+		var finish sync.Once
+		stopWatchdog := func() { finish.Do(func() { close(watchdogDone) }) }
+		defer stopWatchdog()
 
 		go func() {
 			select {
@@ -342,6 +376,7 @@ func (s *Service) StartPreLaunchUpdateCheck(apiURL string) {
 			s.emitReady()
 			return
 		}
+		stopWatchdog()
 		// Emit update started
 		app.Event.Emit("app:update:started", map[string]any{"version": rel.Version})
 		// Download
