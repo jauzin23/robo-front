@@ -45,7 +45,7 @@ import queue
 import logging
 import argparse
 import hashlib
-from diagnostics import record, vision, stamp, closed_reason, Search
+from diagnostics import record, vision, stamp, closed_reason, Search, CompleteTracker, OcrFilter
 import threading
 import atexit
 import traceback
@@ -2003,8 +2003,8 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
         return
 
     initial_actions: Optional[int] = None
-    saw_remaining_one = False
-    frames_missing_after_one = 0
+    complete_tracker = CompleteTracker()
+    ocr_filter = OcrFilter()
     session_start_time = time.perf_counter()
 
     # Inicializar baseline de tempo do progresso
@@ -2031,6 +2031,7 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
             shutdown_event.wait(2.0)
             continue
 
+        raw_value: Optional[int] = None
         value: Optional[int] = None
         full_text = ""
 
@@ -2055,7 +2056,8 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     if is_dev:
                         print("[DEV][OCR] nenhum texto detetado", flush=True)
 
-                value = extract_actions_number(full_text)
+                raw_value = extract_actions_number(full_text)
+                value = ocr_filter.accept(raw_value)
             except Exception as e:
                 log.error("[OCR_ERROR] Erro durante o processamento do frame: %s", e)
 
@@ -2093,18 +2095,15 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     })
                     last_value = value
 
-                if value == 1:
-                    saw_remaining_one = True
-                    frames_missing_after_one = 0
-
-                if goal_type in ("none", "disabled", "off", "time"):
+                if goal_type == "complete":
+                    if complete_tracker.update(value, has_frame=True):
+                        goal_triggered = True
+                        goal_reason = "Conclusao de todas as tarefas (0 restantes)"
+                elif goal_type in ("none", "disabled", "off", "time"):
                     pass
                 elif goal_type == "stop_at_one" and value <= 1:
                     goal_triggered = True
                     goal_reason = "Margem de seguranca (1 tarefa restante)"
-                elif goal_type == "complete" and value == 0:
-                    goal_triggered = True
-                    goal_reason = "Conclusao de todas as tarefas (0 restantes)"
                 elif goal_type == "count" and initial_actions is not None:
                     done = initial_actions - value
                     if done >= goal_value:
@@ -2117,15 +2116,19 @@ def ocr_thread(ocr_cfg: OcrConfig, is_dev: bool = False, session_data: Optional[
                     if value <= goal_value:
                         goal_triggered = True
                         goal_reason = f"Limite restante alcancado ({value} <= {goal_value})"
-            else:
-                if saw_remaining_one and goal_type == "complete":
-                    frames_missing_after_one += 1
-                    if frames_missing_after_one >= 2:
-                        goal_triggered = True
-                        goal_reason = "Servico finalizado com sucesso"
+            elif goal_type == "complete":
+                is_dark = data is None or getattr(data, "frame", None) is None or int(data.frame.max()) <= 15
+                if complete_tracker.update(
+                    None,
+                    has_frame=data is not None and raw_value is None,
+                    focused=not is_focus_paused.is_set(),
+                    dark=is_dark,
+                ):
+                    goal_triggered = True
+                    goal_reason = "Servico finalizado com sucesso"
 
         if goal_triggered:
-            if goal_type == "complete" and frames_missing_after_one >= 2:
+            if goal_type == "complete" and value is None:
                 actions_done = initial_actions if initial_actions is not None else 1
                 final_remaining = 0
             elif goal_type == "time":

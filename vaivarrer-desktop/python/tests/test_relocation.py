@@ -57,3 +57,63 @@ class Safety(unittest.TestCase):
         with patch.object(dashboard.urllib.request, "build_opener", return_value=FakeOpener()):
             dashboard.publish(cfg, None, {}, paused, stop)
         self.assertEqual(seen, ["VaiVarrerBot/2.0"])
+
+    def test_complete_tracker(self):
+        from diagnostics import CompleteTracker
+        # Skips 1 (last_value=2) -> triggers on 3rd real focused non-dark missing frame
+        t = CompleteTracker()
+        self.assertFalse(t.update(2, has_frame=True))
+        # Empty queue polls, unfocused, and dark frames must not count
+        for _ in range(5):
+            self.assertFalse(t.update(None, has_frame=False))
+            self.assertFalse(t.update(None, has_frame=True, focused=False))
+            self.assertFalse(t.update(None, has_frame=True, focused=True, dark=True))
+        self.assertFalse(t.update(None, has_frame=True))
+        self.assertFalse(t.update(None, has_frame=True))
+        self.assertTrue(t.update(None, has_frame=True))
+
+        # High remaining value (>5) must never trigger on missing HUD
+        t2 = CompleteTracker()
+        self.assertFalse(t2.update(10, has_frame=True))
+        for _ in range(5):
+            self.assertFalse(t2.update(None, has_frame=True))
+
+        # Temporary miss resets when OCR reads again
+        t3 = CompleteTracker()
+        self.assertFalse(t3.update(4, has_frame=True))
+        self.assertFalse(t3.update(None, has_frame=True))
+        self.assertFalse(t3.update(None, has_frame=True))
+        self.assertFalse(t3.update(3, has_frame=True))
+        self.assertFalse(t3.update(None, has_frame=True))
+        self.assertFalse(t3.update(None, has_frame=True))
+        self.assertTrue(t3.update(None, has_frame=True))
+
+        # Seeing 1 still triggers on 2nd missing frame
+        t4 = CompleteTracker()
+        self.assertFalse(t4.update(1, has_frame=True))
+        self.assertFalse(t4.update(None, has_frame=True))
+        self.assertTrue(t4.update(None, has_frame=True))
+
+    def test_ocr_filter(self):
+        from diagnostics import OcrFilter
+        f = OcrFilter()
+        # Normal decrements accepted immediately
+        self.assertEqual(f.accept(500), 500)
+        self.assertEqual(f.accept(499), 499)
+        self.assertEqual(f.accept(495), 495)
+        # Isolated jump 495 -> 1 rejected; next valid read resumes
+        self.assertIsNone(f.accept(1))
+        self.assertEqual(f.accept(494), 494)
+        # Isolated upward glitch 2 -> 1 -> 2 rejected
+        f2 = OcrFilter()
+        self.assertEqual(f2.accept(2), 2)
+        self.assertEqual(f2.accept(1), 1)
+        self.assertIsNone(f2.accept(2))
+        self.assertEqual(f2.accept(1), 1)
+        # Real jump confirmed on 2 consecutive reads (e.g. after pause)
+        self.assertIsNone(f.accept(420))
+        self.assertEqual(f.accept(419), 419)
+        # Initial 0 requires 2 consecutive reads
+        f3 = OcrFilter()
+        self.assertIsNone(f3.accept(0))
+        self.assertEqual(f3.accept(0), 0)

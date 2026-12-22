@@ -100,3 +100,67 @@ class Search:
     def completed(self):
         self.rotations += 1
         return self.rotations >= self.limit
+
+
+class CompleteTracker:
+    """Detect service completion when the HUD disappears near zero remaining actions."""
+
+    def __init__(self, low_threshold=5, missing_after_one=2, missing_after_low=3):
+        self.low_threshold = low_threshold
+        self.missing_after_one = missing_after_one
+        self.missing_after_low = missing_after_low
+        self.saw_one = False
+        self.last_value = None
+        self.missing = 0
+
+    def update(self, value, has_frame, focused=True, dark=False):
+        if value is not None:
+            self.last_value = value
+            self.missing = 0
+            if value == 1:
+                self.saw_one = True
+            return value == 0
+        if not has_frame or not focused or dark:
+            return False
+        if self.saw_one:
+            self.missing += 1
+            return self.missing >= self.missing_after_one
+        if self.last_value is not None and self.last_value <= self.low_threshold:
+            self.missing += 1
+            return self.missing >= self.missing_after_low
+        return False
+
+
+class OcrFilter:
+    """Reject isolated OCR jumps (e.g., 500 -> 1 or 1 -> 2) unless confirmed on 2 consecutive reads."""
+
+    def __init__(self, max_step_down=10):
+        self.max_step_down = max_step_down
+        self.confirmed = None
+        self.pending = None
+
+    def accept(self, raw):
+        if raw is None:
+            self.pending = None
+            return None
+        if self.confirmed is None:
+            if raw > 0:
+                self.confirmed = raw
+                self.pending = None
+                return raw
+            if self.pending == raw:
+                self.confirmed = raw
+                self.pending = None
+                return raw
+            self.pending = raw
+            return None
+        if 0 <= self.confirmed - raw <= self.max_step_down:
+            self.confirmed = raw
+            self.pending = None
+            return raw
+        if self.pending is not None and abs(raw - self.pending) <= 2:
+            self.confirmed = raw
+            self.pending = None
+            return raw
+        self.pending = raw
+        return None
