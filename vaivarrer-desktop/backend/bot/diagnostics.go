@@ -18,7 +18,7 @@ import (
 	"vaivarrer-desktop/backend/paths"
 )
 
-var desktopVersion = "v1.2.1"
+var desktopVersion = "v1.2.2"
 
 func SetVersion(version string) { desktopVersion = version }
 

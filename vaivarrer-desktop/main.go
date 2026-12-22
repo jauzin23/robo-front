@@ -22,7 +22,7 @@ var assets embed.FS
 var appIcon []byte
 
 // Version é injetada em tempo de build via ldflags (-X main.Version=vX.Y.Z)
-var Version = "v1.2.1"
+var Version = "v1.2.2"
 
 func createAssetHandler(assets embed.FS) http.Handler {
 	subFS, err := fs.Sub(assets, "frontend/out")

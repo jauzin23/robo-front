@@ -35,3 +35,25 @@ class Safety(unittest.TestCase):
         search.reset()
         self.assertEqual(search.rotations,0)
         self.assertFalse(search.completed())
+
+    def test_dashboard_user_agent(self):
+        import threading
+        from unittest.mock import patch
+        import dashboard
+
+        seen = []
+        stop = threading.Event()
+        paused = threading.Event()
+
+        class FakeOpener:
+            def open(self, req, timeout=5):
+                seen.append(req.get_header("User-agent"))
+                stop.set()
+                resp = io.BytesIO(b'{"previewForMs":0}')
+                resp.status = 200
+                return resp
+
+        cfg = {"api_url": "https://vaivarrer.jauzin23.com", "session_id": "test", "access_token": "tok"}
+        with patch.object(dashboard.urllib.request, "build_opener", return_value=FakeOpener()):
+            dashboard.publish(cfg, None, {}, paused, stop)
+        self.assertEqual(seen, ["VaiVarrerBot/2.0"])

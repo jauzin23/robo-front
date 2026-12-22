@@ -89,12 +89,13 @@ def publish(config, hwnd, state, paused, shutdown):
 
     def send(path, data, mime, method):
         headers = {"Authorization": "Bearer " + config["access_token"],
-                   "Content-Type": mime, "X-Frame": str(time.monotonic_ns() // 1000000)}
+                   "Content-Type": mime, "X-Frame": str(time.monotonic_ns() // 1000000),
+                   "User-Agent": "VaiVarrerBot/2.0"}
         req = urllib.request.Request(url + path, data=data, method=method, headers=headers)
         started = time.monotonic()
         code = 0
         try:
-            with opener.open(req, timeout=2) as response:
+            with opener.open(req, timeout=5) as response:
                 code = response.status
                 return response.read(1024)
         except urllib.error.HTTPError as error:
