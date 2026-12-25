@@ -41,7 +41,7 @@ WORKDIR /app
 COPY vaivarrer-api/package*.json ./api/
 RUN cd api && npm install --omit=dev
 COPY vaivarrer-api/ ./api/
-COPY docker/diagnostics.sql docker/dashboard.sql docker/migrate.mjs ./api/
+COPY docker/session_summaries.sql docker/diagnostics.sql docker/dashboard.sql docker/migrate.mjs ./api/
 
 # ---- Admin ----
 COPY --from=admin-builder /build/admin/build ./admin

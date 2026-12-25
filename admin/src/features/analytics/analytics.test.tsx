@@ -545,10 +545,9 @@ describe("Analytics Page: Full Integration", () => {
     const statsSpy = vi
       .spyOn(apiModule, "getDashboardStats")
       .mockResolvedValue(sampleStats);
-    const sessoesSpy = vi.spyOn(apiModule, "listSessoes").mockResolvedValue({
-      rows: mockSessions,
-      total: mockSessions.length,
-    });
+    const sessoesSpy = vi
+      .spyOn(apiModule, "getAnalytics")
+      .mockResolvedValue({ days: [], hourly: [], users: [] });
 
     renderWithProviders(
       <Analytics

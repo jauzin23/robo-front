@@ -335,10 +335,12 @@ describe("SessaoDetail Page Component", () => {
   });
 
   it("renders page header, session summary, metrics card, and timeline", async () => {
-    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
-      sessao: mockActiveSessao,
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue({
+      ...mockActiveSessao,
+      total_eventos: mockEvents.length,
+    });
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
       events: mockEvents,
-      total: mockEvents.length,
       has_more: false,
     });
 
@@ -382,10 +384,12 @@ describe("SessaoDetail Page Component", () => {
   it("renders operational controls for active sessions and handles print and stop actions", async () => {
     const user = userEvent.setup();
 
-    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
-      sessao: mockActiveSessao,
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue({
+      ...mockActiveSessao,
+      total_eventos: mockEvents.length,
+    });
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
       events: mockEvents,
-      total: mockEvents.length,
       has_more: false,
     });
 
@@ -428,7 +432,10 @@ describe("SessaoDetail Page Component", () => {
       expect.any(AbortSignal),
     );
     expect(await screen.findByTestId("screenshot-modal")).toBeInTheDocument();
-    expect(screen.getByAltText("Captura de ecrã da sessão")).toHaveAttribute("src","blob:test-shot");
+    expect(screen.getByAltText("Captura de ecrã da sessão")).toHaveAttribute(
+      "src",
+      "blob:test-shot",
+    );
 
     // Close screenshot modal
     const closeBtn = screen.getByTestId("btn-close-screenshot");
@@ -445,10 +452,12 @@ describe("SessaoDetail Page Component", () => {
   });
 
   it("displays the API timeout once and immediately releases the detail button", async () => {
-    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
-      sessao: mockActiveSessao,
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue({
+      ...mockActiveSessao,
+      total_eventos: 0,
+    });
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
       events: [],
-      total: 0,
       has_more: false,
     });
     const request = vi
@@ -473,10 +482,12 @@ describe("SessaoDetail Page Component", () => {
   });
 
   it("aborts a pending request on leaving the detail without showing late errors", async () => {
-    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
-      sessao: mockActiveSessao,
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue({
+      ...mockActiveSessao,
+      total_eventos: 0,
+    });
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
       events: [],
-      total: 0,
       has_more: false,
     });
     let fail!: (error: Error) => void;
@@ -503,10 +514,12 @@ describe("SessaoDetail Page Component", () => {
   });
 
   it("does not render operational controls box when session is completed", async () => {
-    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
-      sessao: mockCompletedSessao,
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue({
+      ...mockCompletedSessao,
+      total_eventos: 0,
+    });
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
       events: [],
-      total: 0,
       has_more: false,
     });
 
@@ -524,9 +537,42 @@ describe("SessaoDetail Page Component", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps the summary visible when the timeline fails and retries it separately", async () => {
+    const summary = vi
+      .spyOn(apiModule, "getSessao")
+      .mockResolvedValue(mockActiveSessao);
+    const timeline = vi
+      .spyOn(apiModule, "getTimeline")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ events: mockEvents, has_more: false });
+    renderWithProviders(
+      <Routes>
+        <Route path="/sessoes/:id" element={<SessaoDetail />} />
+      </Routes>,
+      { initialEntries: ["/sessoes/sess-active-1"] },
+    );
+    expect(await screen.findByText("Sessão: GamerHero")).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByText("Tentar novamente"));
+    expect(await screen.findByTestId("mantine-timeline")).toBeInTheDocument();
+    expect(timeline).toHaveBeenCalledTimes(2);
+    expect(summary).toHaveBeenCalledTimes(1);
+  });
+  it("accepts nullable server and device fields in a PostgreSQL session", () => {
+    expect(
+      apiModule.SessaoSchema.parse({
+        ...mockActiveSessao,
+        hwid: null,
+        servidor: null,
+      }),
+    ).toMatchObject({ hwid: "", servidor: "" });
+  });
   it("renders error alert when session fetch fails", async () => {
-    vi.spyOn(apiModule, "getSessaoEvents").mockRejectedValue(
-      new Error("Session not found"),
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
+      events: [],
+      has_more: false,
+    });
+    vi.spyOn(apiModule, "getSessao").mockRejectedValue(
+      new apiModule.ApiError(404, "Session not found"),
     );
 
     renderWithProviders(
@@ -543,14 +589,11 @@ describe("SessaoDetail Page Component", () => {
 
   it("triggers manual refetch when clicking 'Atualizar'", async () => {
     const user = userEvent.setup();
-    const getEventsSpy = vi
-      .spyOn(apiModule, "getSessaoEvents")
-      .mockResolvedValue({
-        sessao: mockActiveSessao,
-        events: mockEvents,
-        total: mockEvents.length,
-        has_more: false,
-      });
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue(mockActiveSessao);
+    const getEventsSpy = vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
+      events: mockEvents,
+      has_more: false,
+    });
 
     renderWithProviders(
       <Routes>

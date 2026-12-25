@@ -28,6 +28,7 @@ export function SecurityBanner({ initialTotal }: SecurityBannerProps) {
   const total = data?.total ?? 0;
   const isClean = !isError && total === 0;
 
+  if (isError) return <Alert color="orange">Incidentes indisponíveis.</Alert>;
   if (isClean) {
     return (
       <Alert
@@ -63,7 +64,7 @@ export function SecurityBanner({ initialTotal }: SecurityBannerProps) {
           to="/auditoria"
           size="xs"
           fw={600}
-          c="warning.3"
+          c="orange.9"
           underline="always"
         >
           Ver registos de auditoria &rarr;

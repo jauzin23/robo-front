@@ -9,6 +9,7 @@ try {
   for (const [name, file] of [
     ["029_dashboard_v1", "dashboard"],
     ["030_diagnostics_v1", "diagnostics"],
+    ["031_session_summaries", "session_summaries"],
   ]) {
     const applied = await db.query("SELECT 1 FROM vv_migrations WHERE name=$1", [name]);
     if (applied.rowCount) continue;

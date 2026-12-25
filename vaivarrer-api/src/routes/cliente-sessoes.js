@@ -26,27 +26,10 @@ export function clienteSessoesRoutes({ db }) {
       const [rowsRes, countRes] = await Promise.all([
         db.query(
           `SELECT s.id, s.inicio_em, s.fim_em, s.hwid, s.servidor, s.configuracao,
-                  gs.logo_url AS servidor_logo_url,
-                  COALESCE(
-                    NULLIF(s.janela_processo, 'Desconhecida'),
-                    (SELECT se.meta->>'window' FROM session_events se WHERE se.session_id = s.id AND se.tipo = 'BOT_START' AND se.meta->>'window' IS NOT NULL AND se.meta->>'window' != '' LIMIT 1),
-                    'FiveM'
-                  ) AS janela_processo,
+                  gs.logo_url AS servidor_logo_url,s.janela_processo,
                   EXTRACT(EPOCH FROM COALESCE(s.fim_em, now()) - s.inicio_em)::int AS duracao_segundos,
-                  (
-                    SELECT COALESCE(
-                      (SELECT NULLIF((se.meta->>'actions_done')::int, 0) FROM session_events se WHERE se.session_id = s.id AND se.tipo IN ('GOAL_REACHED', 'BOT_STOP') AND se.meta->>'actions_done' IS NOT NULL ORDER BY se.ts DESC LIMIT 1),
-                      (
-                        SELECT GREATEST(
-                          0,
-                          (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts ASC LIMIT 1)
-                          -
-                          (SELECT (meta->>'remaining')::int FROM session_events WHERE session_id = s.id AND tipo = 'ACTIONS_UPDATE' ORDER BY ts DESC LIMIT 1)
-                        )
-                      )
-                    )
-                  ) AS acoes_recolhidas
-           FROM sessoes s
+                  s.acoes_recolhidas
+           FROM vv_sessions s
            LEFT JOIN LATERAL (
              SELECT logo_url FROM gta_servers
              WHERE LOWER(TRIM(name)) = LOWER(TRIM(s.servidor))
@@ -214,7 +197,7 @@ export function clienteSessoesRoutes({ db }) {
 
     try {
       const sessao = await db.query(
-        `SELECT id, id_utilizador, servidor, janela_processo, fim_em FROM sessoes WHERE id = $1 LIMIT 1`,
+        `SELECT id, id_utilizador, servidor, janela_processo, fim_em, details_expired_at FROM sessoes WHERE id = $1 LIMIT 1`,
         [sessionId],
       );
       if (sessao.rowCount === 0) {
@@ -224,6 +207,7 @@ export function clienteSessoesRoutes({ db }) {
         return res.status(403).json({ error: "proibido" });
       }
 
+      if(sessao.rows[0].details_expired_at)return res.status(410).json({error:"session_expired"});
       const tipoUpper = tipo.trim().toUpperCase();
 
       // Nível 2 de Defesa: Se a sessão já foi finalizada ou parada pelo Administrador
@@ -263,7 +247,7 @@ export function clienteSessoesRoutes({ db }) {
       );
 
       const winTitle = meta && typeof meta.window === "string" ? meta.window.trim() : "";
-      if (winTitle && winTitle !== "Desktop") {
+      if (winTitle && winTitle !== "Desktop" && [null,"","Desconhecida","FiveM"].includes(sessao.rows[0].janela_processo) && winTitle!==sessao.rows[0].janela_processo) {
         await db.query(
           `UPDATE sessoes 
            SET janela_processo = $1 
@@ -273,7 +257,7 @@ export function clienteSessoesRoutes({ db }) {
       }
 
       const srvName = meta && typeof meta.server === "string" ? meta.server.trim() : "";
-      if (srvName) {
+      if (srvName && [null,"","N/A"].includes(sessao.rows[0].servidor) && srvName!==sessao.rows[0].servidor) {
         await db.query(
           `UPDATE sessoes 
            SET servidor = $1 

@@ -15,7 +15,10 @@ export const licencaKeys = {
 export const LicencaSchema = z
   .object({
     id: z.string(),
-    nome_utilizador: z.string(),
+    nome_utilizador: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? "Anónimo"),
     discord_id: z.string().nullable().optional(),
     hwid: z.string().nullable().optional(),
     chave: z.string(),
@@ -64,8 +67,14 @@ export const UserSessaoSchema = z
     id: z.string(),
     inicio_em: z.string(),
     fim_em: z.string().nullable().optional(),
-    hwid: z.string().optional().default(""),
-    servidor: z.string().optional().default(""),
+    hwid: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    servidor: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
     janela_processo: z.string().optional(),
     duracao_segundos: z.number().optional().default(0),
     estado: z.union([z.literal("ativa"), z.literal("concluida"), z.string()]),

@@ -37,7 +37,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   deleteSessao,
-  getSessaoEvents,
+  getSessao,
+  ApiError,
   pararSessao,
   sessaoKeys,
   type Sessao,
@@ -50,7 +51,8 @@ import {
   formatSessionDuration,
   getSessionStatusBadge,
 } from "../features/sessoes/SessoesTable";
-import { SessionEventsTimeline } from "../features/sessoes/SessionEventsTimeline";
+import { useTimeline } from "../features/sessoes/useTimeline";
+import { Progress } from "../components/ui/progress";
 
 export function getSessionRefetchInterval(
   sessao?: Sessao | null,
@@ -63,22 +65,29 @@ export function getSessionRefetchInterval(
 
 export function SessaoDetail() {
   const { id } = useParams<{ id: string }>();
+  return <SessionView key={id} id={id ?? ""} />;
+}
+function SessionView({ id }: { id: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: sessaoKeys.events(id || ""),
-    queryFn: () => getSessaoEvents(id!),
+    queryKey: sessaoKeys.detail(id),
+    retry: false,
+    queryFn: ({ signal }) => getSessao(id, signal),
     enabled: Boolean(id),
     refetchInterval: (query) => {
-      return getSessionRefetchInterval(query.state.data?.sessao);
+      return getSessionRefetchInterval(query.state.data);
     },
   });
 
-  const sessao = data?.sessao;
-  const events = data?.events ?? [];
+  const sessao = data;
+  const timeline = useTimeline(
+    id,
+    sessao ? sessao.estado === "ativa" : undefined,
+  );
 
   // Stop mutation
   const stopMutation = useMutation({
@@ -153,17 +162,30 @@ export function SessaoDetail() {
     );
   }
 
-  if (error || !sessao) {
+  if (!sessao) {
+    const missing = error instanceof ApiError && error.status === 404;
     return (
       <Page title="Detalhes da Sessão">
         <Stack gap="md" p="md">
           <Alert
             color="danger"
-            title="Sessão não encontrada"
+            title={
+              missing
+                ? "Sessão não encontrada"
+                : "Não foi possível abrir a sessão"
+            }
             icon={<FontAwesomeIcon icon={faTriangleExclamation} />}
           >
-            Não foi possível carregar os dados da sessão solicitada. O registo
-            pode ter sido eliminado ou o identificador é inválido.
+            {missing
+              ? "O registo já não existe."
+              : error instanceof ApiError
+                ? error.message
+                : error?.name === "ZodError"
+                  ? "Resposta inválida do servidor."
+                  : "Verifica a ligação à API."}
+            <Button onClick={() => refetch()} size="xs" ml="sm">
+              Tentar novamente
+            </Button>
           </Alert>
 
           <Button
@@ -175,7 +197,7 @@ export function SessaoDetail() {
             leftSection={<FontAwesomeIcon icon={faArrowLeft} />}
             style={{ alignSelf: "flex-start" }}
           >
-            ← Voltar às Sessões
+            Voltar às Sessões
           </Button>
         </Stack>
       </Page>
@@ -229,7 +251,10 @@ export function SessaoDetail() {
         variant="default"
         size="xs"
         leftSection={<FontAwesomeIcon icon={faRotate} spin={isFetching} />}
-        onClick={() => refetch()}
+        onClick={() => {
+          void refetch();
+          void timeline.query.refetch();
+        }}
         disabled={isFetching}
         data-testid="btn-refresh-sessao"
       >
@@ -253,6 +278,31 @@ export function SessaoDetail() {
   return (
     <Page title={`Sessão: ${userDisplayName}`} actions={headerActions}>
       <Stack gap="lg" mt="xs">
+        {error && (
+          <Alert color="orange">
+            Atualização interrompida. A mostrar o último resumo recebido.
+          </Alert>
+        )}
+        {sessao.acoes_restantes != null && (
+          <div className="vv-progress">
+            <Progress
+              aria-label="Progresso da sessão"
+              value={
+                (100 * (sessao.acoes_recolhidas ?? 0)) /
+                Math.max(
+                  1,
+                  (sessao.acoes_recolhidas ?? 0) + sessao.acoes_restantes,
+                )
+              }
+            />
+            <b>
+              {(sessao.acoes_recolhidas ?? 0).toLocaleString("pt-PT")} /{" "}
+              {(
+                (sessao.acoes_recolhidas ?? 0) + sessao.acoes_restantes
+              ).toLocaleString("pt-PT")}
+            </b>
+          </div>
+        )}
         {/* Top Info Cards */}
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
           {/* Summary Card */}
@@ -446,7 +496,7 @@ export function SessaoDetail() {
                     withBorder
                     p="xs"
                     radius="sm"
-                    bg="rgba(14, 116, 144, 0.12)"
+                    bg="#f0efff"
                     data-testid="stat-cocos-recolhidos"
                   >
                     <Group gap={6} align="center">
@@ -540,7 +590,7 @@ export function SessaoDetail() {
                   withBorder
                   p="xs"
                   radius="sm"
-                  bg="rgba(0, 0, 0, 0.25)"
+                  bg="#f8faff"
                   mt="sm"
                   data-testid="operational-controls-box"
                 >
@@ -585,7 +635,7 @@ export function SessaoDetail() {
                                 Parar Apenas Agente
                               </Text>
                               <Text size="xs" c="dimmed">
-                                Termina o bot; mantém o jogo aberto
+                                Termina o bot e mantém o jogo aberto
                               </Text>
                             </div>
                           </Menu.Item>
@@ -622,7 +672,9 @@ export function SessaoDetail() {
               Linha Temporal de Eventos
             </Title>
             <Text size="xs" c="dimmed">
-              Total de eventos: {events.length}
+              {sessao.total_eventos != null
+                ? "Total de eventos: " + sessao.total_eventos
+                : "Nesta página: " + timeline.events.length}
             </Text>
           </Group>
 
@@ -635,11 +687,14 @@ export function SessaoDetail() {
                   : "Encerrada · " + sessao.terminal_reason}
             </Text>
           )}
-          <SessionEventsTimeline
-            events={events}
-            sessionStartTime={sessao.inicio_em}
-            loading={isLoading}
-          />
+          {sessao.details_expired_at ? (
+            <Alert>
+              Os detalhes expiraram após 30 dias. Resumo preservado ·{" "}
+              {sessao.erros} erros.
+            </Alert>
+          ) : (
+            timeline.render(sessao.inicio_em)
+          )}
         </Stack>
       </Stack>
 

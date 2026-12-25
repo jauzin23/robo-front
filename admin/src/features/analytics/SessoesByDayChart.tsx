@@ -86,28 +86,28 @@ export function SessoesByDayChart({
               </defs>
 
               <CartesianGrid
-                stroke="#2c2e33"
+                stroke="#e4e9f2"
                 strokeDasharray="3 3"
                 vertical={false}
               />
               <XAxis
                 dataKey="date"
-                stroke="#909296"
+                stroke="#60738c"
                 fontSize={11}
                 tickLine={false}
               />
               <YAxis
-                stroke="#909296"
+                stroke="#60738c"
                 fontSize={11}
                 tickLine={false}
                 allowDecimals={false}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#1a1b1e",
-                  borderColor: "#373a40",
+                  backgroundColor: "#fff",
+                  borderColor: "#e1e6f0",
                   borderRadius: 4,
-                  color: "#c1c2c5",
+                  color: "#182b49",
                   fontSize: 12,
                 }}
               />

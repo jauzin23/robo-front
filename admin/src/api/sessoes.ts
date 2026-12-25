@@ -33,12 +33,27 @@ export const SessaoSchema = z
     id: z.string(),
     inicio_em: z.string(),
     fim_em: z.string().nullable().optional(),
-    hwid: z.string().optional().default(""),
-    servidor: z.string().optional().default(""),
-    configuracao: SessionConfigSchema.nullable().optional(),
+    hwid: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    servidor: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    configuracao: SessionConfigSchema.nullish().catch(null),
+    details_expired_at: z.string().nullish(),
+    total_eventos: z.number().nullish(),
+    erros: z.number().nullish(),
     janela_processo: z.string().optional().default("FiveM"),
-    nome_utilizador: z.string().nullish().transform(value => value ?? ""),
-    utilizador_id: z.string().optional().default(""),
+    nome_utilizador: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? ""),
+    utilizador_id: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
     duracao_segundos: z.number().optional().default(0),
     terminal_reason: z.string().nullable().optional(),
     estado: z.union([z.literal("ativa"), z.literal("concluida"), z.string()]),
@@ -53,6 +68,7 @@ export const SessionEventSchema = z
   .object({
     id: z.string(),
     session_id: z.string(),
+    cursor: z.string().optional(),
     tipo: z.string(),
     ts: z.string(),
     received_at: z.string().nullable().optional(),
@@ -116,9 +132,45 @@ export async function listSessoes(
   };
 }
 
-export async function getSessao(id: string): Promise<Sessao> {
-  const data = await getSessaoEvents(id, { limit: 1 });
-  return data.sessao;
+export async function getSessao(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Sessao> {
+  return SessaoSchema.parse(
+    await api(
+      "/admin/sessoes/" + encodeURIComponent(id) + "/summary",
+      "GET",
+      undefined,
+      signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
+        : AbortSignal.timeout(12000),
+    ),
+  );
+}
+export type TimelinePage = { events: SessionEvent[]; has_more: boolean };
+export async function getTimeline(
+  id: string,
+  params: Record<string, string>,
+  signal: AbortSignal,
+): Promise<TimelinePage> {
+  const path =
+    "/admin/sessoes/" +
+    encodeURIComponent(id) +
+    "/timeline?" +
+    new URLSearchParams(params);
+  return SessionEventsResponseSchema.pick({
+    events: true,
+    has_more: true,
+  }).parse(
+    await api(
+      path,
+      "GET",
+      undefined,
+      signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
+        : AbortSignal.timeout(12000),
+    ),
+  );
 }
 
 export async function getSessaoEvents(

@@ -10,7 +10,9 @@ export const statsKeys = {
 };
 
 export const DashboardStatsSchema = z.object({
+  unavailable: z.array(z.string()).optional(),
   licencasTotal: z.number(),
+  licencasExpiram: z.number().optional(),
   licencasAtivas: z.number(),
   sessoesAtivas: z.number(),
   servidoresTotal: z.number(),
@@ -61,6 +63,12 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     }
 
     return {
+      unavailable: [
+        "activity",
+        ...(licSettled.status === "rejected" ? ["licenses"] : []),
+        ...(sessSettled.status === "rejected" ? ["sessions"] : []),
+        ...(srvSettled.status === "rejected" ? ["servers"] : []),
+      ],
       licencasTotal: lic.total ?? 0,
       licencasAtivas: lic.ativas ?? 0,
       sessoesAtivas: sessTotalAtivas ?? 0,
@@ -72,4 +80,36 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       tempoTotalSegundos: 0,
     };
   }
+}
+
+const AnalyticsSchema = z.object({
+  days: z.array(
+    z.object({
+      date: z.string(),
+      total: z.number(),
+      cocos: z.number(),
+      ativas: z.number(),
+      concluidas: z.number(),
+      falhadas: z.number(),
+      sessoes: z.number(),
+    }),
+  ),
+  hourly: z.array(
+    z.object({ hour: z.string(), count: z.number(), cocos: z.number() }),
+  ),
+  users: z.array(
+    z.object({
+      userId: z.string(),
+      username: z.string(),
+      cocos: z.number(),
+      sessionCount: z.number(),
+      totalDuration: z.number(),
+      avgCocos: z.number(),
+    }),
+  ),
+});
+export async function getAnalytics(period: string) {
+  return AnalyticsSchema.parse(
+    await api("/admin/stats/analytics?period=" + encodeURIComponent(period)),
+  );
 }

@@ -60,25 +60,29 @@ describe("App Layout & Navigation", () => {
       rows: [],
       total: 0,
     });
-    vi.spyOn(apiModule, "getSessaoEvents").mockResolvedValue({
-      sessao: {
-        id: "sess-123",
-        inicio_em: new Date().toISOString(),
-        fim_em: null,
-        hwid: "HWID-123",
-        servidor: "Cidade Alta",
-        janela_processo: "FiveM",
-        nome_utilizador: "joao",
-        utilizador_id: "u-1",
-        duracao_segundos: 60,
-        estado: "ativa",
-        tem_erro: false,
-        acoes_recolhidas: 10,
-        acoes_restantes: 5,
-      },
+    vi.spyOn(apiModule, "getTimeline").mockResolvedValue({
       events: [],
-      total: 0,
       has_more: false,
+    });
+    vi.spyOn(apiModule, "getSessao").mockResolvedValue({
+      id: "sess-123",
+      inicio_em: new Date().toISOString(),
+      fim_em: null,
+      hwid: "HWID-123",
+      servidor: "Cidade Alta",
+      janela_processo: "FiveM",
+      nome_utilizador: "joao",
+      utilizador_id: "u-1",
+      duracao_segundos: 60,
+      estado: "ativa",
+      tem_erro: false,
+      acoes_recolhidas: 10,
+      acoes_restantes: 5,
+    });
+    vi.spyOn(apiModule, "getAnalytics").mockResolvedValue({
+      days: [],
+      hourly: [],
+      users: [],
     });
     vi.spyOn(apiModule, "api").mockImplementation(async (path: string) => {
       if (path.includes("/health")) {
@@ -117,11 +121,15 @@ describe("App Layout & Navigation", () => {
     }
   });
 
-  it("renders the initial Dashboard route", () => {
+  it("renders the initial Dashboard route", async () => {
     renderApp("/");
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Painel de Controlo" },
+        { timeout: 4000 },
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("Sessões Ativas")).toBeInTheDocument();
   });
@@ -134,43 +142,47 @@ describe("App Layout & Navigation", () => {
     // Navegar para Sessões
     await user.click(within(nav).getByRole("link", { name: "Sessões" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Sessões/i }),
+      await screen.findByRole("heading", { level: 1, name: /Sessões/i }),
     ).toBeInTheDocument();
 
     // Navegar para Licenças
     await user.click(within(nav).getByRole("link", { name: "Licenças" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Licenças/i }),
+      await screen.findByRole("heading", { level: 1, name: /Licenças/i }),
     ).toBeInTheDocument();
 
     // Navegar para Servidores
     await user.click(within(nav).getByRole("link", { name: "Servidores" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Servidores/i }),
+      await screen.findByRole("heading", { level: 1, name: /Servidores/i }),
     ).toBeInTheDocument();
 
     // Navegar para Analytics
     await user.click(within(nav).getByRole("link", { name: "Analytics" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Analytics/i }),
+      await screen.findByRole("heading", { level: 1, name: /Analytics/i }),
     ).toBeInTheDocument();
 
     // Navegar para Auditoria
     await user.click(within(nav).getByRole("link", { name: "Auditoria" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Auditoria/i }),
+      await screen.findByRole("heading", { level: 1, name: /Auditoria/i }),
     ).toBeInTheDocument();
 
     // Navegar para Definições
     await user.click(within(nav).getByRole("link", { name: "Definições" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Definições/i }),
+      await screen.findByRole("heading", { level: 1, name: /Definições/i }),
     ).toBeInTheDocument();
 
     // Voltar ao Dashboard
     await user.click(within(nav).getByRole("link", { name: "Dashboard" }));
     expect(
-      screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Painel de Controlo" },
+        { timeout: 4000 },
+      ),
     ).toBeInTheDocument();
   }, 15000);
 
@@ -189,17 +201,21 @@ describe("App Layout & Navigation", () => {
   });
 
   describe("Direct Route Rendering (all 8 routes & fallback)", () => {
-    it("renders route / (Dashboard)", () => {
+    it("renders route / (Dashboard)", async () => {
       renderApp("/");
       expect(
-        screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
+        await screen.findByRole(
+          "heading",
+          { level: 1, name: "Painel de Controlo" },
+          { timeout: 4000 },
+        ),
       ).toBeInTheDocument();
     });
 
-    it("renders route /sessoes", () => {
+    it("renders route /sessoes", async () => {
       renderApp("/sessoes");
       expect(
-        screen.getByRole("heading", { level: 1, name: /Sessões/i }),
+        await screen.findByRole("heading", { level: 1, name: /Sessões/i }),
       ).toBeInTheDocument();
     });
 
@@ -210,45 +226,49 @@ describe("App Layout & Navigation", () => {
       ).toBeInTheDocument();
     });
 
-    it("renders route /licencas", () => {
+    it("renders route /licencas", async () => {
       renderApp("/licencas");
       expect(
-        screen.getByRole("heading", { level: 1, name: /Licenças/i }),
+        await screen.findByRole("heading", { level: 1, name: /Licenças/i }),
       ).toBeInTheDocument();
     });
 
-    it("renders route /servidores", () => {
+    it("renders route /servidores", async () => {
       renderApp("/servidores");
       expect(
-        screen.getByRole("heading", { level: 1, name: /Servidores/i }),
+        await screen.findByRole("heading", { level: 1, name: /Servidores/i }),
       ).toBeInTheDocument();
     });
 
-    it("renders route /analytics", () => {
+    it("renders route /analytics", async () => {
       renderApp("/analytics");
       expect(
-        screen.getByRole("heading", { level: 1, name: /Analytics/i }),
+        await screen.findByRole("heading", { level: 1, name: /Analytics/i }),
       ).toBeInTheDocument();
     });
 
-    it("renders route /auditoria", () => {
+    it("renders route /auditoria", async () => {
       renderApp("/auditoria");
       expect(
-        screen.getByRole("heading", { level: 1, name: /Auditoria/i }),
+        await screen.findByRole("heading", { level: 1, name: /Auditoria/i }),
       ).toBeInTheDocument();
     });
 
-    it("renders route /definicoes", () => {
+    it("renders route /definicoes", async () => {
       renderApp("/definicoes");
       expect(
-        screen.getByRole("heading", { level: 1, name: /Definições/i }),
+        await screen.findByRole("heading", { level: 1, name: /Definições/i }),
       ).toBeInTheDocument();
     });
 
-    it("redirects unknown routes (*) to / (Dashboard)", () => {
+    it("redirects unknown routes (*) to / (Dashboard)", async () => {
       renderApp("/rota-que-nao-existe-404");
       expect(
-        screen.getByRole("heading", { level: 1, name: "Painel de Controlo" }),
+        await screen.findByRole(
+          "heading",
+          { level: 1, name: "Painel de Controlo" },
+          { timeout: 4000 },
+        ),
       ).toBeInTheDocument();
     });
   });

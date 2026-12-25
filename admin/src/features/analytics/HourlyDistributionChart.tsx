@@ -91,29 +91,29 @@ export function HourlyDistributionChart({
               margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
             >
               <CartesianGrid
-                stroke="#2c2e33"
+                stroke="#e4e9f2"
                 strokeDasharray="3 3"
                 vertical={false}
               />
               <XAxis
                 dataKey="hour"
-                stroke="#909296"
+                stroke="#60738c"
                 fontSize={10}
                 tickLine={false}
                 interval={1}
               />
               <YAxis
-                stroke="#909296"
+                stroke="#60738c"
                 fontSize={11}
                 tickLine={false}
                 allowDecimals={false}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#1a1b1e",
-                  borderColor: "#373a40",
+                  backgroundColor: "#fff",
+                  borderColor: "#e1e6f0",
                   borderRadius: 4,
-                  color: "#c1c2c5",
+                  color: "#182b49",
                   fontSize: 12,
                 }}
               />
@@ -126,7 +126,7 @@ export function HourlyDistributionChart({
               <Bar
                 dataKey="count"
                 name="Sessões Iniciadas"
-                fill="#22d3ee"
+                fill="#635bff"
                 radius={[4, 4, 0, 0]}
               />
               <Bar

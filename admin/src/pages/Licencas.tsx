@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useLocation } from "react-router";
+import { useEffect, useState } from "react";
 import { Button } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -37,6 +38,12 @@ export function Licencas() {
   const [deleteLicencaTarget, setDeleteLicencaTarget] =
     useState<Licenca | null>(null);
 
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.licenseId)
+      setSelectedLicencaId(location.state.licenseId);
+    if (location.state?.create) setCreateModalOpened(true);
+  }, [location]);
   // Revoke Mutation
   const revokeMutation = useMutation({
     mutationFn: (id: string) => revokeLicenca(id),

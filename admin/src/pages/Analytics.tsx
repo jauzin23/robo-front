@@ -20,11 +20,10 @@ import {
   faGauge,
   faRotate,
 } from "@fortawesome/free-solid-svg-icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   getDashboardStats,
-  listSessoes,
-  sessaoKeys,
+  getAnalytics,
   statsKeys,
   type DashboardStats,
   type Sessao,
@@ -122,7 +121,6 @@ export function Analytics({
   initialSessions,
   referenceDate,
 }: AnalyticsProps) {
-  const queryClient = useQueryClient();
   const [period, setPeriod] = useState<"24h" | "7d" | "30d">(initialPeriod);
 
   const {
@@ -138,16 +136,15 @@ export function Analytics({
   });
 
   const {
-    data: sessoesData,
+    data: report,
+    isError: reportError,
     isLoading: isSessoesLoading,
     isFetching: isSessoesFetching,
     refetch: refetchSessoes,
   } = useQuery({
-    queryKey: sessaoKeys.list({ limit: 1000 }),
-    queryFn: () => listSessoes({ limit: 1000 }),
-    initialData: initialSessions
-      ? { rows: initialSessions, total: initialSessions.length }
-      : undefined,
+    queryKey: ["analytics", period],
+    queryFn: () => getAnalytics(period),
+    enabled: !initialSessions,
     refetchInterval: 30000,
   });
 
@@ -155,23 +152,31 @@ export function Analytics({
   const isLoading = isStatsLoading || isSessoesLoading;
 
   const handleRefresh = async () => {
-    await Promise.all([
-      refetchStats(),
-      refetchSessoes(),
-      queryClient.invalidateQueries({ queryKey: sessaoKeys.all }),
-      queryClient.invalidateQueries({ queryKey: statsKeys.all }),
-    ]);
+    await Promise.all([refetchStats(), refetchSessoes()]);
   };
 
-  const allSessions = sessoesData?.rows ?? [];
+  const allSessions = initialSessions ?? [];
 
   const filteredSessions = useMemo(() => {
     return filterSessionsByPeriod(allSessions, period, referenceDate);
   }, [allSessions, period, referenceDate]);
 
   const kpis = useMemo(() => {
+    if (report) {
+      const total = report.days.reduce((n, d) => n + d.total, 0);
+      const failures = report.days.reduce((n, d) => n + d.falhadas, 0);
+      const cocos = report.days.reduce((n, d) => n + d.cocos, 0);
+      return {
+        totalCocos: stats?.cocosTotais ?? 0,
+        cocosNoPeriodo: cocos,
+        mediaPorSessao: total ? Math.round((cocos / total) * 10) / 10 : 0,
+        taxaSucesso: total
+          ? Math.round(((total - failures) / total) * 1000) / 10
+          : 100,
+      };
+    }
     return calculateAnalyticsKPIs(filteredSessions, stats?.cocosTotais);
-  }, [filteredSessions, stats?.cocosTotais]);
+  }, [report, filteredSessions, stats?.cocosTotais]);
 
   const cocosTrendData = useMemo(() => {
     return aggregateCocosByDay(filteredSessions);
@@ -222,81 +227,93 @@ export function Analytics({
   return (
     <Page title="Analytics e Métricas de Produção" actions={headerActions}>
       <Stack gap="md">
-        {/* Top 4 KPI Cards */}
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
-          <KpiCard
-            title="Total de Cócós"
-            value={kpis.totalCocos.toLocaleString("pt-PT")}
-            description="Recolhidos historicamente no sistema"
-            icon={faBroom}
-            color="teal"
-            loading={isLoading}
-            testId="stat-kpi-total-cocos"
-          />
-          <KpiCard
-            title={`Cócós no Período (${periodLabel})`}
-            value={kpis.cocosNoPeriodo.toLocaleString("pt-PT")}
-            description="Recolha acumulada no intervalo selecionado"
-            icon={faCalendarWeek}
-            color="brand"
-            loading={isLoading}
-            testId="stat-kpi-cocos-periodo"
-          />
-          <KpiCard
-            title="Média por Sessão"
-            value={kpis.mediaPorSessao.toLocaleString("pt-PT")}
-            description="Cócós médios recolhidos por execução"
-            icon={faGauge}
-            color="grape"
-            loading={isLoading}
-            testId="stat-kpi-media-sessao"
-          />
-          <KpiCard
-            title="Taxa de Sucesso"
-            value={`${kpis.taxaSucesso}%`}
-            description="Sessões concluídas sem registo de erro"
-            icon={faCircleCheck}
-            color="green"
-            loading={isLoading}
-            testId="stat-kpi-taxa-sucesso"
-          />
-        </SimpleGrid>
+        {reportError && (
+          <div role="alert">
+            Não foi possível atualizar as métricas deste período.
+          </div>
+        )}
+        {(!reportError || report || initialSessions) && (
+          <>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
+              <KpiCard
+                title="Total de Cócós"
+                value={
+                  !stats || stats.unavailable?.includes("activity")
+                    ? "—"
+                    : kpis.totalCocos.toLocaleString("pt-PT")
+                }
+                description="Recolhidos historicamente no sistema"
+                icon={faBroom}
+                color="teal"
+                loading={isLoading}
+                testId="stat-kpi-total-cocos"
+              />
+              <KpiCard
+                title={`Cócós no Período (${periodLabel})`}
+                value={kpis.cocosNoPeriodo.toLocaleString("pt-PT")}
+                description="Recolha acumulada no intervalo selecionado"
+                icon={faCalendarWeek}
+                color="brand"
+                loading={isLoading}
+                testId="stat-kpi-cocos-periodo"
+              />
+              <KpiCard
+                title="Média por Sessão"
+                value={kpis.mediaPorSessao.toLocaleString("pt-PT")}
+                description="Cócós médios recolhidos por execução"
+                icon={faGauge}
+                color="grape"
+                loading={isLoading}
+                testId="stat-kpi-media-sessao"
+              />
+              <KpiCard
+                title="Taxa de Sucesso"
+                value={`${kpis.taxaSucesso}%`}
+                description="Sessões concluídas sem registo de erro"
+                icon={faCircleCheck}
+                color="green"
+                loading={isLoading}
+                testId="stat-kpi-taxa-sucesso"
+              />
+            </SimpleGrid>
 
-        {/* Charts Row 1: Tendência e Distribuição Horária */}
-        <Grid gap="md">
-          <Grid.Col span={{ base: 12, lg: 8 }}>
-            <CocosTrendChart
-              data={cocosTrendData}
-              loading={isLoading}
-              title={`Tendência de Recolha (${periodLabel})`}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, lg: 4 }}>
-            <HourlyDistributionChart
-              data={hourlyData}
-              loading={isLoading}
-              title="Distribuição Horária (24h)"
-            />
-          </Grid.Col>
-        </Grid>
+            {/* Charts Row 1: Tendência e Distribuição Horária */}
+            <Grid gap="md">
+              <Grid.Col span={{ base: 12, lg: 8 }}>
+                <CocosTrendChart
+                  data={report?.days ?? cocosTrendData}
+                  loading={isLoading}
+                  title={`Tendência de Recolha (${periodLabel})`}
+                />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, lg: 4 }}>
+                <HourlyDistributionChart
+                  data={report?.hourly ?? hourlyData}
+                  loading={isLoading}
+                  title="Distribuição Horária (24h)"
+                />
+              </Grid.Col>
+            </Grid>
 
-        {/* Charts Row 2: Evolução de Sessões e Leaderboard Top Users */}
-        <Grid gap="md">
-          <Grid.Col span={{ base: 12, lg: 5 }}>
-            <SessoesByDayChart
-              data={sessoesStatusData}
-              loading={isLoading}
-              title={`Estado das Sessões (${periodLabel})`}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, lg: 7 }}>
-            <TopUsersTable
-              users={topUsers}
-              loading={isLoading}
-              title={`Top Utilizadores (${periodLabel})`}
-            />
-          </Grid.Col>
-        </Grid>
+            {/* Charts Row 2: Evolução de Sessões e Leaderboard Top Users */}
+            <Grid gap="md">
+              <Grid.Col span={{ base: 12, lg: 5 }}>
+                <SessoesByDayChart
+                  data={report?.days ?? sessoesStatusData}
+                  loading={isLoading}
+                  title={`Estado das Sessões (${periodLabel})`}
+                />
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, lg: 7 }}>
+                <TopUsersTable
+                  users={report?.users ?? topUsers}
+                  loading={isLoading}
+                  title={`Top Utilizadores (${periodLabel})`}
+                />
+              </Grid.Col>
+            </Grid>
+          </>
+        )}
       </Stack>
     </Page>
   );

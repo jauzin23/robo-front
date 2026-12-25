@@ -145,10 +145,16 @@ export function StatsCards({ stats, loading }: StatsCardsProps) {
   const tempoTotalVal = formatDuration(stats?.tempoTotalSegundos);
 
   return (
-    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+    <SimpleGrid
+      cols={{ base: 2, sm: 3, xl: 6 }}
+      spacing="sm"
+      className="vv-stats"
+    >
       <StatCard
         title="Sessões Ativas"
-        value={sessoesAtivasVal}
+        value={
+          stats?.unavailable?.includes("sessions") ? "—" : sessoesAtivasVal
+        }
         description="Bots em execução agora"
         icon={faPlay}
         color="brand"
@@ -157,7 +163,7 @@ export function StatsCards({ stats, loading }: StatsCardsProps) {
       />
       <StatCard
         title="Licenças Ativas"
-        value={licencasVal}
+        value={stats?.unavailable?.includes("licenses") ? "—" : licencasVal}
         description="Em utilização vs total"
         icon={faKey}
         color="info"
@@ -166,8 +172,8 @@ export function StatsCards({ stats, loading }: StatsCardsProps) {
       />
       <StatCard
         title="Total de Cócós Apanhados"
-        value={cocosTotaisVal}
-        description="Lifetime apanhados"
+        value={stats?.unavailable?.includes("activity") ? "—" : cocosTotaisVal}
+        description="Desde o início"
         icon={faBroom}
         color="success"
         loading={loading}
@@ -175,7 +181,7 @@ export function StatsCards({ stats, loading }: StatsCardsProps) {
       />
       <StatCard
         title="Cócós esta Semana"
-        value={cocosSemanaVal}
+        value={stats?.unavailable?.includes("activity") ? "—" : cocosSemanaVal}
         description="Últimos 7 dias"
         icon={faCalendarWeek}
         color="warning"
@@ -184,7 +190,7 @@ export function StatsCards({ stats, loading }: StatsCardsProps) {
       />
       <StatCard
         title="Média por Sessão"
-        value={mediaCocosVal}
+        value={stats?.unavailable?.includes("activity") ? "—" : mediaCocosVal}
         description="Cócós recolhidos por bot"
         icon={faGauge}
         color="brand"
@@ -193,7 +199,7 @@ export function StatsCards({ stats, loading }: StatsCardsProps) {
       />
       <StatCard
         title="Tempo Total de Execução"
-        value={tempoTotalVal}
+        value={stats?.unavailable?.includes("activity") ? "—" : tempoTotalVal}
         description="Execução acumulada"
         icon={faClock}
         color="secondary"

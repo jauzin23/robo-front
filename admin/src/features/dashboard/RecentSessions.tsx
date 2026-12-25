@@ -1,3 +1,4 @@
+import { Button as OpenButton } from "../../components/ui/button";
 import { Badge, Button, Group, Paper, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -53,7 +54,7 @@ export interface RecentSessionsProps {
 export function RecentSessions({ initialData }: RecentSessionsProps) {
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: sessaoKeys.list({ limit: 6 }),
     queryFn: () => listSessoes({ limit: 6 }),
     refetchInterval: 15000,
@@ -115,7 +116,7 @@ export function RecentSessions({ initialData }: RecentSessionsProps) {
       id: "cocos",
       header: "Cócós Recolhidos",
       render: (item) => (
-        <Text size="sm" fw={700} c="brand.3">
+        <Text size="sm" fw={700} c="brand.7">
           {(item.acoes_recolhidas ?? 0).toLocaleString("pt-PT")}
         </Text>
       ),
@@ -130,6 +131,9 @@ export function RecentSessions({ initialData }: RecentSessionsProps) {
       header: "Ações",
       render: (item) => (
         <Group gap="xs" wrap="nowrap">
+          <OpenButton variant="link" size="sm" asChild>
+            <Link to={"/sessoes/" + item.id}>Abrir →</Link>
+          </OpenButton>
           {item.estado === "ativa" && (
             <Button
               size="xs"
@@ -183,7 +187,11 @@ export function RecentSessions({ initialData }: RecentSessionsProps) {
         data={sessions}
         columns={columns}
         loading={isLoading}
-        emptyMessage="Sem sessões registadas recentemente."
+        emptyMessage={
+          isError
+            ? "Não foi possível carregar as sessões."
+            : "Sem sessões registadas recentemente."
+        }
         ariaLabel="Tabela das últimas sessões"
       />
     </Paper>

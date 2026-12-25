@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Avatar,
@@ -152,8 +153,8 @@ export const ALL_COLUMNS: ColumnDefinition[] = [
   { id: "servidor", label: "Servidor", defaultVisible: true },
   { id: "inicio_em", label: "Início", defaultVisible: true },
   { id: "duracao", label: "Duração", defaultVisible: true },
-  { id: "hwid", label: "HWID / Janela", defaultVisible: true },
-  { id: "configuracao", label: "Meta & Ação", defaultVisible: true },
+  { id: "hwid", label: "HWID / Janela", defaultVisible: false },
+  { id: "configuracao", label: "Meta & Ação", defaultVisible: false },
   { id: "acoes_recolhidas", label: "Cócós / Ações", defaultVisible: true },
   { id: "estado", label: "Estado", defaultVisible: true },
   { id: "acoes", label: "Ações", defaultVisible: true },
@@ -187,7 +188,7 @@ export function SessoesTable({ initialAtivasOnly = false }: SessoesTableProps) {
     setPageIndex(0);
   }, [debouncedSearch, ativasOnly]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: sessaoKeys.list({
       limit: pageSize,
       offset: pageIndex * pageSize,
@@ -344,7 +345,9 @@ export function SessoesTable({ initialAtivasOnly = false }: SessoesTableProps) {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {item.nome_utilizador || "Anónimo"}
+                  <Link className="vv-name" to={"/sessoes/" + item.id}>
+                    {item.nome_utilizador || "Anónimo"}
+                  </Link>
                 </Text>
                 {item.utilizador_id && (
                   <Text size="xs" c="dimmed" ff="monospace">
@@ -592,12 +595,18 @@ export function SessoesTable({ initialAtivasOnly = false }: SessoesTableProps) {
               onClick={() => setClearModalOpen(true)}
               data-testid="btn-limpar-concluidas"
             >
-              Limpar Concluídas
+              Apagar concluídas
             </Button>
           </Group>
         </Group>
 
         {/* DataTable */}
+        {isError && (
+          <div role="alert">
+            Falha ao carregar as sessões.{" "}
+            <Button onClick={() => refetch()}>Tentar novamente</Button>
+          </div>
+        )}
         <DataTable
           data={sessions}
           columns={activeColumns}
@@ -626,16 +635,16 @@ export function SessoesTable({ initialAtivasOnly = false }: SessoesTableProps) {
       <Modal
         opened={clearModalOpen}
         onClose={() => setClearModalOpen(false)}
-        title="Limpar Sessões Concluídas"
+        title="Apagar sessões concluídas"
         size="sm"
         centered
         data-testid="modal-clear-concluidas"
       >
         <Stack gap="md">
           <Text size="sm">
-            Tem a certeza que deseja eliminar todas as sessões com estado
-            concluído? Esta ação é irreversível e removerá todos os registos
-            históricos de sessões terminadas.
+            Esta ação apaga permanentemente todas as sessões terminadas,
+            incluindo os resumos e as estatísticas. A limpeza automática de
+            detalhes após 30 dias preserva esses dados.
           </Text>
 
           <Group justify="flex-end" gap="xs">

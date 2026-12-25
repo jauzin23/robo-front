@@ -1,3 +1,4 @@
+import { SystemStatus } from "../components/SystemStatus";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -276,14 +277,16 @@ export function Definicoes() {
             <Divider />
 
             {/* Current Active URL Display */}
-            <Paper p="sm" withBorder bg="dark.7" radius="sm">
+            <Paper p="sm" withBorder bg="gray.0" radius="sm">
               <Group justify="space-between" wrap="wrap">
                 <div>
                   <Text size="xs" c="dimmed" fw={600} tt="uppercase">
                     URL Ativa da API em Utilização:
                   </Text>
                   <Group gap="xs" mt={4}>
-                    <Code style={{ fontWeight: 700 }}>{currentUrl || "(proxy reverso relativo / mesma origem)"}</Code>
+                    <Code style={{ fontWeight: 700 }}>
+                      {currentUrl || "(proxy reverso relativo / mesma origem)"}
+                    </Code>
                     {hasCustomUrl ? (
                       <Badge size="xs" color="warning" variant="dot">
                         Personalizada (localStorage)
@@ -361,7 +364,7 @@ export function Definicoes() {
           </Stack>
         </Card>
 
-        {/* Card 2: Limpar Cache */}
+        <SystemStatus />
         <Card withBorder radius="md" p="lg">
           <Group justify="space-between" align="center" wrap="wrap" gap="md">
             <div>

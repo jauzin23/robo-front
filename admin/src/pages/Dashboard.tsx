@@ -1,4 +1,4 @@
-import { Button, Grid, Group, Stack } from "@mantine/core";
+import { Button, Group, Stack } from "@mantine/core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus, faRotate } from "@fortawesome/free-solid-svg-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,6 +56,7 @@ export function Dashboard() {
       <Button
         component={Link}
         to="/licencas"
+        state={{ create: true }}
         size="xs"
         variant="filled"
         color="brand"
@@ -69,17 +70,27 @@ export function Dashboard() {
   return (
     <Page title="Painel de Controlo" actions={headerActions}>
       <Stack gap="md">
-        <SecurityBanner />
+        {stats?.unavailable?.length ? (
+          <div role="alert">
+            Algumas métricas estão indisponíveis. Os valores em falta aparecem
+            como —.
+          </div>
+        ) : null}
         <StatsCards stats={stats} loading={isLoading} />
-        <ActivityChart />
-        <Grid gap="md">
-          <Grid.Col span={{ base: 12, lg: 8 }}>
-            <RecentSessions />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, lg: 4 }}>
+        <div className="vv-overview">
+          <ActivityChart />
+          <aside>
+            {stats?.licencasExpiram ? (
+              <Link className="vv-expiry" to="/licencas">
+                {stats.licencasExpiram} licença(s) a expirar nos próximos 7 dias
+                →
+              </Link>
+            ) : null}
+            <SecurityBanner />
             <ServersPanel />
-          </Grid.Col>
-        </Grid>
+          </aside>
+        </div>
+        <RecentSessions />
       </Stack>
     </Page>
   );

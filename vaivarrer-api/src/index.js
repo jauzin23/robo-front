@@ -1,3 +1,4 @@
+import { startSessionMaintenance } from "./lib/sessionMaintenance.js";
 import "dotenv/config";
 import { buildServer } from "./server.js";
 import { getEnv } from "./env.js";
@@ -9,6 +10,7 @@ async function start() {
     const env = getEnv();
     const { app, db } = buildServer();
     
+    startSessionMaintenance(db);
     // Initialize Discord Bot
     await initBot(db);
 

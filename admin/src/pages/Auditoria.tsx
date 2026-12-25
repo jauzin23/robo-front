@@ -439,7 +439,7 @@ export function Auditoria() {
               const formatted = formatDetailsContent(item.detalhes);
 
               return (
-                <Paper p="sm" withBorder bg="dark.7" m="xs" radius="sm">
+                <Paper p="sm" withBorder bg="gray.0" m="xs" radius="sm">
                   <Group justify="space-between" mb="xs">
                     <Group gap="xs">
                       <Text size="xs" fw={700} c="dimmed">

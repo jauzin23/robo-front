@@ -173,12 +173,14 @@ export function parseEventMeta(meta: unknown): Record<string, unknown> | null {
 export type EventFilterType = "all" | "actions" | "targets" | "errors";
 
 export interface SessionEventsTimelineProps {
+  remote?: boolean;
   events: SessionEvent[];
   sessionStartTime?: string | null;
   loading?: boolean;
 }
 
 export function SessionEventsTimeline({
+  remote,
   events,
   sessionStartTime,
   loading = false,
@@ -251,7 +253,7 @@ export function SessionEventsTimeline({
   const current = Math.max(0, Math.min(page, pages - 1));
   const end = filteredEvents.length - current * pageSize;
   const visible = filteredEvents.slice(Math.max(0, end - pageSize), end);
-  const phases = visible.map(event => getEventCategory(event.tipo));
+  const phases = visible.map((event) => getEventCategory(event.tipo));
 
   return (
     <Paper
@@ -261,104 +263,122 @@ export function SessionEventsTimeline({
       data-testid="session-events-timeline-card"
     >
       <Stack gap="md">
-        {/* Filter Pills and Search Toolbar */}
-        <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-          <Group gap="xs" wrap="wrap" data-testid="timeline-filter-pills">
-            <Button
-              size="xs"
-              radius="xl"
-              variant={filter === "all" ? "filled" : "outline"}
-              color={filter === "all" ? "brand" : "secondary"}
-              onClick={() => setFilter("all")}
-              data-testid="filter-pill-all"
-            >
-              Todos
-              <Badge
+        {!remote && (
+          <Group justify="space-between" align="center" wrap="wrap" gap="sm">
+            <Group gap="xs" wrap="wrap" data-testid="timeline-filter-pills">
+              <Button
                 size="xs"
-                variant="light"
+                radius="xl"
+                variant={filter === "all" ? "filled" : "outline"}
                 color={filter === "all" ? "brand" : "secondary"}
-                ml={6}
+                onClick={() => setFilter("all")}
+                data-testid="filter-pill-all"
               >
-                {counts.all}
-              </Badge>
-            </Button>
+                Todos
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={filter === "all" ? "brand" : "secondary"}
+                  ml={6}
+                >
+                  {counts.all}
+                </Badge>
+              </Button>
 
-            <Button
-              size="xs"
-              radius="xl"
-              variant={filter === "actions" ? "filled" : "outline"}
-              color={filter === "actions" ? "teal" : "secondary"}
-              onClick={() => setFilter("actions")}
-              data-testid="filter-pill-actions"
-            >
-              Ações & Cócós
-              <Badge
+              <Button
                 size="xs"
-                variant="light"
+                radius="xl"
+                variant={filter === "actions" ? "filled" : "outline"}
                 color={filter === "actions" ? "teal" : "secondary"}
-                ml={6}
+                onClick={() => setFilter("actions")}
+                data-testid="filter-pill-actions"
               >
-                {counts.actions}
-              </Badge>
-            </Button>
+                Ações & Cócós
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={filter === "actions" ? "teal" : "secondary"}
+                  ml={6}
+                >
+                  {counts.actions}
+                </Badge>
+              </Button>
 
-            <Button
-              size="xs"
-              radius="xl"
-              variant={filter === "targets" ? "filled" : "outline"}
-              color={filter === "targets" ? "cyan" : "secondary"}
-              onClick={() => setFilter("targets")}
-              data-testid="filter-pill-targets"
-            >
-              Alvos
-              <Badge
+              <Button
                 size="xs"
-                variant="light"
+                radius="xl"
+                variant={filter === "targets" ? "filled" : "outline"}
                 color={filter === "targets" ? "cyan" : "secondary"}
-                ml={6}
+                onClick={() => setFilter("targets")}
+                data-testid="filter-pill-targets"
               >
-                {counts.targets}
-              </Badge>
-            </Button>
+                Alvos
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={filter === "targets" ? "cyan" : "secondary"}
+                  ml={6}
+                >
+                  {counts.targets}
+                </Badge>
+              </Button>
 
-            <Button
-              size="xs"
-              radius="xl"
-              variant={filter === "errors" ? "filled" : "outline"}
-              color={filter === "errors" ? "danger" : "secondary"}
-              onClick={() => setFilter("errors")}
-              data-testid="filter-pill-errors"
-            >
-              Erros
-              <Badge
+              <Button
                 size="xs"
-                variant="light"
+                radius="xl"
+                variant={filter === "errors" ? "filled" : "outline"}
                 color={filter === "errors" ? "danger" : "secondary"}
-                ml={6}
+                onClick={() => setFilter("errors")}
+                data-testid="filter-pill-errors"
               >
-                {counts.errors}
-              </Badge>
-            </Button>
-          </Group>
+                Erros
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={filter === "errors" ? "danger" : "secondary"}
+                  ml={6}
+                >
+                  {counts.errors}
+                </Badge>
+              </Button>
+            </Group>
 
-          <TextInput
-            placeholder="Filtrar eventos..."
-            size="xs"
-            leftSection={<FontAwesomeIcon icon={faSearch} />}
-            value={search}
-            onChange={(e) => { setPage(0); setSearch(e.currentTarget.value); }}
-            style={{ maxWidth: 260 }}
-            data-testid="input-search-events"
-          />
-        </Group>
+            <TextInput
+              placeholder="Filtrar eventos..."
+              size="xs"
+              leftSection={<FontAwesomeIcon icon={faSearch} />}
+              value={search}
+              onChange={(e) => {
+                setPage(0);
+                setSearch(e.currentTarget.value);
+              }}
+              style={{ maxWidth: 260 }}
+              data-testid="input-search-events"
+            />
+          </Group>
+        )}
 
         {pages > 1 && (
           <Group justify="space-between">
-            <Button size="xs" variant="subtle" disabled={current + 1 >= pages}
-              onClick={() => setPage(current + 1)}>Anteriores</Button>
-            <Text size="xs">{end - visible.length + 1}–{end} de {filteredEvents.length}</Text>
-            <Button size="xs" variant="subtle" disabled={current === 0}
-              onClick={() => setPage(current - 1)}>Recentes</Button>
+            <Button
+              size="xs"
+              variant="subtle"
+              disabled={current + 1 >= pages}
+              onClick={() => setPage(current + 1)}
+            >
+              Anteriores
+            </Button>
+            <Text size="xs">
+              {end - visible.length + 1}–{end} de {filteredEvents.length}
+            </Text>
+            <Button
+              size="xs"
+              variant="subtle"
+              disabled={current === 0}
+              onClick={() => setPage(current - 1)}
+            >
+              Recentes
+            </Button>
           </Group>
         )}
         {/* Timeline Content */}
@@ -420,7 +440,9 @@ export function SessionEventsTimeline({
                     <Group justify="space-between" align="center" wrap="wrap">
                       <Group gap="xs" align="center">
                         {phases[index] !== phases[index - 1] && (
-                          <Text fw={600} size="sm">{config.label}</Text>
+                          <Text fw={600} size="sm">
+                            {config.label}
+                          </Text>
                         )}
                         <Badge
                           size="xs"
@@ -441,13 +463,20 @@ export function SessionEventsTimeline({
                           data-testid={`badge-relative-time-${event.id}`}
                         >
                           {typeof metaObj?.elapsed_ms === "number"
-                            ? "+" + (metaObj.elapsed_ms / 1000).toFixed(2) + " s"
+                            ? "+" +
+                              (metaObj.elapsed_ms / 1000).toFixed(2) +
+                              " s"
                             : relative}
                         </Badge>
                         <Text size="xs" c="dimmed" ff="monospace">
-                          {event.source && event.source + " "}{absolute}
+                          {event.source && event.source + " "}
+                          {absolute}
                           {event.client_seq != null && " #" + event.client_seq}
-                          {event.received_at && " · recebido às " + new Date(event.received_at).toLocaleTimeString("pt-PT")}
+                          {event.received_at &&
+                            " · recebido às " +
+                              new Date(event.received_at).toLocaleTimeString(
+                                "pt-PT",
+                              )}
                         </Text>
                       </Group>
                     </Group>
@@ -561,13 +590,13 @@ export function SessionEventsTimeline({
                               maxHeight: "220px",
                               overflow: "auto",
                               fontSize: "11px",
-                              backgroundColor: "rgba(0, 0, 0, 0.4)",
+                              backgroundColor: "#f8faff",
                               border:
                                 "1px solid var(--mantine-color-default-border)",
                               borderRadius: "var(--mantine-radius-sm)",
                             }}
                           >
-                            {JSON.stringify(metaObj, null, 2)}
+                            {isExpanded && JSON.stringify(metaObj, null, 2)}
                           </Code>
                         </Collapse>
                       </Box>
